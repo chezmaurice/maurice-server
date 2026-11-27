@@ -374,7 +374,8 @@ const cspNonce = Astro.locals.cspNonce;
         var imgDiv = document.createElement('div');
         imgDiv.className = 'moc-card__image';
         if (moc.image) {
-          imgDiv.style.backgroundImage = 'url(' + moc.image + ')';
+          // Quoted and escaped: an address cannot close the url() and add a rule.
+          imgDiv.style.backgroundImage = 'url("' + String(moc.image).replace(/["\\\n\r]/g, encodeURIComponent) + '")';
         } else {
           imgDiv.style.background = 'linear-gradient(135deg, #1e293b, #475569)';
         }
@@ -382,8 +383,13 @@ const cspNonce = Astro.locals.cspNonce;
         bodyDiv.className = 'moc-card__body';
         var h3 = document.createElement('h3');
         h3.className = 'moc-card__title';
-        h3.innerHTML = '<svg class="moc-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>' +
-          '<span class="moc-card__title-wrap">' + moc.title + '</span>';
+        // The icon is this page's own markup; the title is a member's words and
+        // goes in as text, whatever it contains.
+        h3.innerHTML = '<svg class="moc-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
+        var titleWrap = document.createElement('span');
+        titleWrap.className = 'moc-card__title-wrap';
+        titleWrap.textContent = moc.title;
+        h3.appendChild(titleWrap);
         bodyDiv.appendChild(h3);
         if (moc.description) {
           var p = document.createElement('p');

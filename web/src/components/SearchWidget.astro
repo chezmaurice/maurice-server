@@ -139,31 +139,43 @@ const cspNonce = Astro.locals.cspNonce;
       }
 
       if (results.length === 0) {
-        resultsList.innerHTML = '<li class="search-no-results">' + noResultsText + '</li>';
+        resultsList.textContent = '';
+        var none = document.createElement('li');
+        none.className = 'search-no-results';
+        none.textContent = noResultsText;
+        resultsList.appendChild(none);
         return;
       }
 
-      resultsList.innerHTML = results.map(function(r, i) {
+      // Built as nodes: a title, a collection or an address from the index is
+      // text or an attribute's value, never markup.
+      resultsList.textContent = '';
+      results.forEach(function(r, i) {
         var item = r.item;
-        var badge = '<span class="search-badge">' + (labels[item.collection] || item.collection) + '</span>';
-        var indicators = '';
-        if (!item.public) indicators += '<span class="search-draft">draft</span>';
-        if (item.private) indicators += '<span class="search-private">private</span>';
+        var li = document.createElement('li');
+        var a = document.createElement('a');
         // The index stores site-relative urls ("/fr/notes/x"), so a garden
         // served at /g/<member>/ needs the base put back — otherwise every
         // result navigated to the server root instead of this garden.
-        var href = base.replace(/\/$/, '') + item.url;
-        return '<li><a href="' + href + '" class="search-result" data-index="' + i + '">'
-          + '<span class="search-result-title">' + escapeHtml(item.title) + '</span>'
-          + '<span class="search-result-meta">' + badge + indicators + '</span>'
-          + '</a></li>';
-      }).join('');
-    }
-
-    function escapeHtml(s) {
-      var d = document.createElement('div');
-      d.textContent = s;
-      return d.innerHTML;
+        a.setAttribute('href', base.replace(/\/$/, '') + item.url);
+        a.className = 'search-result';
+        a.setAttribute('data-index', String(i));
+        var title = document.createElement('span');
+        title.className = 'search-result-title';
+        title.textContent = item.title;
+        var meta = document.createElement('span');
+        meta.className = 'search-result-meta';
+        var badge = document.createElement('span');
+        badge.className = 'search-badge';
+        badge.textContent = labels[item.collection] || item.collection;
+        meta.appendChild(badge);
+        if (!item.public) { var draft = document.createElement('span'); draft.className = 'search-draft'; draft.textContent = 'draft'; meta.appendChild(draft); }
+        if (item.private) { var priv = document.createElement('span'); priv.className = 'search-private'; priv.textContent = 'private'; meta.appendChild(priv); }
+        a.appendChild(title);
+        a.appendChild(meta);
+        li.appendChild(a);
+        resultsList.appendChild(li);
+      });
     }
 
     input.addEventListener('input', function() {
