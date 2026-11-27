@@ -2,6 +2,7 @@
 // style: warm paper, Fraunces headings, Inter UI, JetBrains Mono meta.
 
 import { t } from "../services/i18n";
+import { pageNonce } from "../services/csp";
 
 export function escape(str: string): string {
   return String(str ?? "")
@@ -19,6 +20,21 @@ export function h(tag: string, attrs: Record<string, string>, ...children: strin
   return `<${tag}${attrStr}>${children.join("")}</${tag}>`;
 }
 
+// What the console's forms do beyond posting, said in attributes and carried
+// out here: the page's policy runs no inline handler (services/csp.ts), and a
+// value written into an attribute is never read as code.
+//   data-confirm="…"                 ask before the form is sent
+//   data-autosubmit                   send the form when the field changes
+//   data-shows="id" data-shows-when   show that block for that value
+//   data-lang-switch                  reload in the chosen language
+const BEHAVIOUR = `(function(){
+document.addEventListener('submit',function(e){var f=e.target;var m=f&&f.getAttribute&&f.getAttribute('data-confirm');if(m&&!window.confirm(m))e.preventDefault();});
+document.addEventListener('change',function(e){var el=e.target;if(!el||!el.getAttribute)return;
+if(el.hasAttribute('data-autosubmit')&&el.form){el.form.submit();return;}
+var id=el.getAttribute('data-shows');if(id){var b=document.getElementById(id);if(b)b.style.display=el.value===el.getAttribute('data-shows-when')?'block':'none';}
+if(el.hasAttribute('data-lang-switch'))location.search='?lang='+encodeURIComponent(el.value);});
+})();`;
+
 export function layout(title: string, body: string, showNav = false, adminName = "", lang: string = "en"): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -34,6 +50,7 @@ export function layout(title: string, body: string, showNav = false, adminName =
 <body>
   ${showNav ? nav(adminName, lang) : ""}
   <main>${body}</main>
+  <script nonce="${pageNonce()}">${BEHAVIOUR}</script>
 </body>
 </html>`;
 }
@@ -49,7 +66,7 @@ function nav(adminName: string, lang: string = "en"): string {
     <span class="nav-sep"></span>
     <span class="nav-cog">⚙ ${escape(t(lang, "nav.settings"))}</span>
     <div style="flex:1"></div>
-    <select class="nav-lang" onchange="location.search='?lang='+this.value" aria-label="Language" title="Language">
+    <select class="nav-lang" data-lang-switch aria-label="Language" title="Language">
       ${["en","fr","it","de","es","pt","nl"]
         .map((c) => `<option value="${c}" ${c === lang ? "selected" : ""}>${c.toUpperCase()}</option>`).join("")}
     </select>

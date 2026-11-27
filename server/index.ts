@@ -109,7 +109,7 @@ import articlesScrape from "./data-api/routes/articles-api";
 import gardenArticles from "./data-api/routes/garden-articles";
 import gardenEntries from "./data-api/routes/garden-entries";
 import { servePublicPage } from "./data-api/services/publicPages";
-import { ENGINE_NONCE_HEADER, newNonce, withPagePolicy } from "./src/services/csp";
+import { ENGINE_NONCE_HEADER, newNonce, ownPages, withPagePolicy } from "./src/services/csp";
 import gardenLinks from "./data-api/routes/garden-links";
 import gardenCards from "./data-api/routes/garden-cards";
 
@@ -141,6 +141,7 @@ app.use("/*", async (c, next) => {
 // of the household framed elsewhere, no referrer out, HTTPS kept
 // (middleware/transport.ts).
 app.use("/*", transportHeaders);
+app.use("/*", ownPages);
 app.use(
   "/*",
   cors({

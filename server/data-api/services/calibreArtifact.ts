@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { pageNonce } from "../../src/services/csp";
 import path from "node:path";
 
 import type { BookMetadata, ChapterInfo } from "./calibre";
@@ -83,7 +84,13 @@ export function renderBookBrowser(template: string, options: RenderOptions): str
     chapters_json: chapterPayload,
   };
 
+  // The template's own script carries the response's nonce (services/csp.ts).
+  // It is written into the template before any slot is filled, so nothing that
+  // comes from the book or the request can end up inside a tag that has it.
+  const nonce = pageNonce();
+  const blessed = nonce ? template.replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`) : template;
+
   // One pass, with a function: a value is never read as a replacement pattern
   // (`$&`), and a slot's name inside a value is not filled in turn.
-  return template.replace(/{{(\w+)}}/g, (slot, key: string) => (key in replacements ? replacements[key] : slot));
+  return blessed.replace(/{{(\w+)}}/g, (slot, key: string) => (key in replacements ? replacements[key] : slot));
 }

@@ -1,6 +1,6 @@
 ---
 title: The site
-date: '2026-11-27'
+date: '2026-11-28'
 flags: []
 locale: en
 description: 'The Astro renderer: per-request theme engine, content collections, wiki-links,
@@ -173,7 +173,7 @@ Since 17 October 2026 a member can clone their own notes from `https://<househol
 
 ## Gaps & notes
 
-- **No Content-Security-Policy on the garden pages.** The themes carry inline scripts (the dark-mode toggle, the note page's toolbar), so a policy that would stop an injected script needs nonces or the scripts moved out first. The cleaning above is the defence until then.
+- **Two kinds of pages have no content security policy yet.** Calibre-Web is another program behind the proxy, with inline scripts of its own; a member's published pages are files built ahead of time, which cannot carry a per-response nonce. The garden pages have theirs (above), and the pages the server writes itself a stricter one ([[maurice-server]]).
 - **Still open from the 5 November 2026 audit:** a private MOC's title reaches public builds through the note page's MOC map and breadcrumb, and a public MOC lists every child's title (the leak test has no MOC); a public encrypted note's title and description are in `search-index.json`; a share cannot be revoked and comes back if a new note takes the old slug; `/g/<member>/` lets non-navigation requests through to the engine (the fiches list has no owner check).
 - **The clone is read-only.** Writing back from Obsidian would need receive-pack in fast-forward only (`receive.denyNonFastForwards`, a push refused when the histories diverge, as the bare remotes' `post-receive` hook already does), the live tree moved by a fast-forward merge, then the corpus re-indexed for the files that changed and the engine's caches dropped.
 - **Not yet tried on the devices.** `git clone` and `git pull` are tested end to end (`server/test/git-clone.test.ts`, clients asking for either protocol). Obsidian Git on iPad runs isomorphic-git, which speaks v0/v1, the protocol served, but it is untested on a device; Working Copy likewise.

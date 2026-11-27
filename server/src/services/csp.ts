@@ -11,9 +11,18 @@
 //
 // The proxy draws the nonce, hands it to the engine in `X-Maurice-Csp-Nonce`
 // with the request it forwards, and puts the policy on the page that comes
-// back. The other pages of this origin (the admin, the dashboards, the
-// readers, Calibre-Web, a member's published pages) are not covered here.
+// back.
+//
+// The pages the server writes itself — the admin console, the join page, the
+// private-page notice, a person's page, the book browser — get a policy of
+// their own, stricter, from `ownPages` below: nothing loads unless it is named,
+// and a script runs only with the nonce of the response. Two kinds of pages of
+// this origin are still not covered: Calibre-Web, which is another program
+// behind the proxy with inline scripts of its own, and a member's published
+// pages, which are files built ahead of time and cannot carry a nonce.
 import { randomBytes } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { MiddlewareHandler } from "hono";
 
 export const ENGINE_NONCE_HEADER = "x-maurice-csp-nonce";
 
@@ -73,3 +82,66 @@ export function withPagePolicy(res: Response, nonce: string, mode = process.env.
   }
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
+
+// ── The pages the server writes itself ───────────────────────────────────────
+
+const nonceOfRequest = new AsyncLocalStorage<string>();
+
+/**
+ * The nonce of the response being written, for a template that carries a
+ * script of its own. Outside a request (a test calling a template directly)
+ * there is none, and the script it would have blessed does not run.
+ */
+export function pageNonce(): string {
+  return nonceOfRequest.getStore() ?? "";
+}
+
+/**
+ * The policy for a page the server writes itself.
+ *
+ * - nothing is allowed that is not named: `default-src 'none'`;
+ * - a script runs only with the response's nonce — no inline handler, no
+ *   `javascript:` address, no eval, no script file;
+ * - styles: this origin's, inline ones (the templates write `<style>` and
+ *   `style=`), and the web fonts the console uses;
+ * - images from this origin; requests to this origin only;
+ * - forms post here; no `<base>`; no framing by another site.
+ */
+export function serverPagePolicy(nonce: string): string {
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "media-src 'self'",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+/**
+ * Every page a route writes with `c.html` leaves with `serverPagePolicy`,
+ * whoever wrote the route and whenever: the policy does not depend on anyone
+ * remembering it. A response that came from elsewhere (the garden engine,
+ * Calibre-Web, a file) is not touched here, and a route that stated a policy
+ * itself keeps it.
+ */
+export const ownPages: MiddlewareHandler = async (c, next) => {
+  const nonce = newNonce();
+  let own = false;
+  const html = c.html.bind(c) as (...args: unknown[]) => unknown;
+  (c as unknown as { html: (...args: unknown[]) => unknown }).html = (...args) => {
+    own = true;
+    return html(...args);
+  };
+  await nonceOfRequest.run(nonce, () => next());
+  if (!own) return;
+  const name = policyHeaderName();
+  if (!name) return;
+  const said = c.res.headers;
+  if (said.has("content-security-policy") || said.has("content-security-policy-report-only")) return;
+  c.header(name, serverPagePolicy(nonce));
+};

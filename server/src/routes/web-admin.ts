@@ -31,6 +31,7 @@ import db from "../db";
 import { DEFAULT_MIN_DAYS, setOpensMinDays } from "../services/openedConversations";
 import { getAppDir } from "../../lib/appDir";
 import { layout, escape } from "./web-admin-html";
+import { pageNonce } from "../services/csp";
 import { createApiToken, listApiTokens, revokeApiToken } from "../middleware/auth";
 import { isLoopbackRequest } from "../middleware/loopback";
 import {
@@ -165,7 +166,7 @@ function renderImportSection(user: { id: string; display_name: string }, lang: s
     <div class="imp-body"><div class="empty">${escape(t(lang, "import.loading"))}</div></div>
   </div>`).join("");
   return `${cards}
-  <script>window.IMP_I18N=${JSON.stringify(importStrings(lang))};${IMPORT_SCRIPT}</script>`;
+  <script nonce="${pageNonce()}">window.IMP_I18N=${JSON.stringify(importStrings(lang)).replace(/</g, "\\u003c")};${IMPORT_SCRIPT}</script>`;
 }
 
 const IMPORT_SCRIPT = `(function(){
@@ -617,7 +618,7 @@ web.get("/dashboard", async (c) => {
       <span class="pin">${u.has_pin ? "🔒 " + escape(t(lang, "members.pin_set")) : escape(t(lang, "members.no_pin"))}</span>
       <div class="member-actions">
         <a href="/admin/users/${u.id}/edit" class="btn ghost sm">${escape(t(lang, "common.edit"))}</a>
-        ${u.role !== "admin" ? `<form method="POST" action="/admin/users/${u.id}/delete" class="inline" onsubmit="return confirm('${escape(t(lang, "members.confirm_remove", u.display_name))}')"><button type="submit" class="btn danger sm">${escape(t(lang, "common.remove"))}</button></form>` : ""}
+        ${u.role !== "admin" ? `<form method="POST" action="/admin/users/${u.id}/delete" class="inline" data-confirm="${escape(t(lang, "members.confirm_remove", u.display_name))}"><button type="submit" class="btn danger sm">${escape(t(lang, "common.remove"))}</button></form>` : ""}
       </div>
     </div>`).join("");
 
@@ -639,10 +640,10 @@ web.get("/dashboard", async (c) => {
       </div>
       <div class="model-meta">
         <form method="POST" action="/admin/models/${encodeURIComponent(m.id)}/ctx" class="inline" title="${escape(t(lang, "models.ctx_title"))}">
-          <input type="number" name="ctx" value="${m.ctx}" min="1" max="10000" class="mono ctx-in" onchange="this.form.submit()" />k
+          <input type="number" name="ctx" value="${m.ctx}" min="1" max="10000" class="mono ctx-in" data-autosubmit />k
         </form>
         <form method="POST" action="/admin/models/${encodeURIComponent(m.id)}/thinking" class="inline" title="${escape(t(lang, "models.thinking_title"))}">
-          <select name="thinking" class="mono" onchange="this.form.submit()">
+          <select name="thinking" class="mono" data-autosubmit>
             ${THINKING_VALUES.map((v) => `<option value="${v}"${m.thinking === v ? " selected" : ""}>${escape(t(lang, `models.thinking.${v}`))}</option>`).join("")}
           </select>
         </form>
@@ -651,7 +652,7 @@ web.get("/dashboard", async (c) => {
           ? `<span class="mono-num" style="width:92px;color:${counts[m.id] ? "var(--ink)" : "var(--ink-mute)"}">${escape(t(lang, "models.can_use", counts[m.id] || 0, memberCount))}</span>`
           // No key, so nobody can use it whatever the access table says.
           : `<span class="mono-num" style="width:92px;color:var(--ink-mute)">${escape(t(lang, "settings.no_key"))}</span>`}
-        ${removable ? `<form method="POST" action="/admin/models/${encodeURIComponent(m.id)}/delete" class="inline" onsubmit="return confirm('${escape(t(lang, "models.confirm_remove", m.name))}')"><button class="trash" title="${escape(t(lang, "models.remove_title"))}">🗑</button></form>` : `<span style="width:21px"></span>`}
+        ${removable ? `<form method="POST" action="/admin/models/${encodeURIComponent(m.id)}/delete" class="inline" data-confirm="${escape(t(lang, "models.confirm_remove", m.name))}"><button class="trash" title="${escape(t(lang, "models.remove_title"))}">🗑</button></form>` : `<span style="width:21px"></span>`}
       </div>
     </div>`;
 
@@ -1407,7 +1408,7 @@ web.get("/users/new", (c) => {
           <div class="field"><label class="label">${escape(t(lang, "members.profile"))}</label>
             <textarea name="profile_text" placeholder="${escape(t(lang, "members.profile_placeholder"))}"></textarea></div>
           <div class="field"><label class="label">${escape(t(lang, "members.role_label"))}</label>
-            <select name="role" onchange="document.getElementById('guestblock').style.display=this.value==='guest'?'block':'none'">
+            <select name="role" data-shows="guestblock" data-shows-when="guest">
               <option value="standard" selected>${escape(t(lang, "members.role_standard"))}</option>
               <option value="guest">${escape(t(lang, "members.role_guest"))}</option>
             </select>
@@ -1565,7 +1566,7 @@ web.get("/users/:id/edit", (c) => {
             <div class="hint" style="margin-top:6px">${escape(t(lang, "members.invited_by", by.username))}</div>` : "")(invitedBy(user.id)) : ""}
           </div>
           <div class="field"><label class="label">${escape(t(lang, "members.role_label"))}</label>
-            <select name="role" onchange="document.getElementById('guestblock').style.display=this.value==='guest'?'block':'none'">
+            <select name="role" data-shows="guestblock" data-shows-when="guest">
               <option value="standard" ${!isGuestUser ? "selected" : ""}>${escape(t(lang, "members.role_standard"))}</option>
               <option value="guest" ${isGuestUser ? "selected" : ""}>${escape(t(lang, "members.role_guest"))}</option>
             </select>
@@ -1757,7 +1758,7 @@ web.get("/tokens", (c) => {
     <div class="model-row">
       <div class="model-main"><div><span class="model-name">${escape(tok.label)}</span> <span class="tag standard">${escape(tok.scope)}</span></div>
         <div class="model-desc">${escape(t(lang, "tokens.last_used", tok.last_used_at ? tok.last_used_at : t(lang, "tokens.never")))} · ${escape(t(lang, "tokens.created", tok.created_at))}</div></div>
-      <form method="POST" action="/admin/tokens/${tok.id}/revoke" class="inline" onsubmit="return confirm('${escape(t(lang, "tokens.confirm_revoke"))}')"><button class="btn danger sm">${escape(t(lang, "tokens.revoke"))}</button></form>
+      <form method="POST" action="/admin/tokens/${tok.id}/revoke" class="inline" data-confirm="${escape(t(lang, "tokens.confirm_revoke"))}"><button class="btn danger sm">${escape(t(lang, "tokens.revoke"))}</button></form>
     </div>`).join("");
   return c.html(layout(t(lang, "tokens.title"), `
     ${flash ? `<div class="flash">✓ ${escape(t(lang, "flash." + flash))}</div>` : ""}
