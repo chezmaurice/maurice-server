@@ -154,11 +154,11 @@ cmd_seed() {
       --exclude='._*' --exclude='.DS_Store' \
       --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
       . \
-    | docker run --rm -i -v "$HOME_VOLUME:/dest" busybox tar -xf - -C /dest
+    | docker run --rm -i -v "$HOME_VOLUME:/dest" busybox tar -oxf - -C /dest
 
   echo "→ installing the database snapshots"
   COPYFILE_DISABLE=1 tar -C "$stage" -cf - . \
-    | docker run --rm -i -v "$HOME_VOLUME:/dest" busybox tar -xf - -C /dest
+    | docker run --rm -i -v "$HOME_VOLUME:/dest" busybox tar -oxf - -C /dest
 
   # 3. The corpus vector store, which lives in the repo tree rather than the data
   #    dir (`store.path` defaults to tools/corpus/data/vectors). Its own volume,
@@ -170,7 +170,7 @@ cmd_seed() {
     local cstage="$stage/.corpus"; mkdir -p "$cstage"
     snapshot_dbs "$CORPUS_SRC" "$cstage" -name '*.db'
     COPYFILE_DISABLE=1 tar -C "$cstage" -cf - . \
-      | docker run --rm -i -v "$CORPUS_VOLUME:/dest" busybox tar -xf - -C /dest
+      | docker run --rm -i -v "$CORPUS_VOLUME:/dest" busybox tar -oxf - -C /dest
   fi
 
   echo "✓ seeded $HOME_VOLUME from a copy of $src (which was not modified)"
@@ -205,7 +205,7 @@ cmd_import() {
   fi
 
   echo "→ pouring $(basename "$archive") ($(du -h "$archive" | cut -f1)) into $HOME_VOLUME"
-  docker run --rm -i -v "$HOME_VOLUME:/dest" busybox tar -xzf - -C /dest < "$archive"
+  docker run --rm -i -v "$HOME_VOLUME:/dest" busybox tar -oxzf - -C /dest < "$archive"
   echo "✓ $HOME_VOLUME holds $(sed -n 's/^ *"name": "\(.*\)",$/\1/p' <<<"$manifest" | head -1). Now: scripts/container.sh up"
 }
 

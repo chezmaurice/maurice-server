@@ -35,4 +35,11 @@ describe("a hosted household's container", () => {
     expect(text).not.toMatch(/network_mode:\s*host/);
     expect(text).toContain("./secrets:/run/maurice-secrets:ro");
   });
+
+  test("a restored archive lands owned by root, which is all the container can read", () => {
+    const script = fs.readFileSync(path.resolve(import.meta.dir, "../../scripts/container.sh"), "utf-8");
+    const restores = script.split("\n").filter((l) => /busybox tar -\w*x/.test(l));
+    expect(restores.length).toBeGreaterThan(0);
+    for (const line of restores) expect(line).toMatch(/busybox tar -o/);
+  });
 });
