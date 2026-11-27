@@ -1,3 +1,4 @@
+import { privateHostAllowed } from "./accountHosts";
 import { randomUUID } from "node:crypto";
 import db from "../db";
 import { CardDavError, guessProvider, readContacts, type DavLogin, type VCard } from "./carddav";
@@ -79,7 +80,9 @@ function validate(input: ContactAccountInput): Required<ContactAccountInput> {
     if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
     try {
       const u = new URL(url);
-      if (u.protocol !== "https:" && u.hostname !== "localhost" && u.hostname !== "127.0.0.1") {
+      // Plain http only for a host the operator said may be private (a server
+      // of the household's own, services/accountHosts.ts).
+      if (u.protocol !== "https:" && !privateHostAllowed(u.hostname)) {
         throw new ContactAccountError("the server address must use https");
       }
     } catch (err) {

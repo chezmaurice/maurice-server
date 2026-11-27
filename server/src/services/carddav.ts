@@ -1,3 +1,4 @@
+import { assertAccountUrl, sameSite } from "./accountHosts";
 import { DOMParser } from "linkedom";
 
 // A CardDAV client, read-only (27 September 2026, lot 2 of specs/contacts.md).
@@ -90,9 +91,15 @@ export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 let fetcher: Fetcher = (url, init) => fetch(url, init);
 
-/** Tests only: replace the network. */
-export function setCardDavFetcher(f: Fetcher | null): void {
+/** Whether an address may be called at all (services/accountHosts.ts). */
+export type Gate = (url: string) => Promise<void>;
+let gate: Gate = assertAccountUrl;
+
+/** Tests only: replace the network — and, with it, the check of where a
+ *  request may go, unless the test brings one. */
+export function setCardDavFetcher(f: Fetcher | null, g?: Gate): void {
   fetcher = f ?? ((url, init) => fetch(url, init));
+  gate = f ? g ?? (async () => {}) : assertAccountUrl;
 }
 
 const TIMEOUT_MS = 30_000;
@@ -102,19 +109,33 @@ const TIMEOUT_MS = 30_000;
  *  authorisation on another host). */
 async function dav(login: DavLogin, method: string, url: string, body: string | null, depth: "0" | "1"): Promise<{ status: number; url: string; text: string }> {
   const auth = `Basic ${Buffer.from(`${login.username}:${login.password}`).toString("base64")}`;
+  const start = new URL(url);
   let current = url;
   for (let hop = 0; hop < 6; hop++) {
+    // Every hop is checked, the first as the others: a redirect is the
+    // server's word, and may name anything.
+    try {
+      await gate(current);
+    } catch {
+      throw new CardDavError("the contacts server could not be reached", "unreachable");
+    }
+    // The login goes where the member sent it: the same site, and never from
+    // https down to http. A redirect elsewhere is followed without it.
+    const here = new URL(current);
+    const mayLogin = sameSite(start.hostname, here.hostname) && !(start.protocol === "https:" && here.protocol !== "https:");
     let res: Response;
     try {
       res = await fetcher(current, {
         method,
-        headers: { Authorization: auth, Depth: depth, "Content-Type": "application/xml; charset=utf-8", "User-Agent": "Maurice" },
+        headers: { ...(mayLogin ? { Authorization: auth } : {}), Depth: depth, "Content-Type": "application/xml; charset=utf-8", "User-Agent": "Maurice" },
         body,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch (err) {
-      throw new CardDavError(`the contacts server could not be reached: ${(err as Error).message}`, "unreachable");
+    } catch {
+      // No detail: a closed port, a timeout and a name that does not resolve
+      // read the same from outside.
+      throw new CardDavError("the contacts server could not be reached", "unreachable");
     }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       current = new URL(res.headers.get("location")!, current).toString();

@@ -1,3 +1,4 @@
+import { assertAccountHost, privateHostAllowed } from "./accountHosts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -145,6 +146,14 @@ function validate(input: MailAccountInput): MailAccountInput {
   if (security && security !== "tls" && security !== "starttls") throw new MailAccountError("security is tls or starttls");
   const port = input.port === undefined || input.port === null || input.port === ("" as unknown) ? null : Number(input.port);
   if (port !== null && !(Number.isInteger(port) && port > 0 && port < 65536)) throw new MailAccountError("port is a number");
+  // A mailbox answers on the ports mail uses. Any other port is a door on some
+  // other service, and trying them one by one is how a host gets mapped — only
+  // a host the operator said is the household's own may use another
+  // (a mail bridge on the machine; services/accountHosts.ts).
+  const givenHost = clean(input.host);
+  if (port !== null && port !== 993 && port !== 143 && !(givenHost && privateHostAllowed(givenHost))) {
+    throw new MailAccountError("a mailbox is reached on port 993 or 143");
+  }
   return {
     address,
     // App passwords are shown with spaces (Gmail) or dashes (Apple); Gmail's
@@ -184,6 +193,22 @@ export function getMailAccount(memberId: string, id: string): MailAccount | null
   return (db
     .query(`SELECT ${COLUMNS} FROM mail_accounts WHERE id = ? AND member_id = ?`)
     .get(id, memberId) as MailAccount | null) ?? null;
+}
+
+/**
+ * The host a member gave for their mailbox is a public one, unless the
+ * operator said otherwise (services/accountHosts.ts). Asked before an account
+ * is created and before it is tried: the server connects there with the
+ * member's password. The refusal says nothing of what was found.
+ */
+export async function assertMailHost(host: string | null | undefined): Promise<void> {
+  const h = clean(host);
+  if (!h) return; // none given: the provider's own, from the tool's table
+  try {
+    await assertAccountHost(h);
+  } catch {
+    throw new MailAccountError("that mail server is not one this household may call", 422);
+  }
 }
 
 export function createMailAccount(memberId: string, input: MailAccountInput): MailAccount {
@@ -292,6 +317,14 @@ export function setChecker(fn: Checker | null): void {
 export async function checkMailAccount(memberId: string, id: string): Promise<MailAccount> {
   const account = getMailAccount(memberId, id);
   if (!account) throw new MailAccountError("no such account", 404);
+  // An account kept from before the rule, or whose name now resolves somewhere
+  // private, is not tried: nothing is sent there.
+  try {
+    await assertMailHost(account.host);
+  } catch {
+    recordCheck(memberId, id, "error", "that mail server is not one this household may call");
+    return getMailAccount(memberId, id)!;
+  }
   const result = await checker(memberId, account.address);
   recordCheck(memberId, id, result.state, result.error);
   return getMailAccount(memberId, id)!;
