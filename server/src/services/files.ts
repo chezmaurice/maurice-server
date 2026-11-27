@@ -8,7 +8,11 @@ import db, { dataDir } from "../db";
 export const filesDir = join(dataDir, "files");
 mkdirSync(filesDir, { recursive: true });
 
-const QUOTA_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB
+/** A member's quota: 5 GB, or what `MAURICE_FILES_QUOTA_BYTES` says. Read
+ *  when asked, not when this module loads. */
+function quotaBytes(): number {
+  return Number(process.env.MAURICE_FILES_QUOTA_BYTES) || 5 * 1024 * 1024 * 1024;
+}
 
 export function kindForName(name: string): string {
   const ext = extname(name).toLowerCase().replace(".", "");
@@ -33,10 +37,32 @@ export function listLibrary(userId: string) {
   const folders = db.query(`SELECT id, parent_id, name, created_at FROM folders WHERE user_id = ? ORDER BY name`).all(userId) as FolderRow[];
   const files = db.query(`SELECT id, folder_id, name, kind, size_bytes, token_estimate, created_at FROM files WHERE user_id = ? ORDER BY name`).all(userId) as FileRow[];
   const size = files.reduce((s, f) => s + (f.size_bytes || 0), 0);
-  return { folders, files, summary: { count: files.length, size_bytes: size, quota_bytes: QUOTA_BYTES } };
+  return { folders, files, summary: { count: files.length, size_bytes: size, quota_bytes: quotaBytes() } };
 }
 
-export function createFolder(userId: string, parentId: string | null, name: string): FolderRow {
+/**
+ * Is this folder the member's? A folder or a file is only ever put inside a
+ * folder of its own member: placed in someone else's, it would be carried off
+ * when that folder is deleted (the rows cascade), by someone who never saw it.
+ * `null` is the root, which is everyone's own.
+ */
+function ownsFolder(userId: string, folderId: string | null): boolean {
+  if (folderId === null) return true;
+  return !!db.query(`SELECT 1 FROM folders WHERE id = ? AND user_id = ?`).get(folderId, userId);
+}
+
+/** Would `folderId` end up inside itself under `parentId`? */
+function insideItself(userId: string, folderId: string, parentId: string | null): boolean {
+  for (let at = parentId, hops = 0; at !== null && hops < 1000; hops++) {
+    if (at === folderId) return true;
+    at = (db.query(`SELECT parent_id FROM folders WHERE id = ? AND user_id = ?`).get(at, userId) as { parent_id: string | null } | null)?.parent_id ?? null;
+  }
+  return false;
+}
+
+/** Null when the parent is not a folder of this member. */
+export function createFolder(userId: string, parentId: string | null, name: string): FolderRow | null {
+  if (!ownsFolder(userId, parentId)) return null;
   const id = crypto.randomUUID();
   db.run(`INSERT INTO folders (id, user_id, parent_id, name) VALUES (?, ?, ?, ?)`, [id, userId, parentId, name]);
   return db.query(`SELECT id, parent_id, name, created_at FROM folders WHERE id = ?`).get(id) as FolderRow;
@@ -45,7 +71,11 @@ export function createFolder(userId: string, parentId: string | null, name: stri
 export function updateFolder(userId: string, id: string, patch: { name?: string; parent_id?: string | null }): FolderRow | null {
   const sets: string[] = []; const params: any[] = [];
   if (patch.name !== undefined) { sets.push("name = ?"); params.push(patch.name); }
-  if (patch.parent_id !== undefined) { sets.push("parent_id = ?"); params.push(patch.parent_id); }
+  if (patch.parent_id !== undefined) {
+    // Into a folder of their own, and not into itself or one of its own.
+    if (!ownsFolder(userId, patch.parent_id) || insideItself(userId, id, patch.parent_id)) return null;
+    sets.push("parent_id = ?"); params.push(patch.parent_id);
+  }
   if (!sets.length) return null;
   params.push(id, userId);
   db.run(`UPDATE folders SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`, params);
@@ -66,7 +96,25 @@ export function deleteFolder(userId: string, id: string): void {
   db.run(`DELETE FROM folders WHERE id = ? AND user_id = ?`, [id, userId]); // ON DELETE CASCADE removes nested folders + files rows
 }
 
-export function saveFile(userId: string, folderId: string | null, name: string, buffer: Buffer): FileRow {
+/** The library is full: the file would take the member past their quota. */
+export class QuotaExceeded extends Error {
+  constructor(readonly used: number, readonly quota: number) { super("quota exceeded"); }
+}
+
+/** What the member's files weigh today. */
+function usedBytes(userId: string): number {
+  return (db.query(`SELECT COALESCE(SUM(size_bytes), 0) AS n FROM files WHERE user_id = ?`).get(userId) as { n: number }).n;
+}
+
+/**
+ * Null when the folder is not this member's; `QuotaExceeded` when the file
+ * would take them past the quota the library shows — which, until 28 November
+ * 2026, was shown and never applied. In both cases nothing is written.
+ */
+export function saveFile(userId: string, folderId: string | null, name: string, buffer: Buffer): FileRow | null {
+  if (!ownsFolder(userId, folderId)) return null;
+  const used = usedBytes(userId);
+  if (used + buffer.length > quotaBytes()) throw new QuotaExceeded(used, quotaBytes());
   const id = crypto.randomUUID();
   const storage = `${id}${extname(name)}`;
   writeFileSync(join(filesDir, storage), buffer);
@@ -82,7 +130,10 @@ export function saveFile(userId: string, folderId: string | null, name: string, 
 export function updateFile(userId: string, id: string, patch: { name?: string; folder_id?: string | null }): FileRow | null {
   const sets: string[] = []; const params: any[] = [];
   if (patch.name !== undefined) { sets.push("name = ?"); params.push(patch.name); }
-  if (patch.folder_id !== undefined) { sets.push("folder_id = ?"); params.push(patch.folder_id); }
+  if (patch.folder_id !== undefined) {
+    if (!ownsFolder(userId, patch.folder_id)) return null;
+    sets.push("folder_id = ?"); params.push(patch.folder_id);
+  }
   if (!sets.length) return null;
   params.push(id, userId);
   db.run(`UPDATE files SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`, params);

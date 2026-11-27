@@ -1,6 +1,6 @@
 ---
 title: The files library
-date: '2026-06-19'
+date: '2026-11-28'
 flags: []
 locale: en
 description: Per-member folders and files — text, PDF, images — organized on disk
@@ -20,7 +20,7 @@ A per-member document library: nestable folders and files you can keep around an
 
 ## Folders and files
 
-Folders and files are stored flat (`folders`, `files` tables — see [[maurice-data-model]]) and the client nests them by `parent_id` into a collapsible tree. You can create folders, upload files, rename, and delete; deleting a folder cascades to its contents and unlinks the bytes from disk. Each member has a **5 GB quota**, shown as used-of-total in the library header.
+Folders and files are stored flat (`folders`, `files` tables — see [[maurice-data-model]]) and the client nests them by `parent_id` into a collapsible tree. You can create folders, upload files, rename, and delete; deleting a folder cascades to its contents and unlinks the bytes from disk. Each member has a **5 GB quota**, shown as used-of-total in the library header and, since 28 November 2026, applied: an upload that would pass it is refused (413, `quota_exceeded`) and nothing is written — until then the figure was shown and never checked. A folder or a file goes only into a folder of its own member, and a folder is not moved into itself (`server/test/files-library.test.ts`).
 
 - **Upload** — iOS via the system file importer (or camera); macOS via drag-and-drop onto the panel or a folder row.
 - **Kinds** are detected by extension: **text** (`.md`, `.txt`, `.csv`, `.json`, `.yaml`, `.log`, `.rtf`), **image** (`.png`, `.jpg`, `.heic`, `.svg`, …), **PDF**, or a generic file.

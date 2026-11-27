@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { extname } from "path";
 import {
   listLibrary, createFolder, updateFolder, deleteFolder,
-  saveFile, updateFile, deleteFile, readFile,
+  saveFile, updateFile, deleteFile, readFile, QuotaExceeded,
 } from "../services/files";
 
 const files = new Hono();
@@ -20,7 +20,8 @@ files.get("/", (c) => c.json(listLibrary(c.get("userId"))));
 files.post("/folder", async (c) => {
   const { parent_id, name } = await c.req.json().catch(() => ({}));
   if (!name) return c.json({ error: "name required" }, 400);
-  return c.json(createFolder(c.get("userId"), parent_id ?? null, String(name)));
+  const made = createFolder(c.get("userId"), parent_id ?? null, String(name));
+  return made ? c.json(made) : c.json({ error: "Not found" }, 404);
 });
 files.patch("/folder/:id", async (c) => {
   const body = await c.req.json().catch(() => ({}));
@@ -43,7 +44,13 @@ files.post("/upload", async (c) => {
   const folderId = (form.get("folder_id") as string | null) || null;
   const name = (form.get("name") as string | null) || file.name || "file";
   const buffer = Buffer.from(await file.arrayBuffer());
-  return c.json(saveFile(c.get("userId"), folderId, name, buffer));
+  try {
+    const saved = saveFile(c.get("userId"), folderId, name, buffer);
+    return saved ? c.json(saved) : c.json({ error: "Not found" }, 404);
+  } catch (e) {
+    if (e instanceof QuotaExceeded) return c.json({ error: "Your files are full", code: "quota_exceeded", used_bytes: e.used, quota_bytes: e.quota }, 413);
+    throw e;
+  }
 });
 
 // ── files: rename / move / delete / raw ──────────────────────────
