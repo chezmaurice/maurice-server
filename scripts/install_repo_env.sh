@@ -29,9 +29,12 @@ pip install -r "$ROOT/tools/mcp_gateway/requirements-tools.txt"
 # tool that ships a pyproject.toml (editable). Discover them rather than
 # hardcoding, so new tools are picked up automatically.
 echo "[setup] Installing repo tools in editable mode"
-# research_tracks lives one level down; the rest are tools/<name>.
+# Some tools live one level down; the rest are tools/<name>. -L: a household
+# may link tools of its own into tools/, and find does not enter a linked
+# folder without it — their dependencies were then left out, and the gateway,
+# which imports every tool, did not start.
 mapfile -t TOOL_PKGS < <(
-  find "$ROOT/tools" -maxdepth 3 -name pyproject.toml \
+  find -L "$ROOT/tools" -maxdepth 3 -name pyproject.toml \
     -not -path "*/.venv/*" -not -path "*/node_modules/*" -print0 \
     | xargs -0 -n1 dirname | sort -u
 )
