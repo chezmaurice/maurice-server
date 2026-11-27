@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { createDecipheriv, pbkdf2Sync } from "node:crypto";
 
 const WEB = path.resolve(import.meta.dir, "../../web");
 const ASTRO = path.join(WEB, "node_modules", ".bin", "astro");
@@ -46,11 +47,25 @@ const PRIVATE = {
   "an encrypted note, published without a password": "ZQENCRYPTED",
   "another member's published note": "ZQBOBPUBLIC",
   "another member's private note": "ZQBOBPRIVATE",
+  // INV-WEB-01: a private map of content is not named by the pages around it.
+  "a private map's title": "ZQMAPTITLE",
+  "a private map's description": "ZQMAPDESC",
+  "a private note's title under a published map": "ZQCHILDTITLE",
+  "a private note's description under a published map": "ZQCHILDDESC",
+  // INV-WEB-04: an encrypted note gives away nothing but its cipher.
+  "an encrypted note's title": "ZQENCTITLE",
+  "an encrypted note's description": "ZQENCDESC",
+  "an encrypted note's tag": "zqenctag",
 };
 /** File names that must not be in the output. */
-const PRIVATE_FILES = ["zq-note-art.jpg", "fr-zq-draft.jpg", "zq-bob-cover.jpg", "bob-sq.png"];
+const PRIVATE_FILES = [
+  "zq-note-art.jpg", "fr-zq-draft.jpg", "zq-bob-cover.jpg", "bob-sq.png",
+  "zq-map-art.jpg", "zq-enc-art.jpg",
+  // INV-WEB-01: a picture of another member's, named by a published note, is not carried along.
+  "zq-bob-private.jpg",
+];
 /** What was published, and must be there. */
-const PUBLIC = ["ZQPUBNOTE", "ZQPUBCARD", "ZQBARECARD"];
+const PUBLIC = ["ZQPUBNOTE", "ZQPUBCARD", "ZQBARECARD", "ZQPUBMAP"];
 
 function write(member: string, rel: string, content: string | Buffer) {
   const full = path.join(GARDENS, member, rel);
@@ -62,11 +77,19 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 beforeAll(() => {
   // anna — the member whose pages are built.
   write("anna", "notes/fr/note-publique.md",
-    `---\ntitle: Note publique\ndate: 2026-10-01\nflags:\n  - public\nlocale: fr\n---\nZQPUBNOTE, et un renvoi vers [[note-secrete]] et vers [[brouillon-fiche]].\n`);
+    `---\ntitle: Note publique\ndate: 2026-10-01\nflags:\n  - public\nparent: carte-privee\nlocale: fr\n---\nZQPUBNOTE, et un renvoi vers [[note-secrete]] et vers [[brouillon-fiche]]. Une image qui n'est pas à elle : ![](/images/bob/notes/zq-bob-private.jpg)\n`);
+  // A private map of content that lists the public note, and is its parent.
+  write("anna", "notes/fr/carte-privee.md",
+    `---\ntitle: ZQMAPTITLE\ndescription: ZQMAPDESC\ndate: 2026-10-01\nflags:\n  - moc\nimage: /images/anna/notes/zq-map-art.jpg\nlocale: fr\n---\n[[note-publique]]\n\n[[note-secrete]]\n`);
+  // A published map of content with a private note under it.
+  write("anna", "notes/fr/carte-publique.md",
+    `---\ntitle: Carte publique\ndate: 2026-10-01\nflags:\n  - public\n  - moc\nlocale: fr\n---\nZQPUBMAP\n\n[[note-publique]]\n\n[[enfant-prive]]\n\n[[quelqu-un-fiche]]\n`);
+  write("anna", "notes/fr/enfant-prive.md",
+    `---\ntitle: ZQCHILDTITLE\ndescription: ZQCHILDDESC\ndate: 2026-10-02\nflags: []\nparent: carte-publique\nlocale: fr\n---\nTexte.\n`);
   write("anna", "notes/fr/note-secrete.md",
     `---\ntitle: ZQPRIVTITLE\ndate: 2026-10-02\nflags: []\nimage: /images/anna/notes/zq-note-art.jpg\nlocale: fr\n---\nZQPRIVNOTE\n`);
   write("anna", "notes/fr/note-chiffree.md",
-    `---\ntitle: Note chiffrée\ndate: 2026-10-03\nflags:\n  - public\n  - encrypted\nlocale: fr\n---\nZQENCRYPTED\n`);
+    `---\ntitle: ZQENCTITLE Note chiffrée\ndescription: ZQENCDESC\ndate: 2026-10-03\nflags:\n  - public\n  - encrypted\ntags:\n  - zqenctag\nimage: /images/anna/notes/zq-enc-art.jpg\nlocale: fr\n---\nZQENCRYPTED ![](/images/anna/notes/zq-enc-art.jpg)\n`);
   write("anna", "movies/fr/film-publie.md",
     `---\ntitle: Film publié\ndate_watched: 2026-09-03\ndirector: X\nflags:\n  - public\nimage: /images/anna/resources/movies/fr-film-publie.jpg\nlocale: fr\n---\nZQPUBCARD\n`);
   // A card as Carnet wrote them before 10 October 2026: one `date`, none of
@@ -87,6 +110,9 @@ beforeAll(() => {
   write("anna", "people/fr/quelqu-un-fiche.md",
     `---\ntitle: Quelqu'un\nresource_collection: people\nresource_id: quelqu-un\ndate: '2026-10-07'\ntags: []\nlocale: fr\nstatus: pending\nmeta:\n  opened: false\n---\nZQPERSON\n`);
   write("anna", "images/notes/zq-note-art.jpg", JPG);
+  write("anna", "images/notes/zq-map-art.jpg", JPG);
+  write("anna", "images/notes/zq-enc-art.jpg", JPG);
+  write("bob", "images/notes/zq-bob-private.jpg", JPG);
   write("anna", "images/resources/books/fr-zq-draft.jpg", JPG);
   write("anna", "images/resources/movies/fr-film-publie.jpg", JPG);
 
@@ -234,5 +260,17 @@ describe.skipIf(!canBuild)("a published build holds nothing private", () => {
     const page = fs.readFileSync(path.join(pagesOf(out), "fr/notes/note-chiffree.html"), "utf-8");
     expect(page).toContain('type="application/encrypted"');
     expect(page).not.toContain("This note is private.");
+    // The right password still opens it, pictures included: they travel
+    // inside the cipher, since the files are no longer published beside it.
+    const el = page.match(/<script type="application\/encrypted" data-salt="([^"]+)" data-iv="([^"]+)">([^<]+)<\/script>/)!;
+    const [salt, iv, payload] = [el[1]!, el[2]!, el[3]!].map((b) => Buffer.from(b, "base64"));
+    const key = pbkdf2Sync("correct horse", salt!, 600_000, 32, "sha256");
+    const decipher = createDecipheriv("aes-256-gcm", key, iv!);
+    decipher.setAuthTag(payload!.subarray(payload!.length - 16));
+    const clear = Buffer.concat([decipher.update(payload!.subarray(0, payload!.length - 16)), decipher.final()]).toString("utf-8");
+    expect(clear).toContain("ZQENCRYPTED");
+    expect(clear).toContain("ZQENCTITLE");
+    expect(clear).toContain(`src="data:image/jpeg;base64,${JPG.toString("base64")}"`);
+    expect(clear).not.toContain("zq-enc-art.jpg");
   }, BUILD_TIMEOUT);
 });

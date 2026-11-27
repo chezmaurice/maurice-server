@@ -188,13 +188,17 @@ async function removeEmptyDirs(dir: string): Promise<void> {
  */
 async function keepOnlyReferenced(outDir: string, logger: { info: (m: string) => void }): Promise<void> {
   const used = await referencedAssets(outDir);
+  const member = process.env.GARDEN || "demo";
   for (const top of ["images", "avatars"]) {
     const root = join(outDir, top);
     if (!existsSync(root)) continue;
     let removed = 0;
     for (const file of await walk(root)) {
       const rel = relative(outDir, file).split(sep).join("/");
-      if (used.has(rel)) continue;
+      // A member's site carries that member's pictures. Another member's,
+      // named by one of these pages, is theirs to publish and is left out.
+      const own = top !== "images" || rel.startsWith(`images/${member}/`);
+      if (own && used.has(rel)) continue;
       await rm(file, { force: true });
       removed++;
     }

@@ -1,7 +1,8 @@
 import type { AstroIntegration } from "astro";
 import { readFile, writeFile, access } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { extname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import { randomBytes, createCipheriv, pbkdf2Sync } from "node:crypto";
 import { glob } from "node:fs/promises";
 
@@ -38,7 +39,7 @@ export default function encryptPrivate(): AstroIntegration {
             const filePath = join(noteDir, entry);
             const html = await readFile(filePath, "utf-8");
             if (!html.includes("data-private")) continue;
-            await writeFile(filePath, password ? encryptPage(html, password) : withholdPage(html), "utf-8");
+            await writeFile(filePath, password ? encryptPage(html, password, distDir) : withholdPage(html), "utf-8");
             count++;
           }
         }
@@ -50,23 +51,59 @@ export default function encryptPrivate(): AstroIntegration {
   };
 }
 
-/** The page without what it was about: its text, its title, its description. */
-export function withholdPage(html: string): string {
-  return html
-    .replace(/<title>[^<]*<\/title>/, "<title>Private Note</title>")
-    .replace(/<meta\s+(?:name|property)="(?:description|og:[a-z:]+|twitter:[a-z:]+)"\s+content="[^"]*"\s*\/?>/g, "")
-    .replace(/(<article[^>]*>)([\s\S]*?)(<\/article>)/,
-      '$1\n<p style="max-width:65ch;margin-top:2rem">This note is private.</p>\n$3');
+/** The article of a page: from its opening tag to the last closing one. */
+function article(html: string): { open: string; inner: string; start: number; end: number } | null {
+  const m = /<article[^>]*>/.exec(html);
+  if (!m) return null;
+  const end = html.lastIndexOf("</article>");
+  if (end < m.index) return null;
+  return { open: m[0], inner: html.slice(m.index + m[0].length, end), start: m.index, end };
 }
 
-function encryptPage(html: string, password: string): string {
-  // Extract article inner content
-  const articleMatch = html.match(
-    /(<article[^>]*>)([\s\S]*?)(<\/article>)/
-  );
-  if (!articleMatch) return html;
+/** The head without what the note was about: its title, description, picture. */
+function quietHead(html: string): string {
+  return html
+    .replace(/<title>[^<]*<\/title>/, "<title>Private Note</title>")
+    .replace(/<meta\s+(?:name|property)="(?:description|og:[a-z:_]+|twitter:[a-z:_]+)"\s+content="[^"]*"\s*\/?>/g, "");
+}
 
-  const [, articleOpen, articleContent, articleClose] = articleMatch;
+/** The page without what it was about: its text, its title, its description. */
+export function withholdPage(html: string): string {
+  const a = article(html);
+  if (!a) return quietHead(html);
+  return quietHead(
+    html.slice(0, a.start) + a.open +
+    '\n<p style="max-width:65ch;margin-top:2rem">This note is private.</p>\n' +
+    html.slice(a.end));
+}
+
+const MIME: Record<string, string> = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif",
+  webp: "image/webp", avif: "image/avif", svg: "image/svg+xml",
+};
+
+/**
+ * The note's pictures, carried inside the text that is about to be encrypted.
+ * Left as files they were published in clear beside the cipher; taken into it,
+ * the page no longer names them and the build leaves them out.
+ */
+function withPicturesInside(inner: string, distDir: string): string {
+  return inner.replace(/(src|href|poster)="([^"]*?\/(images\/[^"?#]+))(?:[?#][^"]*)?"/g, (whole, attr, _url, rel) => {
+    let file = join(distDir, rel);
+    if (!existsSync(file)) {
+      try { file = join(distDir, decodeURI(rel)); } catch { /* not an encoded path */ }
+    }
+    const mime = MIME[extname(file).slice(1).toLowerCase()];
+    if (!mime || !existsSync(file)) return whole;
+    return `${attr}="data:${mime};base64,${readFileSync(file).toString("base64")}"`;
+  });
+}
+
+export function encryptPage(html: string, password: string, distDir?: string): string {
+  const a = article(html);
+  // No article to encrypt: nothing of the page is kept rather than all of it.
+  if (!a) return withholdPage(html);
+  const articleContent = distDir ? withPicturesInside(a.inner, distDir) : a.inner;
 
   // Encrypt
   const salt = randomBytes(16);
@@ -79,33 +116,10 @@ function encryptPage(html: string, password: string): string {
     cipher.getAuthTag(), // 16 bytes, appended for Web Crypto compatibility
   ]);
 
-  const saltB64 = salt.toString("base64");
-  const ivB64 = iv.toString("base64");
-  const payloadB64 = encrypted.toString("base64");
-
-  // Replace <title> with generic label
-  let result = html.replace(
-    /<title>[^<]*<\/title>/,
-    "<title>Private Note</title>"
-  );
-
-  // Remove description meta tag
-  result = result.replace(
-    /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/,
-    ""
-  );
-
-  // Replace article contents with encrypted payload + decryption UI
-  const replacement = `${articleOpen}
-${buildEncryptedUI(saltB64, ivB64, payloadB64)}
-${articleClose}`;
-
-  result = result.replace(
-    /(<article[^>]*>)([\s\S]*?)(<\/article>)/,
-    replacement
-  );
-
-  return result;
+  return quietHead(
+    html.slice(0, a.start) + a.open + "\n" +
+    buildEncryptedUI(salt.toString("base64"), iv.toString("base64"), encrypted.toString("base64")) + "\n" +
+    html.slice(a.end));
 }
 
 function buildEncryptedUI(

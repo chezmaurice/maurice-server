@@ -1,7 +1,7 @@
 import { getCollection } from "@app/lib/content-fs";
 import type { Locale } from "../i18n/config";
 import { localizedPath, resourceItemPath, stripLocalePrefix } from "../i18n/utils";
-import { isPublic, isEncrypted, isMoc as isMocFlag } from "../lib/flags";
+import { isPublic, isEncrypted, isNamedTo, isMoc as isMocFlag } from "../lib/flags";
 import { listNotes } from "../lib/notes-fs";
 import { ficheHeadline } from "../lib/fiche";
 
@@ -57,7 +57,7 @@ export async function buildSearchIndex(locale: Locale, owner = false): Promise<S
 
   // Notes — read from disk (not the content layer) so the index never empties
   // out when the glob-loader store collapses during a burst of MCP edits.
-  const noteEntries = listNotes(locale).filter((n) => isDev || isPublic(n.data));
+  const noteEntries = listNotes(locale).filter((n) => isNamedTo(n.data, isDev));
   for (const note of noteEntries) {
     entries.push({
       id: note.id,

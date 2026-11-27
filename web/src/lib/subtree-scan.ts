@@ -64,12 +64,16 @@ function resolveFile(contentBase: string, locale: string, slug: string): string 
   return null;
 }
 
+/** What a visitor may be told of: published, and not an encrypted note. */
+const named = (flags: string[]) => flags.includes("public") && !flags.includes("encrypted");
+
 function buildNode(
   slug: string,
   locale: string,
   contentBase: string,
   visited: Set<string>,
-): SubtreeNode {
+  owner: boolean,
+): SubtreeNode | null {
   if (visited.has(slug)) {
     return { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, children: [] };
   }
@@ -83,24 +87,33 @@ function buildNode(
     const elsewhere = resolveWikiTarget(slug, locale, path.join(contentBase, locale, `${slug}.md`));
     if (elsewhere && elsewhere.hit.collection !== "notes") {
       let title = slug;
+      let flags: string[] = [];
       try {
         const file = path.join(path.dirname(contentBase), elsewhere.hit.collection, elsewhere.hit.locale, `${slug}.md`);
-        title = parseFrontmatter(fs.readFileSync(file, "utf-8"))?.fm.title || slug;
+        const fm = parseFrontmatter(fs.readFileSync(file, "utf-8"))?.fm;
+        title = fm?.title || slug;
+        flags = fm?.flags ?? [];
       } catch {
         // The index saw it a moment ago; the name it was linked by will do.
       }
+      if (!owner && !named(flags)) return null;
       return { slug, title, isMoc: false, url: elsewhere.url, children: [] };
     }
+    // A name that leads nowhere is still a name the owner wrote.
+    if (!owner) return null;
     return { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, missing: true, children: [] };
   }
 
   const raw = fs.readFileSync(filePath, "utf-8");
   const parsed = parseFrontmatter(raw);
   if (!parsed) {
-    return { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, children: [] };
+    return owner ? { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, children: [] } : null;
   }
 
   const { fm, body } = parsed;
+  // A visitor's tree holds what was published; a private note under a
+  // published map is not named, and nothing below it is followed.
+  if (!owner && !named(fm.flags)) return null;
   const node: SubtreeNode = {
     slug,
     title: fm.title,
@@ -117,16 +130,19 @@ function buildNode(
     while ((m = WIKI_RE.exec(body)) !== null) {
       if (!childSlugs.includes(m[1])) childSlugs.push(m[1]);
     }
-    node.children = childSlugs.map((s) => buildNode(s, locale, contentBase, visited));
+    node.children = childSlugs
+      .map((s) => buildNode(s, locale, contentBase, visited, owner))
+      .filter((n): n is SubtreeNode => n !== null);
   }
 
   return node;
 }
 
-export function scanSubtree(rootSlug: string, locale: string): SubtreeNode | null {
+/** `owner`: the garden's owner is reading; anyone else gets the published part of the tree. */
+export function scanSubtree(rootSlug: string, locale: string, owner = false): SubtreeNode | null {
   const contentBase = notesDir();
   if (!resolveFile(contentBase, locale, rootSlug)) return null;
-  return buildNode(rootSlug, locale, contentBase, new Set());
+  return buildNode(rootSlug, locale, contentBase, new Set(), owner);
 }
 
 export function countNodes(node: SubtreeNode): number {

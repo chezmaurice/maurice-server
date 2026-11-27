@@ -50,9 +50,11 @@ const outDir = ssr ? "./dist" : `./dist-site/${process.env.GARDEN || "demo"}`;
 export default defineConfig({
   outDir,
   devToolbar: { enabled: false },
-  // publicPages first: it finishes the URLs of a member's public pages, and
-  // gardenImageLinks then keeps the images those pages point at.
-  integrations: [publicPages(), gardenImageLinks(), encryptPrivate()],
+  // publicPages first: it finishes the URLs of a member's public pages.
+  // encryptPrivate next, so that what an encrypted note shows is already
+  // inside its cipher when gardenImageLinks keeps the images the pages still
+  // point at.
+  integrations: [publicPages(), encryptPrivate(), gardenImageLinks()],
   site: process.env.SITE_URL || "http://localhost:4321",
   // No base. A member's garden is served under /g/<member>/, but that prefix
   // is now a property of the REQUEST, not of the build: one engine serves

@@ -3,7 +3,7 @@ import Base from "@app/layouts/Base.astro";
 import LucideIcon from "@app/components/LucideIcon.astro";
 import type { Locale } from "@app/i18n/config";
 import { t, localizedPath, formatShortDate, stripLocalePrefix } from "@app/i18n/utils";
-import { isPublic, isEncrypted, isMoc as isMocFlag } from "@app/lib/flags";
+import { isPublic, isEncrypted, isNamedTo, isMoc as isMocFlag } from "@app/lib/flags";
 import { listNotes } from "@app/lib/notes-fs";
 
 interface Props {
@@ -13,7 +13,7 @@ interface Props {
 const { locale = "en" } = Astro.props;
 
 const notes = listNotes(locale)
-  .filter((n) => Astro.locals.owner || isPublic(n.data))
+  .filter((n) => isNamedTo(n.data, Astro.locals.owner))
   .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 
 function isDraft(note: typeof notes[number]) {

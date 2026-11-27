@@ -5,7 +5,7 @@ import type { Locale } from "@app/i18n/config";
 import { t, localizedPath, formatFullDate, stripLocalePrefix } from "@app/i18n/utils";
 import { getAlternateContentPath } from "@app/i18n/translations";
 import { renderEntry } from "@app/lib/content-fs";
-import { isPublic, isEncrypted, isMoc as isMocFlag, hasFlag } from "@app/lib/flags";
+import { isPublic, isEncrypted, isNamedTo, isMoc as isMocFlag, hasFlag } from "@app/lib/flags";
 import { marked } from "marked";
 import { sanitizeHtml } from "@app/lib/sanitize";
 import fs from "node:fs";
@@ -76,7 +76,9 @@ const thisSlug = stripLocalePrefix(note.id);
 const gardenBase = import.meta.env.BASE_URL.replace(/\/+$/, "");
 const withBase = (p?: string) =>
   p && p.startsWith("/") && !p.startsWith(gardenBase + "/") ? `${gardenBase}${p}` : p;
-const allMocs = listNotes(locale).filter((n) => isMocFlag(n.data));
+// A reader is told only of the maps they may see: a private map's title,
+// description and picture stay out of the pages around it.
+const allMocs = listNotes(locale).filter((n) => isMocFlag(n.data) && isNamedTo(n.data, Astro.locals.owner));
 const mocMeta: Record<string, { title: string; description?: string; image?: string }> = {};
 for (const moc of allMocs) {
   const slug = stripLocalePrefix(moc.id);
@@ -94,7 +96,7 @@ const childSlugs = new Set<string>();
 if (isMocFlag(note.data) && note.body) {
   const slugs = [...note.body.matchAll(WIKI_RE)].map(m => m[1]);
   const allNotes = listNotes(locale).filter(
-    (n) => !isMocFlag(n.data) && (Astro.locals.owner || isPublic(n.data))
+    (n) => !isMocFlag(n.data) && isNamedTo(n.data, Astro.locals.owner)
   );
   const notesBySlug = new Map(allNotes.map(n => [stripLocalePrefix(n.id), n]));
   childNotes = slugs.map(s => notesBySlug.get(s)).filter((n): n is NonNullable<typeof n> => !!n);
@@ -135,7 +137,7 @@ for (const moc of allMocs) {
 }
 
 // Subtree visualization for MOCs
-const subtree = isMocFlag(note.data) ? scanSubtree(thisSlug, locale as string) : null;
+const subtree = isMocFlag(note.data) ? scanSubtree(thisSlug, locale as string, Astro.locals.owner) : null;
 const subtreeNodeCount = subtree ? countNodes(subtree) : 0;
 
 // Journal/dream MoCs show date cards instead of icons
@@ -158,7 +160,7 @@ function monthSeparator(d: Date): string | null {
 const cspNonce = Astro.locals.cspNonce;
 ---
 
-<Base title={note.data.title} description={note.data.description || (isEncrypted(note.data) ? undefined : excerpt(contentHtml))} image={isEncrypted(note.data) ? undefined : note.data.image} type="article" locale={locale} alternatePath={alternatePath}>
+<Base title={note.data.title} description={isEncrypted(note.data) ? undefined : note.data.description || excerpt(contentHtml)} image={isEncrypted(note.data) ? undefined : note.data.image} type="article" locale={locale} alternatePath={alternatePath}>
   <article {...(isEncrypted(note.data) ? {"data-private": ""} : {})} {...(isDream ? {"data-dream": ""} : {})}>
     {parentNote && (
       <nav class="breadcrumb">
