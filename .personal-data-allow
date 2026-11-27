@@ -1,0 +1,45 @@
+# Mail addresses the check lets through although they are not on a reserved
+# example domain. Two kinds only:
+#
+# - a made-up person on a real provider's domain, where the provider is what
+#   the test is about; the local part ends in `.example` so that it is
+#   nobody's;
+# - a service's public address.
+#
+# Adding a line here is a decision: everything else belongs on `.example`.
+
+# Made-up people, where the provider matters
+a.example@fastmail.com
+a.example@gmail.com
+a.example@hotmail.fr
+a.example@icloud.com
+a.example@proton.me
+alex.example@gmail.com
+alex.example@icloud.com
+alex.example@proton.me
+alex.other.example@gmail.com
+anna.example@gmail.com
+anna.example@icloud.com
+anna.example@mailfence.com
+anna.example@proton.me
+anna.example@protonmail.com
+anna2.example@gmail.com
+b.example@gmail.com
+ben.example@icloud.com
+gone.example@gmail.com
+jo.d.example@gmail.com
+livia.example@kindle.com
+me.example@contactoffice.com
+me.example@proton.me
+pat.example@hotmail.com
+sam.example@icloud.com
+someone.example@gmail.com
+tom.example@gmail.com
+
+# Services
+no-reply@accounts.google.com
+noreply@uber.com
+notifications@github.com
+notifications@loomio.org
+safety@chezmaurice.eu
+support@mailfence.com

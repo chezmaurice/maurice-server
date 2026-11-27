@@ -1,0 +1,112 @@
+name: Dependency audit
+
+# Known defects in what the project installs: once a week, and whenever a
+# lockfile or a requirements file changes on main. GitHub's own alerts read
+# lockfiles only; the Python requirements are ranges, so nothing there is seen
+# unless the set is resolved the way the image resolves it — which is what the
+# Python job does.
+#
+# Three jobs fail the run: the server's packages, the web garden's, and the
+# tools' Python environment. One only reports, for a written reason:
+# Calibre-Web pins its libraries below a ceiling until its next release, in an
+# environment of its own that reads only the books a member adds
+# (infra/container/Dockerfile).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/package.json"
+      - "server/bun.lock"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "**/requirements*.txt"
+      - "infra/container/Dockerfile"
+      - ".github/workflows/dependency-audit.yml"
+  schedule:
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.3.9"
+  PIP_AUDIT_VERSION: "2.10.1"
+
+jobs:
+  server:
+    name: Server packages (bun)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install bun
+        run: npm install --global "bun@${BUN_VERSION}"
+      - name: Audit
+        working-directory: server
+        run: bun audit --audit-level=moderate
+
+  tools:
+    name: Tools' Python environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install what the image installs
+        run: |
+          python3 -m venv /tmp/tools
+          /tmp/tools/bin/pip install --quiet --upgrade pip
+          /tmp/tools/bin/pip install --quiet -r infra/container/requirements.txt
+      - name: Audit
+        # Ignored, with the reason: oauthlib is held below 4 by tweepy, which
+        # only the private social tool uses; no public or hosted build runs it.
+        run: |
+          python3 -m venv /tmp/audit
+          /tmp/audit/bin/pip install --quiet "pip-audit==${PIP_AUDIT_VERSION}"
+          /tmp/audit/bin/pip-audit --progress-spinner off \
+            --path "$(/tmp/tools/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
+            --ignore-vuln CVE-2026-49272 --ignore-vuln PYSEC-2026-4114
+
+  web:
+    name: Web garden packages (npm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Audit
+        working-directory: web
+        run: npm audit --audit-level=moderate
+
+  calibre-web:
+    name: Calibre-Web's environment — report only
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned version
+        run: |
+          version="$(sed -n 's/^ARG CALIBRE_WEB_VERSION=//p' infra/container/Dockerfile)"
+          test -n "$version"
+          python3 -m venv /tmp/cw
+          /tmp/cw/bin/pip install --quiet --upgrade pip
+          /tmp/cw/bin/pip install --quiet "calibreweb==${version}"
+      - name: Audit
+        continue-on-error: true
+        run: |
+          python3 -m venv /tmp/audit
+          /tmp/audit/bin/pip install --quiet "pip-audit==${PIP_AUDIT_VERSION}"
+          /tmp/audit/bin/pip-audit --progress-spinner off \
+            --path "$(/tmp/cw/bin/python -c 'import site; print(site.getsitepackages()[0])')"

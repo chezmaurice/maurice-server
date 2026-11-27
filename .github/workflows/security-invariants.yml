@@ -1,0 +1,49 @@
+name: Security invariants
+
+# The properties the server is held to — who reaches what, what a credential
+# opens, what stays inert on a page — each stated in the header of the test
+# that checks it, under an identifier of the form INV-XXX-00. This runs every
+# test file that names one, on every push and pull request to main: a change
+# that breaks one of them does not land quietly.
+#
+# The whole suite (`cd server && bun test`) is larger and is run before a
+# release; this job is the part of it that is about security and privacy.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-invariants-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: "1.3.9"
+
+jobs:
+  invariants:
+    name: Server invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install bun
+        run: npm install --global "bun@${BUN_VERSION}"
+      - name: Install the server's packages
+        working-directory: server
+        run: bun install --frozen-lockfile
+      - name: Run the tests that name an invariant
+        working-directory: server
+        run: |
+          mapfile -t files < <(grep -lE 'INV-[A-Z]+-[0-9]+' test/*.test.ts)
+          echo "${#files[@]} test files name an invariant"
+          test "${#files[@]}" -ge 15
+          bun test "${files[@]}"

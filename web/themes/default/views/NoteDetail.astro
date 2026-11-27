@@ -1,0 +1,1275 @@
+---
+import Base from "@app/layouts/Base.astro";
+import LucideIcon from "@app/components/LucideIcon.astro";
+import type { Locale } from "@app/i18n/config";
+import { t, localizedPath, formatFullDate, stripLocalePrefix } from "@app/i18n/utils";
+import { getAlternateContentPath } from "@app/i18n/translations";
+import { renderEntry } from "@app/lib/content-fs";
+import { isPublic, isEncrypted, isMoc as isMocFlag, hasFlag } from "@app/lib/flags";
+import { marked } from "marked";
+import { sanitizeHtml } from "@app/lib/sanitize";
+import fs from "node:fs";
+import path from "node:path";
+import { scanSubtree, countNodes } from "@app/lib/subtree-scan";
+import { notesDir } from "@app/lib/garden";
+import { listNotes } from "@app/lib/notes-fs";
+import SubtreeViz from "@app/components/SubtreeViz.astro";
+import { excerpt } from "@app/lib/excerpt";
+
+interface Props {
+  note: any;
+  locale?: Locale;
+}
+
+const { note, locale = "en" } = Astro.props;
+// A note detail page hands us the note already rendered (notes-fs did it on
+// the way in); a list-shaped caller may not, so render it here. Same HTML
+// either way.
+const contentHtml: string = note.html ?? (await renderEntry(note));
+
+// Read fragments from _fragments/ directory next to the parent note
+const contentBase = notesDir();
+const parentDir = path.join(contentBase, note.id);
+const fragmentsDir = path.join(parentDir, "_fragments");
+
+interface Fragment { summary: string; html: string }
+
+function parseFragments(dir: string): Fragment[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter(f => f.endsWith(".frag")).sort()
+    .map(f => {
+      const raw = fs.readFileSync(path.join(dir, f), "utf-8");
+      const m = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+      let summary = "", body = raw;
+      if (m) {
+        const sumLine = m[1].split("\n").find(l => l.startsWith("summary:"));
+        summary = sumLine?.replace(/^summary:\s*["']?|["']?\s*$/g, "") ?? "";
+        body = m[2];
+      }
+      return { summary, html: sanitizeHtml(marked.parse(body.trim(), { async: false }) as string) };
+    });
+}
+
+const fragments = parseFragments(fragmentsDir);
+const alternatePath = await getAlternateContentPath("notes", note.data.translationKey, locale);
+const isDream = note.data.tags?.some((t: string) => t.toLowerCase() === "rêve");
+// A note Maurice seeded at a domain's adoption carries `meta.opened: false`
+// — the unopened-fiche convention — until its owner keeps it (the mark goes),
+// corrects it, or throws it away. The banner says so; the two gestures are
+// the owner's (the toolbar's Edit is the third).
+const isUnreviewed = (d: any) => d?.meta?.opened === false;
+const unreviewed = isUnreviewed(note.data);
+const unreviewedFrom = unreviewed
+  ? t(locale, "notes.unreviewed.from")
+      .replace("{n}", String(Array.isArray(note.data.meta?.sources) ? note.data.meta.sources.length : 0))
+      .replace("{model}", String(note.data.meta?.model ?? "Maurice"))
+  : "";
+
+const WIKI_RE = /\[\[([^\]|]+?)(?:\|[^\]]+?)?\]\]/g;
+const thisSlug = stripLocalePrefix(note.id);
+
+// Build MOC metadata map for wiki-link card rendering. These are serialized to
+// a JSON script tag and rendered into background-images by client JS, which the
+// base-rewriting middleware can't reach — so resolve the garden base here.
+// No-op at the root build (BASE_URL === "/").
+const gardenBase = import.meta.env.BASE_URL.replace(/\/+$/, "");
+const withBase = (p?: string) =>
+  p && p.startsWith("/") && !p.startsWith(gardenBase + "/") ? `${gardenBase}${p}` : p;
+const allMocs = listNotes(locale).filter((n) => isMocFlag(n.data));
+const mocMeta: Record<string, { title: string; description?: string; image?: string }> = {};
+for (const moc of allMocs) {
+  const slug = stripLocalePrefix(moc.id);
+  if (slug === thisSlug) continue; // don't include self
+  mocMeta[slug] = {
+    title: moc.data.title,
+    description: moc.data.description,
+    image: withBase(moc.data.image),
+  };
+}
+
+// If this is a MOC, find non-MOC child notes from wiki-links in body
+let childNotes: any[] = [];
+const childSlugs = new Set<string>();
+if (isMocFlag(note.data) && note.body) {
+  const slugs = [...note.body.matchAll(WIKI_RE)].map(m => m[1]);
+  const allNotes = listNotes(locale).filter(
+    (n) => !isMocFlag(n.data) && (Astro.locals.owner || isPublic(n.data))
+  );
+  const notesBySlug = new Map(allNotes.map(n => [stripLocalePrefix(n.id), n]));
+  childNotes = slugs.map(s => notesBySlug.get(s)).filter((n): n is NonNullable<typeof n> => !!n);
+  childNotes.forEach(n => childSlugs.add(stripLocalePrefix(n.id)));
+
+  // Sort by order when this MOC has the backlog tag
+  if (note.data.tags?.includes("backlog")) {
+    childNotes.sort((a, b) => {
+      const oa = a.data.order ?? Infinity;
+      const ob = b.data.order ?? Infinity;
+      return oa - ob;
+    });
+  }
+}
+
+// Split into active vs done for backlog MOCs
+const isBacklog = isMocFlag(note.data) && note.data.tags?.includes("backlog");
+const activeNotes = isBacklog
+  ? childNotes.filter(n => n.data.status !== "done")
+  : childNotes;
+const doneNotes = isBacklog
+  ? childNotes
+      .filter(n => n.data.status === "done")
+      .sort((a, b) => {
+        const da = a.data.date ? new Date(a.data.date).getTime() : 0;
+        const db = b.data.date ? new Date(b.data.date).getTime() : 0;
+        return db - da; // most recent first
+      })
+  : [];
+
+// Find parent MOC: a MOC whose body contains [[this-slug]]
+let parentNote: any = null;
+for (const moc of allMocs) {
+  if (moc.body && [...moc.body.matchAll(WIKI_RE)].some(m => m[1] === thisSlug)) {
+    parentNote = moc;
+    break;
+  }
+}
+
+// Subtree visualization for MOCs
+const subtree = isMocFlag(note.data) ? scanSubtree(thisSlug, locale as string) : null;
+const subtreeNodeCount = subtree ? countNodes(subtree) : 0;
+
+// Journal/dream MoCs show date cards instead of icons
+const isJournalMoc = isMocFlag(note.data) && (note.data.tags?.includes("journal") || note.data.tags?.includes("rêve"));
+const SHORT_DAYS_FR = ["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"];
+const MONTHS_FR = ["", "Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+function dateCard(d: Date) {
+  return { day: SHORT_DAYS_FR[d.getDay()], date: d.getDate() };
+}
+// Track months for separators in journal MoCs
+let _lastMonth = "";
+function monthSeparator(d: Date): string | null {
+  const key = `${d.getFullYear()}-${d.getMonth()}`;
+  if (key === _lastMonth) return null;
+  _lastMonth = key;
+  return `${MONTHS_FR[d.getMonth() + 1]} ${d.getFullYear()}`;
+}
+
+// The nonce of the page's content security policy, for the scripts below.
+const cspNonce = Astro.locals.cspNonce;
+---
+
+<Base title={note.data.title} description={note.data.description || (isEncrypted(note.data) ? undefined : excerpt(contentHtml))} image={isEncrypted(note.data) ? undefined : note.data.image} type="article" locale={locale} alternatePath={alternatePath}>
+  <article {...(isEncrypted(note.data) ? {"data-private": ""} : {})} {...(isDream ? {"data-dream": ""} : {})}>
+    {parentNote && (
+      <nav class="breadcrumb">
+        <a href={localizedPath(locale, `/notes/${stripLocalePrefix(parentNote.id)}`)}>← {parentNote.data.title}</a>
+      </nav>
+    )}
+
+    {isMocFlag(note.data) ? (
+      <header class="moc-header" style={note.data.image ? `background-image: url(${note.data.image})` : "background: linear-gradient(135deg, #1e293b, #475569)"}>
+        {subtree && subtreeNodeCount > 1 && (
+          <button class="moc-tree-btn" data-open-subtree aria-label={locale === "fr" ? "Voir l'arborescence" : "View tree"}>
+            <LucideIcon name="network" size={18} />
+            <span class="moc-tree-btn__count">{subtreeNodeCount}</span>
+          </button>
+        )}
+        <div class="moc-header__overlay">
+          <h1 class="moc-header__title">{note.data.title}</h1>
+          {note.data.description && <p class="moc-header__desc">{note.data.description}</p>}
+        </div>
+      </header>
+    ) : (
+      <header class={isDream ? "header--dream" : ""}>
+        <h1 class="title">{note.data.title}</h1>
+        {note.data.description && <h2 class="intro">{note.data.description}</h2>}
+        <div class="post-date">{formatFullDate(note.data.date, locale)}</div>
+      </header>
+    )}
+
+    {unreviewed && (
+      <aside class="unreviewed" id="unreviewed" data-owner={Astro.locals.owner ? "true" : undefined}>
+        <p class="unreviewed__title">{t(locale, "notes.unreviewed.title")}</p>
+        <p class="unreviewed__from">{unreviewedFrom}</p>
+        {Astro.locals.owner && (
+          <div class="unreviewed__actions">
+            <p class="unreviewed__hint">{t(locale, "notes.unreviewed.hint")}</p>
+            <button type="button" class="unreviewed__keep" data-keep-note>{t(locale, "notes.unreviewed.keep")}</button>
+            <button type="button" class="unreviewed__discard" data-discard-note>{t(locale, "notes.unreviewed.discard")}</button>
+            <span class="unreviewed__status" data-unreviewed-status></span>
+          </div>
+        )}
+      </aside>
+      <script is:inline nonce={cspNonce} define:vars={{ confirmText: t(locale, "notes.unreviewed.confirm"), keptText: t(locale, "notes.unreviewed.kept") }}>
+        (() => {
+          const box = document.getElementById("unreviewed");
+          if (!box || box.dataset.owner !== "true") return;
+          const status = box.querySelector("[data-unreviewed-status]");
+          // Root-absolute on purpose: the server's own API, not a garden path.
+          const call = (route) => fetch("/api/v1/garden-tools/" + route, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: location.pathname }),
+          });
+          box.querySelector("[data-keep-note]")?.addEventListener("click", async (e) => {
+            const btn = e.currentTarget; btn.disabled = true;
+            try {
+              const res = await call("review-note");
+              if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+              status.textContent = keptText;
+              box.classList.add("unreviewed--kept");
+              setTimeout(() => box.remove(), 900);
+            } catch (err) { status.textContent = String(err); btn.disabled = false; }
+          });
+          box.querySelector("[data-discard-note]")?.addEventListener("click", async (e) => {
+            if (!confirm(confirmText)) return;
+            const btn = e.currentTarget; btn.disabled = true;
+            try {
+              const res = await call("delete-note");
+              if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+              location.href = location.pathname.replace(/\/notes\/[^/]+\/?$/, "/notes");
+            } catch (err) { status.textContent = String(err); btn.disabled = false; }
+          });
+        })();
+      </script>
+    )}
+
+    {subtree && subtreeNodeCount > 1 && (
+      <dialog class="subtree-modal" id="subtree-modal">
+        <div class="subtree-modal__header">
+          <h2 class="subtree-modal__title">{note.data.title}</h2>
+          <button class="subtree-modal__close" data-close-subtree aria-label={locale === "fr" ? "Fermer" : "Close"}>
+            <LucideIcon name="x" size={20} />
+          </button>
+        </div>
+        <div class="subtree-modal__body">
+          <SubtreeViz data={subtree} locale={locale} title={note.data.title} />
+        </div>
+      </dialog>
+      <script is:inline nonce={cspNonce}>
+        (() => {
+          const modal = document.getElementById('subtree-modal');
+          if (!modal) return;
+          document.querySelector('[data-open-subtree]')?.addEventListener('click', () => modal.showModal());
+          modal.querySelector('[data-close-subtree]')?.addEventListener('click', () => modal.close());
+          modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+        })();
+      </script>
+    )}
+
+    <div class="body-text page-content">
+      <Fragment set:html={contentHtml} />
+      {fragments.map(f => (
+        <details class="fragment">
+          <summary class="fragment__summary">{f.summary}</summary>
+          <div class="fragment__body" set:html={f.html} />
+        </details>
+      ))}
+    </div>
+
+    {isMocFlag(note.data) && childNotes.length > 0 && (
+      <section class="child-notes">
+        <ul class="child-notes__list" data-backlog={isBacklog ? "true" : undefined}>
+          {activeNotes.map((child) => {
+            const sep = isJournalMoc && child.data.date ? monthSeparator(new Date(child.data.date)) : null;
+            return (<>
+            {sep && <li class="child-notes__month-sep" aria-hidden="true">{sep}</li>}
+            <li data-slug={stripLocalePrefix(child.id)} data-order={child.data.order ?? ""} data-archived={hasFlag(child.data, "archived") ? "true" : undefined}>
+              {Astro.locals.owner && isBacklog && (
+                <span class="drag-handle" draggable="true" title="Drag to reorder">⠿</span>
+              )}
+              <a href={localizedPath(locale, `/notes/${stripLocalePrefix(child.id)}`)} class="child-link">
+                {isJournalMoc && child.data.date ? (() => {
+                  const dc = dateCard(new Date(child.data.date));
+                  return (
+                    <span class="child-link__icon child-link__date-card">
+                      <span class="date-card__day">{dc.day}</span>
+                      <span class="date-card__num">{dc.date}</span>
+                    </span>
+                  );
+                })() : child.data.icon ? (
+                  <span class="child-link__icon">
+                    <LucideIcon name={child.data.icon} size={36} />
+                  </span>
+                ) : null}
+                <span class="child-link__text">
+                  <span class="child-link__title">
+                    {child.data.title}
+                    {isPublic(child.data) && <span class="public-dot">•</span>}
+                    {isUnreviewed(child.data) && <span class="unreviewed-tag">{t(locale, "notes.unreviewed.tag")}</span>}
+                    {child.data.status && child.data.tags?.includes("backlog") && (
+                      <span class={`status-badge status-badge--${child.data.status}`}>{child.data.status.replace("_", " ")}</span>
+                    )}
+                  </span>
+                  {child.data.description && (
+                    <span class="child-link__desc">{child.data.description}</span>
+                  )}
+                </span>
+              </a>
+            </li>
+          </>);
+          })}
+        </ul>
+
+        {doneNotes.length > 0 && (
+          <details class="done-section" id="done-section">
+            <summary class="done-toggle">Done ({doneNotes.length})</summary>
+            <ul class="child-notes__list done-notes" id="done-list">
+              {doneNotes.map((child, i) => (
+                <li data-slug={stripLocalePrefix(child.id)} data-order={child.data.order ?? ""} data-done-index={i} hidden={i >= 5} data-archived={hasFlag(child.data, "archived") ? "true" : undefined}>
+                  <a href={localizedPath(locale, `/notes/${stripLocalePrefix(child.id)}`)} class="child-link">
+                    {child.data.icon && (
+                      <span class="child-link__icon">
+                        <LucideIcon name={child.data.icon} size={36} />
+                      </span>
+                    )}
+                    <span class="child-link__text">
+                      <span class="child-link__title">
+                        {child.data.title}
+                        {isPublic(child.data) && <span class="public-dot">•</span>}
+                        <span class={`status-badge status-badge--done`}>done</span>
+                      </span>
+                      {child.data.description && (
+                        <span class="child-link__desc">{child.data.description}</span>
+                      )}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+            {doneNotes.length > 5 && (
+              <button class="show-more-btn" id="show-more-done" type="button">
+                Show more ({doneNotes.length - 5} remaining)
+              </button>
+            )}
+          </details>
+        )}
+      </section>
+    )}
+
+    <script type="application/json" id="moc-meta" set:html={JSON.stringify({ mocs: mocMeta, children: [...childSlugs] }).replace(/</g, "\\u003c")} />
+    <script is:inline nonce={cspNonce}>
+    (function() {
+      var data = JSON.parse(document.getElementById('moc-meta').textContent);
+      var mocs = data.mocs;
+      var children = {};
+      data.children.forEach(function(s) { children[s] = true; });
+
+      // Index server-rendered child-link <li> elements by slug for cloning
+      var childCards = {};
+      var archivedSlugs = {};
+      var monthSepBefore = {}; // slug → month separator text
+      document.querySelectorAll('.child-notes__list > li[data-slug]').forEach(function(li) {
+        childCards[li.dataset.slug] = li.querySelector('.child-link');
+        if (li.dataset.archived === 'true') archivedSlugs[li.dataset.slug] = true;
+        var prev = li.previousElementSibling;
+        if (prev && prev.classList.contains('child-notes__month-sep')) {
+          monthSepBefore[li.dataset.slug] = prev.textContent;
+        }
+      });
+
+      function buildMocCard(href, moc) {
+        var card = document.createElement('a');
+        card.href = href;
+        card.className = 'moc-card moc-card--inline';
+        var imgDiv = document.createElement('div');
+        imgDiv.className = 'moc-card__image';
+        if (moc.image) {
+          imgDiv.style.backgroundImage = 'url(' + moc.image + ')';
+        } else {
+          imgDiv.style.background = 'linear-gradient(135deg, #1e293b, #475569)';
+        }
+        var bodyDiv = document.createElement('div');
+        bodyDiv.className = 'moc-card__body';
+        var h3 = document.createElement('h3');
+        h3.className = 'moc-card__title';
+        h3.innerHTML = '<svg class="moc-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>' +
+          '<span class="moc-card__title-wrap">' + moc.title + '</span>';
+        bodyDiv.appendChild(h3);
+        if (moc.description) {
+          var p = document.createElement('p');
+          p.className = 'moc-card__desc';
+          p.textContent = moc.description;
+          bodyDiv.appendChild(p);
+        }
+        card.appendChild(imgDiv);
+        card.appendChild(bodyDiv);
+        return card;
+      }
+
+      var processed = new Set();
+      var allLinks = document.querySelectorAll('a.wiki-link');
+      var seen = new Set();
+      var anyChildReplaced = false;
+
+      // Replace <p> elements containing wiki-links with cards rendered in-place
+      allLinks.forEach(function(a) {
+        var parent = a.parentNode;
+        if (!parent || parent.tagName !== 'P' || seen.has(parent)) return;
+        seen.add(parent);
+
+        // Collect links and non-link text in this <p>
+        var links = [];
+        var hasNonLinkContent = false;
+        Array.prototype.forEach.call(parent.childNodes, function(n) {
+          if (n.nodeType === 3 && n.textContent.trim()) hasNonLinkContent = true;
+          if (n.nodeType === 1 && n.tagName === 'A' && n.classList.contains('wiki-link')) {
+            links.push(n);
+          } else if (n.nodeType === 1) {
+            hasNonLinkContent = true;
+          }
+        });
+
+        if (links.length === 0) return;
+
+        // Check all links are known (moc or child)
+        var allKnown = links.every(function(link) {
+          var s = link.dataset.refSlug;
+          return (s && mocs[s]) || (s && children[s]);
+        });
+        if (!allKnown) return;
+
+        if (!hasNonLinkContent) {
+          // Pure wiki-link paragraph: replace entirely with cards
+          var container = document.createElement('div');
+          container.className = 'moc-inline-cards';
+          links.forEach(function(link) {
+            var s = link.dataset.refSlug;
+            if (s && mocs[s]) {
+              container.appendChild(buildMocCard(link.href, mocs[s]));
+            } else if (s && children[s] && childCards[s]) {
+              if (monthSepBefore[s]) {
+                var sep = document.createElement('div');
+                sep.className = 'child-notes__month-sep';
+                sep.textContent = monthSepBefore[s];
+                container.appendChild(sep);
+              }
+              var clone = childCards[s].cloneNode(true);
+              if (archivedSlugs[s]) clone.classList.add('child-link--archived');
+              container.appendChild(clone);
+              anyChildReplaced = true;
+            }
+            processed.add(link);
+          });
+          parent.replaceWith(container);
+        } else {
+          // Mixed paragraph (link + text): replace each child wiki-link with a card,
+          // keep remaining text as an annotation below the card
+          links.forEach(function(link) {
+            var s = link.dataset.refSlug;
+            if (!s) return;
+            if ((s && mocs[s]) || (s && children[s] && childCards[s])) {
+              var card;
+              if (mocs[s]) {
+                card = buildMocCard(link.href, mocs[s]);
+              } else {
+                card = childCards[s].cloneNode(true);
+                if (archivedSlugs[s]) card.classList.add('child-link--archived');
+                anyChildReplaced = true;
+              }
+              // Keep the prose around the link. Everything AFTER it becomes the
+              // card's annotation; everything BEFORE it stays a paragraph above
+              // the card — it used to be dropped on the floor with the
+              // paragraph it lived in, so a note that said "Half a day is
+              // plenty. See [[nara-deer]]." lost its first sentence in the
+              // browser while the server had sent it whole.
+              var before = document.createDocumentFragment();
+              var node = parent.firstChild;
+              while (node && node !== link) {
+                var nextBefore = node.nextSibling;
+                before.appendChild(node);
+                node = nextBefore;
+              }
+              var annotation = document.createElement('span');
+              annotation.className = 'moc-inline-annotation';
+              var sib = link.nextSibling;
+              while (sib) {
+                var next = sib.nextSibling;
+                annotation.appendChild(sib);
+                sib = next;
+              }
+              var wrapper = document.createElement('div');
+              wrapper.className = 'moc-inline-cards';
+              wrapper.appendChild(card);
+              if (annotation.textContent.trim()) {
+                // Append annotation text after the card title
+                var titleEl = card.querySelector('.child-link__title') || card.querySelector('.moc-card__title-wrap');
+                if (titleEl) {
+                  titleEl.appendChild(document.createTextNode(' '));
+                  titleEl.appendChild(annotation);
+                }
+              }
+              if (before.textContent.trim()) {
+                var lead = document.createElement('p');
+                lead.appendChild(before);
+                parent.replaceWith(lead, wrapper);
+              } else {
+                parent.replaceWith(wrapper);
+              }
+              processed.add(link);
+            }
+          });
+        }
+      });
+
+      // Second pass: inline moc links in mixed content
+      allLinks.forEach(function(a) {
+        if (processed.has(a)) return;
+        var slug = a.dataset.refSlug;
+        if (slug && mocs[slug]) {
+          a.classList.add('wiki-link--moc');
+          a.textContent = mocs[slug].title;
+        }
+      });
+
+      // Hide the separate child-notes section since children are now rendered in-place
+      if (anyChildReplaced) {
+        var section = document.querySelector('.child-notes');
+        if (section) section.style.display = 'none';
+      }
+    })();
+    </script>
+
+    {Astro.locals.owner && note.data.tags?.includes("backlog") && (
+      <script is:inline nonce={cspNonce}>
+      (function() {
+        var list = document.querySelector('.child-notes__list[data-backlog]');
+        if (!list) return;
+        var dragItem = null;
+        var orderBefore = null;
+
+        function getOrderSnapshot() {
+          return Array.from(list.querySelectorAll('li[data-slug]')).map(function(li) {
+            return li.dataset.slug;
+          }).join(',');
+        }
+
+        list.querySelectorAll('.drag-handle').forEach(function(handle) {
+          handle.addEventListener('dragstart', function(e) {
+            dragItem = handle.closest('li');
+            orderBefore = getOrderSnapshot();
+            dragItem.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+          });
+        });
+
+        list.addEventListener('dragover', function(e) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          var target = e.target.closest ? e.target.closest('li') : null;
+          if (!target || target === dragItem || !list.contains(target)) return;
+          var rect = target.getBoundingClientRect();
+          var midY = rect.top + rect.height / 2;
+          if (e.clientY < midY) {
+            list.insertBefore(dragItem, target);
+          } else {
+            list.insertBefore(dragItem, target.nextSibling);
+          }
+        });
+
+        // Use dragend instead of drop — it always fires
+        list.addEventListener('dragend', function(e) {
+          if (dragItem) dragItem.classList.remove('dragging');
+
+          // Only persist if order actually changed
+          var orderAfter = getOrderSnapshot();
+          if (orderBefore === orderAfter) {
+            dragItem = null;
+            return;
+          }
+          dragItem = null;
+
+          var items = list.querySelectorAll('li[data-slug]');
+          var payload = [];
+          items.forEach(function(li, i) {
+            li.dataset.order = (i + 1) * 10;
+            payload.push({ slug: li.dataset.slug, order: (i + 1) * 10 });
+          });
+
+          fetch('/api/v1/garden-tools/reorder-children', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: payload }),
+          }).then(function(r) { return r.json(); }).then(function(data) {
+            if (data.error) {
+              console.error('Reorder failed:', data.error);
+            } else {
+              console.log('Reorder saved:', data.count, 'items');
+            }
+          }).catch(function(err) { console.error('Reorder failed:', err); });
+        });
+      })();
+      </script>
+    )}
+
+    {doneNotes.length > 0 && (
+      <script is:inline nonce={cspNonce}>
+      (function() {
+        var details = document.getElementById('done-section');
+        if (!details) return;
+        var KEY = 'backlog-done-visible';
+        // Restore open/closed state
+        if (localStorage.getItem(KEY) === 'true') {
+          details.open = true;
+        }
+        details.addEventListener('toggle', function() {
+          localStorage.setItem(KEY, details.open ? 'true' : 'false');
+        });
+
+        // Show-more pagination
+        var btn = document.getElementById('show-more-done');
+        if (!btn) return;
+        var BATCH = 10;
+        var shown = 5;
+        var items = document.querySelectorAll('#done-list li[data-done-index]');
+        var total = items.length;
+
+        btn.addEventListener('click', function() {
+          var nextLimit = shown + BATCH;
+          for (var i = shown; i < Math.min(nextLimit, total); i++) {
+            items[i].removeAttribute('hidden');
+          }
+          shown = Math.min(nextLimit, total);
+          var remaining = total - shown;
+          if (remaining > 0) {
+            btn.textContent = 'Show more (' + remaining + ' remaining)';
+          } else {
+            btn.style.display = 'none';
+          }
+        });
+      })();
+      </script>
+    )}
+
+    <footer>
+      <p><a href={localizedPath(locale, "/notes")}>{t(locale, "notes.backToNotes")}</a></p>
+    </footer>
+  </article>
+</Base>
+
+<style>
+  /* A note written by Maurice, not reviewed yet (P2-C) */
+  .unreviewed {
+    margin: 0 0 var(--spacing-lg, 1.5rem);
+    padding: 0.85rem 1rem;
+    border: 1px dashed var(--color-text-quiet, #888);
+    border-radius: 8px;
+    font-size: 0.9rem;
+    transition: opacity 0.6s;
+  }
+  .unreviewed--kept { opacity: 0; }
+  .unreviewed__title { margin: 0 0 0.25rem; font-weight: 600; }
+  .unreviewed__from, .unreviewed__hint { margin: 0 0 0.5rem; color: var(--color-text-quiet, #666); }
+  .unreviewed__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .unreviewed__actions .unreviewed__hint { flex-basis: 100%; }
+  .unreviewed__keep, .unreviewed__discard {
+    font: inherit; font-size: 0.85rem; padding: 0.3rem 0.8rem; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--color-text-quiet, #888); background: transparent; color: var(--color-text, inherit);
+  }
+  .unreviewed__keep { border-color: var(--color-text, #222); font-weight: 600; }
+  .unreviewed__discard { opacity: 0.8; }
+  .unreviewed__keep:disabled, .unreviewed__discard:disabled { opacity: 0.4; cursor: default; }
+  .unreviewed__status { font-size: 0.8rem; color: var(--color-text-quiet, #666); }
+  .unreviewed-tag {
+    display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 999px;
+    border: 1px dashed var(--color-text-quiet, #888); color: var(--color-text-quiet, #666);
+    font-size: 0.7rem; font-weight: 400; vertical-align: middle; text-transform: lowercase;
+  }
+  article {
+    max-width: 65ch;
+  }
+
+  .breadcrumb {
+    margin-bottom: var(--spacing-md);
+  }
+
+  .breadcrumb a {
+    color: var(--color-text-quiet);
+    text-decoration: none;
+    font-size: 0.95rem;
+  }
+
+  .breadcrumb a:hover {
+    color: var(--color-text);
+  }
+
+  /* MOC hero header */
+  .moc-header {
+    position: relative;
+    height: 320px;
+    background-size: cover;
+    background-position: center;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: var(--spacing-xl);
+  }
+
+  .moc-header__overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: var(--spacing-xl);
+    background: linear-gradient(transparent 30%, rgba(0, 0, 0, 0.85));
+  }
+
+  .moc-header__title {
+    color: white;
+    font-size: 2.5rem;
+    font-weight: 600;
+    margin: 0;
+    line-height: 1.1;
+  }
+
+  .moc-header__desc {
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 1.15rem;
+    margin: 0.5rem 0 0;
+    font-family: var(--font-sans);
+  }
+
+  /* MoC tree button */
+  .moc-tree-btn {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(8px);
+    color: white;
+    cursor: pointer;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    transition: background 0.15s;
+  }
+
+  .moc-tree-btn:hover {
+    background: rgba(0, 0, 0, 0.7);
+  }
+
+  .moc-tree-btn__count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtree modal */
+  .subtree-modal {
+    border: none;
+    border-radius: 12px;
+    padding: 0;
+    max-width: min(90vw, 860px);
+    max-height: 85vh;
+    background: var(--color-bg, #fff);
+    color: var(--color-text, #1e293b);
+    box-shadow: 0 24px 48px rgba(0, 0, 0, 0.2);
+    overflow: hidden;
+  }
+
+  .subtree-modal::backdrop {
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(4px);
+  }
+
+  .subtree-modal__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.25rem;
+    border-bottom: 1px solid var(--color-border, #e2e8f0);
+  }
+
+  .subtree-modal__title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  .subtree-modal__close {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-quiet, #64748b);
+    cursor: pointer;
+  }
+
+  .subtree-modal__close:hover {
+    background: var(--color-bg-alt, #f1f5f9);
+    color: var(--color-text, #1e293b);
+  }
+
+  .subtree-modal__body {
+    padding: 1rem 1.25rem 1.5rem;
+    overflow: auto;
+    max-height: calc(85vh - 60px);
+  }
+
+  @media (min-width: 640px) {
+    .moc-header {
+      height: 400px;
+    }
+
+    .moc-header__title {
+      font-size: 3rem;
+    }
+  }
+
+  /* Simple header (non-MOC) */
+  header {
+    margin-bottom: var(--spacing-xl);
+  }
+
+  .title {
+    font-size: 3rem;
+    font-weight: 600;
+    margin-bottom: 0;
+    line-height: 1.1;
+  }
+
+  /* Compact dream header */
+  .header--dream {
+    margin-bottom: var(--spacing-md);
+  }
+
+  .header--dream .title {
+    font-size: 1.35rem;
+    font-weight: 500;
+  }
+
+  .header--dream .intro {
+    font-size: 0.95rem;
+  }
+
+  .header--dream .post-date {
+    font-size: 0.8rem;
+  }
+
+  .intro {
+    color: var(--color-text-quiet);
+    font-family: var(--font-sans);
+    font-size: 1.25rem;
+    font-weight: 400;
+    margin-top: 0.5rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .body-text {
+    margin-top: var(--spacing-lg);
+  }
+
+  /* MOC cards — :global because inline script creates them dynamically */
+  :global(.moc-card) {
+    text-decoration: none;
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+    display: block;
+  }
+
+  :global(.moc-card):hover {
+    border-color: var(--color-text-quiet);
+  }
+
+  :global(.moc-card--inline) {
+    margin: var(--spacing-lg) 0;
+  }
+
+  :global(.moc-card__image) {
+    height: 140px;
+    background-size: cover;
+    background-position: center;
+  }
+
+  :global(.moc-card__body) {
+    padding: var(--spacing-md);
+  }
+
+  :global(.moc-card__title) {
+    font-size: 1.2rem;
+    margin: 0 0 0.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  :global(.moc-card__title-wrap) {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  :global(.moc-card__desc) {
+    font-size: 0.95rem;
+    color: var(--color-text-quiet);
+    margin: 0;
+  }
+
+  :global(.moc-icon) {
+    flex-shrink: 0;
+    opacity: 0.6;
+  }
+
+  /* Child notes section */
+  .child-notes {
+    margin-top: var(--spacing-xl);
+  }
+
+  .child-notes__list {
+    list-style: none;
+    padding: 0;
+  }
+
+  .child-notes__list li {
+    margin-bottom: var(--spacing-md);
+  }
+
+  .child-link {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-md);
+    text-decoration: none;
+    color: var(--color-text);
+    padding: var(--spacing-sm) 0;
+  }
+
+  .child-link:hover .child-link__title {
+    text-decoration: underline;
+  }
+
+  :global(.moc-inline-cards) {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 0.5rem 0 1.5rem;
+  }
+
+  .child-link__icon {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 12px;
+    background: var(--color-bg-subtle, #f1f5f9);
+    color: var(--color-text-quiet);
+  }
+
+  :global(.dark) .child-link__icon,
+  :root[data-theme="dark"] .child-link__icon {
+    background: #1e293b;
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .child-link__date-card {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1;
+    font-family: var(--font-sans, system-ui, sans-serif);
+  }
+
+  .date-card__day {
+    font-size: 0.6875rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--color-text-quiet);
+  }
+
+  .date-card__num {
+    font-size: 1.375rem;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  .child-notes__month-sep {
+    display: block !important;
+    list-style: none;
+    font-family: var(--font-sans, system-ui, sans-serif);
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-text);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 1rem 0 0.375rem;
+    border-bottom: 2px solid var(--color-border, rgba(255,255,255,0.15));
+    margin-bottom: 0.25rem;
+  }
+
+  .child-link__text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .child-link__title {
+    font-size: 1.2rem;
+    font-weight: 500;
+  }
+
+  .child-link__desc {
+    font-size: 0.95rem;
+    color: var(--color-text-quiet);
+  }
+
+  /* Archived child notes */
+  li[data-archived="true"] .child-link,
+  .child-link--archived {
+    opacity: 0.45;
+  }
+
+  li[data-archived="true"] .child-link:hover,
+  .child-link--archived:hover {
+    opacity: 0.7;
+  }
+
+  /* Drag handles (dev-only) */
+  .drag-handle {
+    cursor: grab;
+    user-select: none;
+    font-size: 1.2rem;
+    color: var(--color-text-quiet);
+    opacity: 0.4;
+    padding: 0 0.25rem;
+    flex-shrink: 0;
+  }
+
+  .drag-handle:hover {
+    opacity: 0.8;
+  }
+
+  .child-notes__list li {
+    display: flex;
+    align-items: center;
+  }
+
+  .child-notes__list li.dragging {
+    opacity: 0.4;
+  }
+
+  /* Status badges for backlog items */
+  .status-badge {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-family: var(--font-sans);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    padding: 0.15em 0.5em;
+    border-radius: 4px;
+    margin-left: 0.5em;
+    vertical-align: middle;
+    background: var(--color-bg-subtle, #f1f5f9);
+    color: var(--color-text-quiet);
+  }
+
+  .status-badge--proposed { background: #e2e8f0; color: #475569; }
+  .status-badge--ready { background: #dbeafe; color: #1d4ed8; }
+  .status-badge--in_progress { background: #fef3c7; color: #92400e; }
+  .status-badge--review { background: #ede9fe; color: #6d28d9; }
+  .status-badge--done { background: #d1fae5; color: #065f46; }
+
+  :global(.dark) .status-badge--proposed,
+  :root[data-theme="dark"] .status-badge--proposed { background: #334155; color: #94a3b8; }
+  :global(.dark) .status-badge--ready,
+  :root[data-theme="dark"] .status-badge--ready { background: #1e3a5f; color: #93c5fd; }
+  :global(.dark) .status-badge--in_progress,
+  :root[data-theme="dark"] .status-badge--in_progress { background: #422006; color: #fcd34d; }
+  :global(.dark) .status-badge--review,
+  :root[data-theme="dark"] .status-badge--review { background: #2e1065; color: #c4b5fd; }
+  :global(.dark) .status-badge--done,
+  :root[data-theme="dark"] .status-badge--done { background: #064e3b; color: #6ee7b7; }
+
+  /* Done section */
+  .done-section {
+    margin-top: var(--spacing-lg);
+  }
+
+  .done-toggle {
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.9rem;
+    font-weight: 600;
+    font-family: var(--font-sans);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-quiet);
+    padding: var(--spacing-sm) 0;
+    border-top: 1px solid var(--color-border);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+  }
+
+  .done-toggle::-webkit-details-marker {
+    display: none;
+  }
+
+  .done-toggle::before {
+    content: "▸";
+    display: inline-block;
+    transition: transform 0.15s ease;
+  }
+
+  .done-section[open] > .done-toggle::before {
+    transform: rotate(90deg);
+  }
+
+  .done-toggle:hover {
+    color: var(--color-text);
+  }
+
+  .done-notes .child-link {
+    opacity: 0.6;
+  }
+
+  .done-notes .child-link:hover {
+    opacity: 1;
+  }
+
+  .show-more-btn {
+    display: block;
+    margin: var(--spacing-sm) 0;
+    padding: var(--spacing-xs) var(--spacing-md);
+    font-size: 0.85rem;
+    font-family: var(--font-sans);
+    color: var(--color-text-quiet);
+    background: var(--color-bg-subtle, #f1f5f9);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s;
+  }
+
+  .show-more-btn:hover {
+    color: var(--color-text);
+    border-color: var(--color-text-quiet);
+  }
+
+  :global(.dark) .show-more-btn,
+  :root[data-theme="dark"] .show-more-btn {
+    background: #1e293b;
+  }
+
+  .fragment {
+    border-left: 2px solid var(--color-border);
+    padding-left: 0.75rem;
+    margin: 1rem 0;
+  }
+  .fragment__summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-family: var(--font-sans);
+    font-size: 0.95rem;
+    color: var(--color-text-quiet);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+  }
+  .fragment__summary::-webkit-details-marker { display: none; }
+  .fragment__summary::before {
+    content: "▸";
+    display: inline-block;
+    transition: transform 0.15s ease;
+  }
+  .fragment[open] > .fragment__summary::before {
+    transform: rotate(90deg);
+  }
+  .fragment__body { margin-top: 0.5rem; }
+
+  :global(article[data-dream]) .fragment__summary {
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  :global(article[data-dream]) :global(h2) {
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  :global(article[data-dream]) :global(h3) {
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  footer {
+    margin-top: var(--spacing-xl);
+    padding-top: var(--spacing-lg);
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* ── Markdown tables ── */
+
+  .page-content :global(table) {
+    width: 100%;
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    border-collapse: collapse;
+    margin: 1rem 0 1.5rem;
+    line-height: 1.35;
+  }
+
+  .page-content :global(th),
+  .page-content :global(td) {
+    padding: 0.4rem 0.6rem;
+    text-align: left;
+    border-bottom: 1px solid var(--color-border);
+    white-space: nowrap;
+  }
+
+  .page-content :global(th) {
+    font-weight: 600;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+    border-bottom-width: 2px;
+  }
+
+  .page-content :global(th:first-child),
+  .page-content :global(td:first-child) {
+    white-space: normal;
+    font-weight: 500;
+  }
+
+  .page-content :global(tr:last-child td) {
+    border-bottom: none;
+  }
+
+  .page-content :global(tbody tr:hover) {
+    background: var(--color-bg-alt);
+  }
+
+  /* Scroll wrapper for wide tables (monthly grids) */
+  .page-content :global(table) {
+    display: block;
+    overflow-x: auto;
+  }
+
+  /* ── Dream entries ── */
+
+  .page-content :global(.dream-entry) {
+    margin-top: 1rem;
+    margin-bottom: 1.25rem;
+    font-size: 1.1rem;
+  }
+
+  .page-content :global(.dream-entry h3) {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0 0 0.4rem;
+  }
+</style>

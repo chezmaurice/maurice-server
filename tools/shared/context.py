@@ -1,0 +1,35 @@
+"""Shared context variables for member scoping across MCP tool servers."""
+
+from __future__ import annotations
+
+from contextvars import ContextVar
+
+# Set by MemberContextMiddleware in the MCP gateway when a request arrives
+# with the X-Maurice-Member-Id header.  Individual store methods read this
+# as a fallback when no explicit member_id is passed.
+member_id_var: ContextVar[str | None] = ContextVar("member_id", default=None)
+
+
+# Who is calling the gateway: "server" for the Maurice server's own calls
+# (its static key, on loopback), "member" for a client that came in from
+# outside with a member's token or an OAuth grant. None when there is no
+# gateway in the way (a tool run on its own, a test).
+caller_var: ContextVar[str | None] = ContextVar("caller", default=None)
+
+
+def is_external_caller() -> bool:
+    """True when the call came from outside, not from the server itself."""
+    return caller_var.get() == "member"
+
+
+def get_member_id() -> str | None:
+    """Return the current member_id from context, or None."""
+    return member_id_var.get()
+
+
+def require_member_id() -> str:
+    """Return the current member_id, raising if unset."""
+    mid = member_id_var.get()
+    if not mid:
+        raise RuntimeError("member_id is required but not set in context")
+    return mid
