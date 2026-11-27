@@ -1,6 +1,17 @@
 import db from "../db";
 import { sweepLiveSockets } from "./roomBus";
 
+/**
+ * Said by whoever just ended sessions. What stood on them goes with them: the
+ * live sockets opened with them (services/liveSockets.ts), and the devices
+ * that registered for notifications under them — a device signed out, or
+ * closed from another, is not sent the member's messages any more.
+ */
+function sessionsEnded(): void {
+  db.run(`DELETE FROM device_tokens WHERE session IS NOT NULL AND session NOT IN (SELECT id FROM sessions)`);
+  sweepLiveSockets();
+}
+
 // ── Activity throttling (avoid unnecessary writes) ──────────────
 
 const ACTIVITY_THROTTLE_MS = 5 * 60 * 1000; // 5 minutes
@@ -231,7 +242,7 @@ const IDLE = `COALESCE(last_used_at, created_at) < datetime('now', '-${SESSION_I
 /** Delete the sessions idle past the limit. Returns how many. */
 export function closeIdleSessions(): number {
   const n = db.run(`DELETE FROM sessions WHERE ${IDLE}`).changes;
-  if (n) sweepLiveSockets();
+  if (n) sessionsEnded();
   return n;
 }
 
@@ -249,7 +260,7 @@ export function validateSession(
   // Past its date, or left unused too long: gone.
   if (row.idle || (row.expires_at && new Date(row.expires_at) < new Date())) {
     db.run(`DELETE FROM sessions WHERE id = ?`, [sessionKey(token)]);
-    sweepLiveSockets();
+    sessionsEnded();
     return null;
   }
 
@@ -261,7 +272,7 @@ export function validateSession(
 
 export function revokeSession(token: string): void {
   db.run(`DELETE FROM sessions WHERE id = ?`, [sessionKey(token)]);
-  sweepLiveSockets();
+  sessionsEnded();
 }
 
 // ── A member's own sessions ─────────────────────────────────────
@@ -293,14 +304,14 @@ export function listOwnSessions(userId: string, currentToken: string | null): Ow
 export function closeOwnSession(userId: string, id: string): boolean {
   if (!/^[0-9a-f]{24}$/.test(id)) return false;
   const res = db.run(`DELETE FROM sessions WHERE user_id = ? AND id LIKE ?`, [userId, `${KEY_PREFIX}${id}%`]);
-  if (res.changes > 0) sweepLiveSockets();
+  if (res.changes > 0) sessionsEnded();
   return res.changes > 0;
 }
 
 /** Close every session of the member but the one asking. Returns how many. */
 export function closeOtherSessions(userId: string, currentToken: string): number {
   const n = db.run(`DELETE FROM sessions WHERE user_id = ? AND id != ?`, [userId, sessionKey(currentToken)]).changes;
-  if (n) sweepLiveSockets();
+  if (n) sessionsEnded();
   return n;
 }
 
@@ -315,13 +326,13 @@ export function closeSessionsAfterPinReset(userId: string, keepToken?: string | 
   const own = keepToken ? db.query(`SELECT 1 FROM sessions WHERE id = ? AND user_id = ?`).get(sessionKey(keepToken), userId) : null;
   if (own) return closeOtherSessions(userId, keepToken!);
   const n = db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]).changes;
-  if (n) sweepLiveSockets();
+  if (n) sessionsEnded();
   return n;
 }
 
 export function revokeAllUserSessions(userId: string): void {
   db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]);
-  sweepLiveSockets();
+  sessionsEnded();
 }
 
 // ── Device pairing ──────────────────────────────────────────────

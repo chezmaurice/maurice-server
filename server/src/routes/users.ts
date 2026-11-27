@@ -18,7 +18,7 @@ import { registerDeviceToken, removeDeviceToken } from "../services/push";
 import { b64urlDecode, isPushEndpoint } from "../services/webpush";
 import { isApplePlatform } from "../services/apns";
 import { blockMember, unblockMember } from "../services/safety";
-import { createInviteCode, getInviteForUser, revokeInvite } from "../services/auth";
+import { createInviteCode, getInviteForUser, revokeInvite, sessionKey } from "../services/auth";
 import { createOpenInvite, listOpenInvites, revokeOpenInvite } from "../services/invites";
 import { EraseError, eraseMember } from "../services/memberErase";
 import { parseDeviceReport, recordDevice } from "../services/memberDevices";
@@ -130,7 +130,11 @@ users.post("/me/device-token", async (c) => {
       return c.json({ error: "a Web Push endpoint must be an https URL" }, 400);
     }
   }
-  registerDeviceToken(c.get("userId"), String(token), String(platform || "ios"), household_tag ? String(household_tag) : undefined, pushKeys);
+  // Under which session: a session token (not a maur_ token, which is not a
+  // device signed in) ties the registration to it.
+  const bearer = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  const session = bearer && !bearer.startsWith("maur_") ? sessionKey(bearer) : null;
+  registerDeviceToken(c.get("userId"), String(token), String(platform || "ios"), household_tag ? String(household_tag) : undefined, pushKeys, session);
   return c.json({ ok: true });
 });
 

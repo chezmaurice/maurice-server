@@ -506,6 +506,9 @@ try { db.run(`ALTER TABLE device_tokens ADD COLUMN household_tag TEXT`); } catch
 // the endpoint URL, these are the keys its payloads are encrypted to.
 try { db.run(`ALTER TABLE device_tokens ADD COLUMN p256dh TEXT`); } catch {}
 try { db.run(`ALTER TABLE device_tokens ADD COLUMN auth TEXT`); } catch {}
+// The session a device registered under (its key, services/auth.sessionKey):
+// when that session ends, the device stops being notified.
+try { db.run(`ALTER TABLE device_tokens ADD COLUMN session TEXT`); } catch {}
 // Recoverable raw token, set only for self-service tokens (label 'mcp-settings')
 // so any of a member's devices can display the same stable MCP bearer.
 try { db.run(`ALTER TABLE api_tokens ADD COLUMN token_plain TEXT`); } catch {}
