@@ -34,3 +34,29 @@ export function isPlainHost(host: string | undefined | null): boolean {
   const m = host.match(/^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9._-]*[a-z0-9])?)(?::(\d{1,5}))?$/i);
   return !!m && (m[3] === undefined || Number(m[3]) <= 65535);
 }
+
+// ── What is asked of the engine without naming a page ────────────────────────
+//
+// Two decisions used to rest on what the browser said of its own request
+// (`Sec-Fetch-Dest`, `Accept`): whether a member may fetch something from
+// another member's garden, and whether a request with no garden in its path
+// is "an asset". A client says what it likes. Both are now decided on the path
+// alone, against closed lists.
+
+/** The engine's own files, the same for every garden: its bundles, and the
+ *  modules of a development engine. `pathname` as the engine would receive
+ *  it. */
+export function isEngineAsset(pathname: string): boolean {
+  const p = routed(pathname);
+  return /^\/(_astro|@vite|@id|@fs|src|node_modules)(\/|$)/.test(p) || /^\/favicon[a-z0-9.-]*\.(ico|png|svg)$/.test(p);
+}
+
+/** What the page of a shared note may pull from its owner's garden: the
+ *  engine's files, and the pictures the page shows. Never another page, a
+ *  listing, the search index or any other data of that garden. `pathname` with
+ *  the /g/<member> prefix taken off. */
+export function isSharedReaderAsset(pathname: string): boolean {
+  const p = routed(pathname);
+  if (p.includes("/../") || p.endsWith("/..")) return false;
+  return isEngineAsset(p) || /^\/(images|avatars)\/.+/.test(p);
+}

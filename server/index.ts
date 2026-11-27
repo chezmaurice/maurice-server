@@ -1,4 +1,4 @@
-import { isEngineInternal, isPlainHost } from "./src/services/enginePaths";
+import { isEngineInternal, isPlainHost, isEngineAsset, isSharedReaderAsset } from "./src/services/enginePaths";
 import { readFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { resolve, join, extname } from "node:path";
 import { gardensRoot } from "./src/services/gardensRoot";
@@ -386,12 +386,12 @@ app.use("/*", async (c, next) => {
         if (!isNoteSharedWith(owner.id, note, me.id)) {
           return c.json({ error: "Forbidden" }, 403);
         }
-      } else {
-        // Only block document navigations — a shared note page may pull any
-        // of the garden's assets, which don't leak more than the page does.
-        const dest = c.req.header("sec-fetch-dest");
-        const isDoc = dest ? dest === "document" : (c.req.header("accept") || "").includes("text/html");
-        if (isDoc) return c.json({ error: "Forbidden" }, 403);
+      } else if (!isSharedReaderAsset(path.slice(`/g/${slug}`.length) || "/")) {
+        // Beside a note shared with them, a member gets from another's garden
+        // only what such a page pulls: the engine's files and its pictures.
+        // Decided on the path — what the request says of itself (a
+        // navigation, a fetch) is the client's word and opens nothing.
+        return c.json({ error: "Forbidden" }, 403);
       }
     }
   }
@@ -943,7 +943,9 @@ app.notFound(async (c) => {
   if (c.req.path === "/api" || c.req.path.startsWith("/api/")) {
     return c.json({ error: "Not found", code: "unknown_route" }, 404);
   }
-  const slug = gardenSlug(c.req.path);
+  let slug = gardenSlug(c.req.path);
+  // Set when the path names no garden and the request is for the caller's own.
+  let own: string | null = null;
   const port = webPort;
 
   if (slug) {
@@ -962,7 +964,15 @@ app.notFound(async (c) => {
       }
       return c.text("Not found", 404);
     }
-    // else: fall through and proxy the asset from the default (webPort) instance.
+    // The engine's own files are the same for every garden and go through.
+    // Anything else asked without a garden in its path is asked of the
+    // caller's own: nothing reaches the engine without saying whose garden,
+    // or it would answer from the one it was started for.
+    if (!isEngineAsset(c.req.path)) {
+      const me = getUser(c.get("userId"));
+      if (!me || !gardenExists(me.username)) return c.text("Not found", 404);
+      own = me.username;
+    }
   }
 
   // Strip /g/<member> before forwarding: the engine has no base of its own.
@@ -971,6 +981,7 @@ app.notFound(async (c) => {
   target.hostname = "127.0.0.1";
   target.port = String(port);
   if (slug) target.pathname = target.pathname.slice(`/g/${slug}`.length) || "/";
+  if (own) slug = own;
   // The framework's own endpoints, which no page of ours uses, and a Host
   // header that is not a host name, never reach the engine
   // (services/enginePaths.ts).

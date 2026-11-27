@@ -1,6 +1,6 @@
 ---
 title: Shared notes
-date: '2026-11-27'
+date: '2026-11-28'
 flags: []
 locale: en
 description: Per-note sharing, from which each audience's shared notes are derived —
@@ -42,7 +42,7 @@ In the app, the sidebar's *Notes* section lists your own notes and every set you
 
 ## On the web
 
-One engine serves every member's site at `/g/<member>/` (see [[maurice-web-garden]]): the server names the member, the base path and the owner's theme in headers on each request, and the engine reads the member's notes from disk. A member reading a note shared with them sees it inside the owner's site, in the owner's theme.
+One engine serves every member's site at `/g/<member>/` (see [[maurice-web-garden]]): the server names the member, the base path and the owner's theme in headers on each request, and the engine reads the member's notes from disk. A member reading a note shared with them sees it inside the owner's site, in the owner's theme. Beside that note, what they may fetch from the owner's garden is a closed list decided on the path alone (`server/src/services/enginePaths.ts`, 28 November 2026): the engine's own files and the pictures the page shows — never another page, a listing or the search index, whatever the request says of itself. A request that names no garden is answered from the caller's own, so nothing reaches the engine without saying whose garden it is (`server/test/garden-gate.test.ts`).
 
 ## Ships vs. exists
 
