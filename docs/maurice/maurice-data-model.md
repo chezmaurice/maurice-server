@@ -1,6 +1,6 @@
 ---
 title: The data model
-date: '2026-11-27'
+date: '2026-11-28'
 flags: []
 locale: en
 description: 'The SQLite schema behind the chat engine: identity, conversations, files,
@@ -44,7 +44,7 @@ Anthropic's key stays in `households.api_key`; the other providers got their own
 | `contact_accounts` | `id`, `member_id` (cascade), `url` (null = the provider's own address), `username`, `name`, `provider`, `secret`, `state` ∈ `unchecked`/`ok`/`error`, `last_error`, `checked_at`, `synced_at`, `cards`, `created_at`, `updated_at` | A member's address book, a CardDAV login added by the member (27 September 2026, lot 2 of `specs/contacts.md`, `services/contactAccounts.ts`). `secret` sealed exactly as `mail_accounts.secret`, never returned. |
 | `member_tool_servers` | `id`, `member_id` (cascade), `name`, `slug` (unique per member; the tools' prefix is `x_<slug>`), `url` (unique per member), `auth_header` (null = `Authorization: Bearer`), `auth` ∈ `token`/`oauth`, `secret`, `oauth`, `enabled`, `state` ∈ `unchecked`/`ok`/`error`, `last_error`, `checked_at`, `tools` (JSON: what the server last listed, already named and bounded), `dropped`, `created_at`, `updated_at` | A member's own MCP server (20 November 2026, `services/memberTools.ts`). `secret` is the token — pasted by the member, or the access token of a sign-in — sealed exactly as `mail_accounts.secret` and never returned; empty when the server asks for none. `oauth`, sealed the same way, holds what renews a sign-in: the client Maurice registered, the token endpoint, the refresh token, the expiry. |
 | `contact_cards` | `id`, `account_id` (cascade), `member_id` (cascade), `href`, `etag`, `uid`, `full_name`, `nickname` (JSON), `org`, `emails` (JSON, lowercased), `phones` (JSON) | The cards of those address books as last read, replaced whole at every read of an account; a read that fails keeps the last good cards. Nothing is written back to the server. |
-| `device_tokens` | `token` (PK), `user_id`, `platform`, `household_tag`, `p256dh`, `auth` | Push: an APNs token, or a Web Push endpoint URL with its subscription keys (`p256dh`, `auth`, since 21 October 2026); `household_tag` routes a tap to the right foyer in a multi-household app. |
+| `device_tokens` | `token` (PK), `user_id`, `platform`, `household_tag`, `p256dh`, `auth`, `session` | Push: an APNs token, or a Web Push endpoint URL with its subscription keys (`p256dh`, `auth`, since 21 October 2026); `household_tag` routes a tap to the right foyer in a multi-household app; `session` is the key of the session the device registered under, and the row goes when that session ends (28 November 2026). |
 | `devices` | `id`, `household_id`, `name`, `pairing_token` (unique), `paired_at` | Programmatic device pairing. |
 | `guest_contacts` | `guest_user_id` + `member_id` (PK) | The people a guest may reach; enforced both directions. |
 | `erasures` | `id`, `member_id` (no FK — the member may be gone), `scope ∈ {data,account}`, `erased_at`, `pending` | The register of erasures (3 October 2026, `services/memberErase.ts`): an opaque id and a date, nothing that says who. `pending` holds the path of the member's notes while the corpus step waits for the gateway, and is emptied when it succeeds. |

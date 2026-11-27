@@ -20,7 +20,7 @@ covers:
   maurice-carnet: '2026-11-27'
   maurice-chat: '2026-11-27'
   maurice-composer: '2026-11-27'
-  maurice-data-model: '2026-11-27'
+  maurice-data-model: '2026-11-28'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
   maurice-files: '2026-11-28'
