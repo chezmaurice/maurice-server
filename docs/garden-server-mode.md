@@ -148,8 +148,8 @@ The 11 `/_dev/*` Vite middlewares are gone; `web/src/integrations/dev-tools.ts`
 is deleted and the integration unregistered. In their place:
 
 - `server/src/services/gardenTools.ts` — URL→file resolution, the frontmatter
-  helpers, the toggles, delete, reorder, editor targets, the sharing helpers,
-  and the adherence regeneration. It reuses `atomicWrite` / `autoCommit` /
+  helpers, the toggles, delete, reorder, editor targets and the sharing
+  helpers. It reuses `atomicWrite` / `autoCommit` /
   `gardenFor` from `data-api/services/gardenFiche`, so the toolbar writes the
   way the MCP tool writes.
 - `server/src/routes/gardenTools.ts` — `POST /api/v1/garden-tools/*`, ten
@@ -157,8 +157,7 @@ is deleted and the integration unregistered. In their place:
   resolved from the session. That is what makes them safe, and it is why the
   client calls them root-absolute (they are the server's API, not a garden
   path).
-- The adherence regeneration moved into the proxy, owner-only and debounced;
-  translate and social-publish answer 501 on an install that is not a source
+- Translate and social-publish answer 501 on an install that is not a source
   checkout, instead of spawning something that is not there.
 
 Two pinned tests flipped to plain tests: `reorder-children` now writes (it

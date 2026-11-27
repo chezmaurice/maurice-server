@@ -60,7 +60,7 @@ beforeAll(() => {
   const life = new Database(path.join(DATA, "life.db"));
   life.exec(`CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO tasks (title) VALUES ('water the plants');`);
   life.close();
-  write(path.join(DATA, "signals.db"), "");        // an empty placeholder, as on the Mac
+  write(path.join(DATA, "other.db"), "");          // an empty placeholder: not a database, kept as it is
   write(path.join(DATA, "qdrant", "dead.bin"));    // never travels
 
   fs.mkdirSync(path.join(HOME, "mail"), { recursive: true });
@@ -122,7 +122,7 @@ describe("household archive", () => {
   test("export: what travels and what stays behind", () => {
     const names = listing(archive);
     for (const wanted of [
-      "manifest.json", "maurice.db", "data/life.db", "data/signals.db", "mail/u1.db",
+      "manifest.json", "maurice.db", "data/life.db", "data/other.db", "mail/u1.db",
       "gardens/gardens.json", "gardens/theo/notes/en/japan.md", "gardens/theo/.git/HEAD",
       "images/theo/a.png", "files/guide.pdf", "uploads/u1/photo.jpg", "avatars/theo-sq.png", "config.toml",
     ]) expect(names).toContain(wanted);

@@ -18,8 +18,8 @@ rest. Treat the file as you would a password.
 ```
 manifest.json          what this is, who is in it, which server made it
 maurice.db             the application database, a consistent snapshot
-data/life.db           the data-api databases (compte.db, recommendations.db,
-data/…                 signals.db — whichever exist), same treatment
+data/life.db           the data-api database, same treatment
+data/…                 any other database beside it, same treatment
 mail/<member id>.db    each member's mail store, same treatment
 gardens/gardens.json   the gardens root, exactly as on disk —
 gardens/<member>/      every member garden INCLUDING its .git

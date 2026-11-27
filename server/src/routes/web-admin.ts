@@ -268,7 +268,7 @@ const COLORS = [
 //    localhost:3001, so the socket peer is 127.0.0.1 for ALL tunneled traffic —
 //    the socket address can't tell local from remote here; the CF header can.
 // So: require a local Host AND the absence of any Cloudflare edge header. Real
-// local admin use (Candide on the mac-mini) has neither problem; a tunneled
+// local admin use (the operator at the machine) has neither problem; a tunneled
 // request is refused whatever Host it claims.
 // (The test itself now lives in middleware/loopback.ts, shared with the
 // ancillary turn endpoint, which needs exactly the same promise.)

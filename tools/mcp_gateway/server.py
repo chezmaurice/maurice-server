@@ -326,6 +326,19 @@ class UnifiedMCPServer:
 _NON_TOOL_DIRS = {"shared", "mcp_gateway"}
 
 
+def is_tool_dir_name(name: str) -> bool:
+    """May a folder of this name under tools/ be mounted as a tool?
+
+    `x_` is the prefix the server gives a member's own servers
+    (server/src/services/memberTools.ts), and a room treats that prefix as
+    "the member's own choice". A folder dropped under tools/ must not be able
+    to borrow it: its tools would carry the prefix and be held to that rule
+    instead of the closed one an undeclared tool gets
+    (server/src/services/toolFamilyManifests.ts skips the same names).
+    """
+    return bool(name) and name not in _NON_TOOL_DIRS and name[0] not in {".", "_"} and not name.startswith("x_")
+
+
 def _resolve_tool_spec(name: str) -> Optional[ToolSpec]:
     """Build a ToolSpec for a tool dir, or None if it isn't a gateway tool.
 
@@ -378,7 +391,9 @@ def discover_tool_specs() -> list[ToolSpec]:
     specs: list[ToolSpec] = []
     for entry in sorted(tools_dir.iterdir()):
         name = entry.name
-        if not entry.is_dir() or name in _NON_TOOL_DIRS or name[0] in {".", "_"}:
+        if not entry.is_dir() or not is_tool_dir_name(name):
+            if entry.is_dir() and name.startswith("x_"):
+                logging.warning("Dir %r not mounted: the x_ prefix is kept for members' own servers", name)
             continue
         try:
             spec = _resolve_tool_spec(name)
