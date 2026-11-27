@@ -85,9 +85,45 @@ export function noteAudience(ownerId: string, slug: string): string[] {
 
 export function isNoteSharedWith(ownerId: string, slug: string, memberId: string): boolean {
   if (memberId === ownerId) return true;
-  return !!db
+  const shared = !!db
     .query(`SELECT 1 FROM note_shares WHERE owner_id = ? AND slug = ? AND member_id = ?`)
     .get(ownerId, slug, memberId);
+  if (!shared) return false;
+  // A share is of a note, not of a name: once the note is gone, so is its
+  // audience, however the note went (the app, the notes tool, a git push).
+  const notes = scanNotes(ownerId);
+  if (notes.has(slug)) return true;
+  // Gone — unless the owner's notes could not be read at all just now (an
+  // empty reading says nothing about one note): then the answer is still no,
+  // but nothing is forgotten on the strength of it.
+  if (notes.size > 0) dropShares(ownerId, slug);
+  return false;
+}
+
+/** Forget a note's whole audience: the note is gone. Returns how many. */
+export function dropShares(ownerId: string, slug: string): number {
+  return db.run(`DELETE FROM note_shares WHERE owner_id = ? AND slug = ?`, [ownerId, slug]).changes;
+}
+
+/**
+ * Forget the audiences of the notes this owner no longer has. A note deleted
+ * outside the server left its rows behind, and a new note taking the same name
+ * was born shared with the old audience. Called with the owner's notes as they
+ * are on disk, whenever they have just been read.
+ */
+export function dropSharesOfMissingNotes(ownerId: string, existing: { has(slug: string): boolean; size: number }): number {
+  // An empty reading is a garden that could not be read, not a garden emptied.
+  if (existing.size === 0) return 0;
+  const slugs = db.query(`SELECT DISTINCT slug FROM note_shares WHERE owner_id = ?`).all(ownerId) as { slug: string }[];
+  let n = 0;
+  for (const { slug } of slugs) if (!existing.has(slug)) n += dropShares(ownerId, slug);
+  return n;
+}
+
+/** The owner takes someone out of a note's audience. Returns whether a share
+ *  was removed. */
+export function removeShare(ownerId: string, slug: string, memberId: string): boolean {
+  return db.run(`DELETE FROM note_shares WHERE owner_id = ? AND slug = ? AND member_id = ?`, [ownerId, slug, memberId]).changes > 0;
 }
 
 /** A member "tends" a note when they're in its audience (owner or shared). */
@@ -195,7 +231,11 @@ export function gardensFor(memberId: string): Garden[] {
     // A member only scans gardens they can see into: their own notes always,
     // another member's only when at least one of that owner's notes is shared.
     if (owner.id !== memberId && ![...shared.values()].some((a) => a.includes(memberId))) continue;
-    for (const note of scanNotes(owner.id).values()) {
+    const notes = scanNotes(owner.id);
+    // The owner's notes were just read: the audiences of those that are gone
+    // go now, before a new note can take one of their names.
+    if (shared.size) dropSharesOfMissingNotes(owner.id, notes);
+    for (const note of notes.values()) {
       const audience = [owner.id, ...(shared.get(note.slug) ?? [])].sort();
       if (!audience.includes(memberId)) continue;
       const key = audienceKey(audience);

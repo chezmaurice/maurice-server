@@ -31,6 +31,9 @@ import {
   type GardenRef,
 } from "../services/gardenTools";
 
+import { dropShares } from "../services/gardens";
+import { invalidateNotes } from "../services/composer/notes";
+
 const tools = new Hono();
 
 /** The caller's own garden, or the response that refuses. */
@@ -74,7 +77,24 @@ handle("/public-state", publicState);
 handle("/toggle-public", togglePublic);
 handle("/private-state", privateState, "Not a note");
 handle("/toggle-private", togglePrivate, "Not a note");
-handle("/delete-note", deleteNote, "Not a notes page");
+// The note's audience goes with it at once (services/gardens.ts): a note that
+// takes the same name later starts with nobody.
+tools.post("/delete-note", async (c) => {
+  const garden = mine(c);
+  if (garden instanceof Response) return garden;
+  const p = await urlPath(c);
+  if (p === null) return c.json({ error: "path required" }, 400);
+  try {
+    const result = deleteNote(garden, p);
+    if (!result) return c.json({ error: "Not a notes page" }, 404);
+    dropShares(c.get("userId"), result.deleted);
+    invalidateNotes(c.get("userId"));
+    return c.json(result);
+  } catch (err) {
+    console.error(`[garden-tools] /delete-note:`, (err as Error).message);
+    return c.json({ error: "Failed" }, 500);
+  }
+});
 handle("/review-state", reviewState, "Not a note");
 handle("/review-note", reviewNote, "Not a note");
 handle("/social-state", socialState, "Not a shareable page");

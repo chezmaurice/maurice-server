@@ -36,6 +36,9 @@ The routes are small and human:
 - `GET /api/v1/gardens/note/:owner/:slug/access` — who can see a note.
 - `POST …/share` — add a member to a note's audience (`addShare`).
 - `POST …/leave` — remove *yourself* from a note's audience (`removeSelf`) — you can leave shared notes, you don't delete others' access.
+- `POST …/unshare` — the **owner** takes someone out of a note's audience (`removeShare`, 28 November 2026); a member who was brought in cannot remove another.
+
+**A share ends with its note** (28 November 2026). A share is of a note, not of a name: when the note goes — deleted in the app, by the notes tool, by a git push — its audience goes with it (`dropShares`; noticed at the deletion, at the next access and whenever the gardens are listed), and a note that later takes the same name starts with nobody. A garden that cannot be read at a given moment closes its shares for that moment and forgets none. Checked by `server/test/note-shares-lifecycle.test.ts`.
 - `PATCH /api/v1/gardens/:id` — set the shared notes' **web theme** (`setGardenTheme` → `garden_settings.web_theme`, keyed by audience).
 
 In the app, the sidebar's *Notes* section lists your own notes and every set you share; a set's page shows its members and the share/leave controls per note. Its entries come newest-edit first (the server sorts on each file's mtime) and a sort menu offers **Title** and **Kind** as well; the default is named in the menu, so getting back to it is never a guess. Sharing a note with someone moves it among the notes you keep together; the note's page says where it is (*in the notes you keep with Livia*, *in your own notes*). The Android and desktop app has the same *Notes* section, a set's page (search, web theme, sort, *to review*) and a note's access (share, leave), on Android since Maurice 0.5.13 on Obtainium (12 November 2026); the Play build and the desktop get it with their next release.
@@ -51,5 +54,6 @@ Per-note sharing and the derived shared notes are part of the **core** server (t
 ## Gaps & notes
 
 - **Shared notes' own theme is stored, not used.** `PATCH /api/v1/gardens/:id` writes a `web_theme` per audience, but a page is rendered in its owner's theme (the one the owner picks in the app for their own site); nothing renders a shared audience in the theme set for it.
+- **Anyone in a note's audience may widen it.** A member a note was shared with can bring in another member of the household; only the owner can take someone out. Whether widening should be the owner's alone is undecided.
 - **Access is grant-and-leave, not roles.** There's no notion of read-only vs. co-editor within shared notes, and no per-audience audit of who added what — sharing is a flat allow-list per note.
 - **"Earned by presence" is aspirational.** The richer idea that you join shared notes by *participating* in a conversation that loads them (from the shared-rooms thinking) isn't implemented; today access is an explicit `share`.

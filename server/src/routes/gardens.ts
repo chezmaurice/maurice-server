@@ -9,6 +9,7 @@ import {
   tendsNote,
   addShare,
   removeSelf,
+  removeShare,
 } from "../services/gardens";
 
 // Shared gardens API (account-scoped via the /api/v1/* userId gate).
@@ -88,6 +89,19 @@ gardens.post("/note/:owner/:slug/share", async (c) => {
   if (!target || target.role === "guest") return c.json({ error: "Unknown member" }, 400);
   addShare(ownerId, slug, target.id);
   return c.json({ ok: true });
+});
+
+// The owner takes someone out of the audience. Nobody else can: a member who
+// was brought in may leave, and may not remove another.
+gardens.post("/note/:owner/:slug/unshare", async (c) => {
+  const memberId = c.get("userId") as string;
+  const ownerId = c.req.param("owner");
+  const slug = c.req.param("slug");
+  if (!SLUG_RE.test(slug)) return c.json({ error: "Bad slug" }, 400);
+  if (memberId !== ownerId) return c.json({ error: "Forbidden", code: "not_owner" }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as { member_id?: string };
+  if (!body.member_id) return c.json({ error: "member_id required" }, 400);
+  return removeShare(ownerId, slug, body.member_id) ? c.json({ ok: true }) : c.json({ error: "Not shared with them" }, 404);
 });
 
 // Remove yourself — never others. The owner hosts the note and can't leave it.
