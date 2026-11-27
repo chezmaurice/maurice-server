@@ -18,10 +18,29 @@ export function carriesStaticKey(authorization: string | undefined, staticKey: s
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/** The gateway's static keys, under either name it reads them by. */
+export function staticKeys(env: Record<string, string | undefined> = process.env): string[] {
+  return [env.MAURICE_MCP_TOKEN, env.AKITA_MCP_TOKEN].filter((k): k is string => !!k);
+}
+
+/**
+ * The client's headers without the ones only the server may write. A name is
+ * compared as the service behind will read it: some servers fold `_` into `-`
+ * (WSGI turns both into one variable), so `X_Maurice_Member` is the same
+ * header as `X-Maurice-Member` and is dropped with it.
+ */
+export function withoutServerHeaders(inbound: Headers, names: string[]): Headers {
+  const reserved = new Set(names.map((n) => n.toLowerCase()));
+  const headers = new Headers(inbound);
+  for (const name of [...headers.keys()]) {
+    if (reserved.has(name.toLowerCase().replace(/_/g, "-"))) headers.delete(name);
+  }
+  return headers;
+}
+
 /** The client's headers with the member header replaced by the server's. */
 export function gatewayHeaders(inbound: Headers, memberId: string | undefined): Headers {
-  const headers = new Headers(inbound);
-  headers.delete("X-Maurice-Member-Id");
+  const headers = withoutServerHeaders(inbound, ["x-maurice-member-id"]);
   if (memberId) headers.set("X-Maurice-Member-Id", memberId);
   return headers;
 }

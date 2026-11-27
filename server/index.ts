@@ -85,7 +85,7 @@ import { redactRequestLine } from "./src/services/requestLog";
 import { avatarsDir } from "./src/services/avatars";
 import { proxyAuth, validateApiTokenRaw, validateHealthToken } from "./src/middleware/auth";
 import { transportHeaders } from "./src/middleware/transport";
-import { carriesStaticKey, gatewayHeaders } from "./src/services/gatewayProxy";
+import { carriesStaticKey, gatewayHeaders, staticKeys, withoutServerHeaders } from "./src/services/gatewayProxy";
 import gitRoutes from "./src/routes/git";
 import { requestOrigin } from "./lib/requestOrigin";
 import { JOIN_APPS, joinPlatform, appleAppSiteAssociation, assetLinks } from "./src/services/appLinks";
@@ -666,7 +666,7 @@ async function proxyToGateway(c: any, gatewayPath: string): Promise<Response> {
   const fwdProto = c.req.header("x-forwarded-proto") || "https";
 
   // The static key is the server's own, for loopback calls; never from outside.
-  if (carriesStaticKey(c.req.header("authorization"), process.env.MAURICE_MCP_TOKEN || "")) {
+  if (staticKeys().some((key) => carriesStaticKey(c.req.header("authorization"), key))) {
     return c.json({ error: "Forbidden" }, 403);
   }
 
@@ -747,7 +747,7 @@ app.all("/calibre/*", async (c) => {
   // X-Script-Name, so it must receive the path WITHOUT our prefix.
   target.pathname = url.pathname.slice("/calibre".length) || "/";
 
-  const headers = new Headers(c.req.raw.headers);
+  const headers = withoutServerHeaders(c.req.raw.headers, ["x-maurice-member", "x-script-name", "x-scheme"]);
   headers.set("host", `127.0.0.1:${calibreWebPort}`);
   headers.set("X-Script-Name", "/calibre");
   headers.set("X-Scheme", c.req.header("x-forwarded-proto") || "https");
