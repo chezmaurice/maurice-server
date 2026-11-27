@@ -28,7 +28,7 @@ covers:
   maurice-knowledge: '2026-11-27'
   maurice-personas-hats: '2026-09-19'
   maurice-server: '2026-11-28'
-  maurice-shared-gardens: '2026-11-28'
+  maurice-shared-gardens: '2026-11-29'
   maurice-tools: '2026-11-27'
   maurice-web-garden: '2026-11-28'
 ---

@@ -75,13 +75,16 @@ gardens.get("/note/:owner/:slug/access", (c) => {
   return c.json({ owner_id: ownerId, slug, title: note.title, members });
 });
 
-// Share wider: anyone tending the note may bring in another household member.
+// Share wider: the owner brings in another household member. Until 29
+// November 2026 anyone in the audience could; what a member shares with one
+// person now goes no further without them.
 gardens.post("/note/:owner/:slug/share", async (c) => {
   const memberId = c.get("userId") as string;
   const ownerId = c.req.param("owner");
   const slug = c.req.param("slug");
   if (!SLUG_RE.test(slug)) return c.json({ error: "Bad slug" }, 400);
   if (!tendsNote(ownerId, slug, memberId)) return c.json({ error: "Forbidden" }, 403);
+  if (memberId !== ownerId) return c.json({ error: "Only the note's owner shares it", code: "not_owner" }, 403);
   if (!getNote(ownerId, slug)) return c.json({ error: "Note not found" }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as { member_id?: string };

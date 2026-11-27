@@ -1,6 +1,6 @@
 ---
 title: Shared notes
-date: '2026-11-28'
+date: '2026-11-29'
 flags: []
 locale: en
 description: Per-note sharing, from which each audience's shared notes are derived —
@@ -54,6 +54,6 @@ Per-note sharing and the derived shared notes are part of the **core** server (t
 ## Gaps & notes
 
 - **Shared notes' own theme is stored, not used.** `PATCH /api/v1/gardens/:id` writes a `web_theme` per audience, but a page is rendered in its owner's theme (the one the owner picks in the app for their own site); nothing renders a shared audience in the theme set for it.
-- **Anyone in a note's audience may widen it.** A member a note was shared with can bring in another member of the household; only the owner can take someone out. Whether widening should be the owner's alone is undecided.
+- **Only the owner widens a note's audience** (29 November 2026). Until then anyone the note was shared with could bring in another member; `POST …/share` now answers 403 `not_owner` to anyone but the owner. The apps still show the control to a member who is not the owner, where it will be refused, until they are updated.
 - **Access is grant-and-leave, not roles.** There's no notion of read-only vs. co-editor within shared notes, and no per-audience audit of who added what — sharing is a flat allow-list per note.
 - **"Earned by presence" is aspirational.** The richer idea that you join shared notes by *participating* in a conversation that loads them (from the shared-rooms thinking) isn't implemented; today access is an explicit `share`.

@@ -102,4 +102,17 @@ describe("INV-PARTAGE-04: who takes whom out of a note's audience", () => {
     expect((await post(ADA, `/note/${ADA}/keep/unshare`, { member_id: CLEO })).status).toBe(404);
     expect((await post(ADA, `/note/${ADA}/keep/unshare`, {})).status).toBe(400);
   });
+
+  test("only the owner widens a note's audience", async () => {
+    // Ben has the note; he cannot hand it on to Cleo.
+    const byBen = await post(BEN, `/note/${ADA}/keep/share`, { member_id: CLEO });
+    expect(byBen.status).toBe(403);
+    expect(((await byBen.json()) as { code?: string }).code).toBe("not_owner");
+    expect(gardens.isNoteSharedWith(ADA, "keep", CLEO)).toBe(false);
+    // Someone the note was never shared with learns nothing more than that.
+    expect((await post(CLEO, `/note/${ADA}/keep/share`, { member_id: CLEO })).status).toBe(403);
+    // The owner does.
+    expect((await post(ADA, `/note/${ADA}/keep/share`, { member_id: CLEO })).status).toBe(200);
+    expect(gardens.isNoteSharedWith(ADA, "keep", CLEO)).toBe(true);
+  });
 });
