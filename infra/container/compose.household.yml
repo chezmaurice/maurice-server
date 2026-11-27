@@ -104,6 +104,18 @@ services:
     networks:
       - maurice-edge
     restart: unless-stopped
+    # What a process inside may do to the machine around it. The household's
+    # services need none of the kernel's capabilities — they read and write
+    # their own files and listen on high ports — so all are dropped, and none
+    # can be gained back through a setuid binary. Should code run here that was
+    # never meant to, it is root of this container's files and of nothing else.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # A fuse like the memory cap below: a household idles around 150 processes
+    # and threads.
+    pids_limit: ${MAURICE_PIDS_LIMIT:-2048}
     # A household is ~380 MB idle. The cap is not a diet, it is a fuse: one
     # runaway household must not take its neighbours down with it.
     mem_limit: ${MAURICE_MEM_LIMIT:-1g}
