@@ -51,8 +51,13 @@ leaves more behind, so that nothing in it opens anything on the live
 household or elsewhere: every session (`sessions.id` is the bearer token
 itself, and sessions do not expire), the API tokens in clear
 (`api_tokens.token_plain`), the pairing tokens, the device codes, the PIN
-hashes (a 4–6 digit PIN falls to an offline search in seconds), and the
-provider keys in `households`. On a hosted household those keys are the
+hashes (a 4–6 digit PIN falls to an offline search in seconds), the
+provider keys in `households`, and — since 28 November 2026 — the open
+invitations to the household (`household_invites`), the devices'
+notification addresses and keys (`device_tokens`) and the links to earlier
+archives (`household_exports`). The administrator's own password stays, as
+its bcrypt hash: the archive is theirs, and it is what lets them into the
+console of the new home. On a hosted household those keys are the
 operator's: the tower writes the Scaleway key that the trial households
 share. In the new home each member joins again with a code and sets a PIN,
 and the admin enters their own keys. The console's and the CLI's archives

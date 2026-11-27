@@ -217,8 +217,12 @@ const PROVIDER_KEY_COLUMNS = [
  * anywhere else. Every session (`sessions.id` is the bearer token, and it
  * never expires), every API token in clear, every pairing token, every PIN
  * hash (a 4–6 digit PIN falls to an offline search in seconds), and the
- * provider keys. In the new home each member signs in again with a code and
- * sets a PIN, and the admin enters their own keys. The console's and the
+ * provider keys; the open invitations to the household, the devices'
+ * notification addresses and keys, the links to earlier archives. In the new
+ * home each member signs in again with a code and sets a PIN, and the admin
+ * enters their own keys. What stays is the administrator's own password, as
+ * its bcrypt hash: the archive is theirs, and it is what lets them into the
+ * console of the new home. API tokens stay as hashes, which open nothing. The console's and the
  * CLI's archives keep these: they are the machine owner's, made to move the
  * household as it is.
  */
@@ -233,6 +237,14 @@ export function withoutCredentials(snapshot: string): void {
     if (has("devices") && hasColumn(db, "devices", "pairing_token")) db.run(`UPDATE devices SET pairing_token = NULL`);
     if (has("invite_codes")) db.run(`DELETE FROM invite_codes`);
     if (has("device_link_codes")) db.run(`DELETE FROM device_link_codes`);
+    // An open invitation lets whoever holds its code join the household that
+    // is still running; the links to earlier archives are of no use elsewhere.
+    if (has("household_invites")) db.run(`DELETE FROM household_invites`);
+    if (has("household_exports")) db.run(`DELETE FROM household_exports`);
+    // Where to reach each device with a notification, and the keys its
+    // browser gave for that: every device signs in again in the new home and
+    // registers anew.
+    if (has("device_tokens")) db.run(`DELETE FROM device_tokens`);
     if (has("users") && hasColumn(db, "users", "pin_hash")) db.run(`UPDATE users SET pin_hash = NULL`);
     if (has("households")) {
       const cols = PROVIDER_KEY_COLUMNS.filter((c) => hasColumn(db, "households", c));

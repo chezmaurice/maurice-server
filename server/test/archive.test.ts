@@ -53,6 +53,12 @@ beforeAll(() => {
     INSERT INTO sessions VALUES ('LIVE-SESSION-TOKEN', 'u2');
     CREATE TABLE api_tokens (id TEXT PRIMARY KEY, user_id TEXT, token_hash TEXT, token_plain TEXT);
     INSERT INTO api_tokens VALUES ('t1', 'u2', 'h', 'maur_PLAIN-TOKEN');
+    CREATE TABLE household_invites (code TEXT PRIMARY KEY, created_by TEXT);
+    INSERT INTO household_invites VALUES ('OPEN-INVITE-CODE', 'u1');
+    CREATE TABLE device_tokens (token TEXT PRIMARY KEY, user_id TEXT, p256dh TEXT, auth TEXT);
+    INSERT INTO device_tokens VALUES ('DEVICE-PUSH-TOKEN', 'u2', 'PUSH-P256DH-KEY', 'PUSH-AUTH-SECRET');
+    CREATE TABLE household_exports (id TEXT PRIMARY KEY, token_hash TEXT);
+    INSERT INTO household_exports VALUES ('e1', 'EXPORT-LINK-HASH');
     PRAGMA user_version = 7;
   `);
   db.close();
@@ -245,7 +251,11 @@ describe("household archive", () => {
     fs.mkdirSync(x, { recursive: true });
     Bun.spawnSync(["tar", "-xzf", out, "-C", x, "maurice.db"]);
     const bytes = fs.readFileSync(path.join(x, "maurice.db"));
-    for (const secret of ["LIVE-SESSION-TOKEN", "maur_PLAIN-TOKEN", "PIN-HASH", "SCW-OPERATOR-KEY", "CF-TOKEN", "SEALED-PASSWORD"]) {
+    for (const secret of [
+      "LIVE-SESSION-TOKEN", "maur_PLAIN-TOKEN", "PIN-HASH", "SCW-OPERATOR-KEY", "CF-TOKEN", "SEALED-PASSWORD",
+      // INV-STOCK-03: nor an open invitation, a device's notification address and keys, a link to an earlier archive.
+      "OPEN-INVITE-CODE", "DEVICE-PUSH-TOKEN", "PUSH-P256DH-KEY", "PUSH-AUTH-SECRET", "EXPORT-LINK-HASH",
+    ]) {
       expect(bytes.includes(secret)).toBe(false);
     }
     const db = new Database(path.join(x, "maurice.db"), { readonly: true });
