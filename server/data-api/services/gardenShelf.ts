@@ -277,8 +277,10 @@ export function noteRights(
   item: { date: string | null; text: string; author?: { id: string } | null; conversation?: unknown },
   readerId: string, ownerId: string,
 ): { editable: boolean; deletable: boolean } {
-  const filed = !item.date || !!item.conversation || CONVERSATION_LINK.test(item.text)
-    || /^Conversation (avec|with) Maurice\b/.test(item.text);
+  // What Maurice files is never signed: a note another member signed is
+  // theirs whatever it imitates, and stays the owner's to delete.
+  const filed = !item.date || (!item.author && (!!item.conversation || CONVERSATION_LINK.test(item.text)
+    || /^Conversation (avec|with) Maurice\b/.test(item.text)));
   if (filed) return { editable: false, deletable: false };
   const authorId = item.author?.id ?? ownerId;
   if (authorId === readerId) return { editable: true, deletable: true };

@@ -58,10 +58,14 @@ export function noteIdOf(raw: string, occurrence: number): string {
  */
 export function noteBlock(date: string, input: NoteInput, edited?: string | null): string {
   // A line of the member's that opens like a heading would close the section.
-  const safe = (s: string) => s.trim().replace(/^(#{1,6}\s)/gm, "\\$1");
+  // One that opens with a date would be read back as another note — with
+  // whatever signature it gave itself. A leading space keeps it text: the
+  // shelf reads a date at the very start of a line only, and the space does
+  // not show.
+  const safe = (s: string) => s.trim().replace(/^(#{1,6}\s)/gm, "\\$1").replace(/^(?=\d{4}-\d{2}-\d{2})/gm, " ").trim();
   const text = safe(input.text ?? "");
   const quote = (input.quote ?? "").trim();
-  const page = (input.where?.page ?? "").trim();
+  const page = (input.where?.page ?? "").replace(/\s+/g, " ").trim();
   const chapter = (input.where?.chapter_title ?? "").replace(/\s+/g, " ").trim();
   const where = page ? `p. ${page}` : chapter ? `ch. ${chapter}` : "";
 

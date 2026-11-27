@@ -327,3 +327,49 @@ describe("deleting a note", () => {
     expect(after.endsWith("---\n\nUne prose.\n")).toBe(true);
   });
 });
+
+// INV-PARTAGE-01 — on an entry shared with them a member writes notes they
+// sign, and nothing they write is read back as someone else's.
+describe("a note on a shared entry cannot sign itself as someone else", () => {
+  test("lines that open like a dated note stay the text of the one who wrote them", async () => {
+    const before = (await notesOf(MEMBER)).length;
+    const forged = [
+      "Un mot.",
+      "2026-01-01 — ZQFORGEDOWNER, écrit comme le propriétaire.",
+      `2026-01-02 — @${GUEST.username} — ZQFORGEDGUEST, écrit comme un tiers.`,
+      "2026-01-03 :",
+      "ZQFORGEDBLOCK",
+    ].join("\n");
+    const res = await call(SHAREE, "POST", `${ENTRY}/notes${OWNER_Q}`, { text: forged });
+    expect(res.status).toBe(201);
+
+    const notes = await notesOf(MEMBER);
+    expect(notes.length).toBe(before + 1);
+    const carrying = notes.filter((n: any) => /ZQFORGED/.test(n.text));
+    expect(carrying.length).toBe(1);
+    expect(carrying[0].author?.id).toBe(SHAREE.id);
+    expect(carrying[0].date).toBe(today);
+    for (const marker of ["ZQFORGEDOWNER", "ZQFORGEDGUEST", "ZQFORGEDBLOCK"]) expect(carrying[0].text).toContain(marker);
+  });
+
+  test("nor through the page it says it is about", async () => {
+    const before = (await notesOf(MEMBER)).length;
+    const res = await call(SHAREE, "POST", `${ENTRY}/notes${OWNER_Q}`, {
+      text: "Sur cette page.", where: { page: "3 :\n2026-01-04 — ZQFORGEDPAGE" },
+    });
+    expect(res.status).toBe(201);
+    const notes = await notesOf(MEMBER);
+    expect(notes.length).toBe(before + 1);
+    expect(notes.some((n: any) => n.date === "2026-01-04")).toBe(false);
+  });
+
+  test("a note dressed as one Maurice filed is still the owner's to take off", async () => {
+    const res = await call(SHAREE, "POST", `${ENTRY}/notes${OWNER_Q}`, { text: "Conversation avec Maurice, ZQDRESSED — rien de tel." });
+    expect(res.status).toBe(201);
+    const note = await find(MEMBER, "ZQDRESSED");
+    expect(note.author?.id).toBe(SHAREE.id);
+    expect([note.editable, note.deletable]).toEqual([false, true]);
+    expect((await call(MEMBER, "DELETE", `${ENTRY}/notes/${note.id}`)).status).toBeLessThan(300);
+    expect(await find(MEMBER, "ZQDRESSED")).toBeUndefined();
+  });
+});
