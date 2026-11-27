@@ -97,7 +97,8 @@ import { isLoopbackRequest } from "./src/middleware/loopback";
 import { validateSession, normalizeInviteCode, formatInviteCode } from "./src/services/auth";
 import { t, langOf } from "./src/services/i18n";
 import { isParticipant } from "./src/services/conversations";
-import { setRoomPublisher, setSubscriberCount, setRoomCloser, roomTopic, userTopic } from "./src/services/roomBus";
+import { setRoomPublisher, setSubscriberCount, setRoomCloser, setSocketSweeper, roomTopic, userTopic } from "./src/services/roomBus";
+import { credentialStands, socketCredential, type SocketCredential } from "./src/services/liveSockets";
 
 // The live channels' keepalive (see `websocket.open` below).
 const WS_KEEPALIVE_MS = 40_000;
@@ -1085,9 +1086,10 @@ console.log(`
   admin: ${hasTls ? "https" : "http"}://localhost:${port}/admin
 `);
 
-/** True if the request carries a valid session — Bearer token or the
- *  maurice_session cookie (maur_* API token or an opaque session token). */
-async function webSessionUser(req: Request): Promise<string | null> {
+/** The member a socket request is for, and what it showed: a Bearer token,
+ *  the maurice_session cookie or `?token=` (a maur_* API token or an opaque
+ *  session token). Null when it shows nothing valid. */
+async function webSession(req: Request): Promise<{ userId: string; credential: SocketCredential } | null> {
   const auth = req.headers.get("authorization");
   let token = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : undefined;
   if (!token) {
@@ -1100,13 +1102,26 @@ async function webSessionUser(req: Request): Promise<string | null> {
     token = new URL(req.url).searchParams.get("token") ?? undefined;
   }
   if (!token) return null;
-  if (token.startsWith("maur_")) return (await validateApiTokenRaw(token))?.userId ?? null;
-  return validateSession(token)?.userId ?? null;
+  const userId = token.startsWith("maur_") ? (await validateApiTokenRaw(token))?.userId : validateSession(token)?.userId;
+  return userId ? { userId, credential: await socketCredential(token) } : null;
 }
 
 // The sockets listening to a room, so that a member who leaves it or is removed
 // stops hearing it at once (services/roomBus.ts, closeRoomSockets).
 const roomSockets = new Set<any>();
+// Every listening socket, room or member, so that one whose session or token
+// is over stops hearing at once (services/liveSockets.ts).
+const liveSockets = new Set<any>();
+/** Close a listening socket whose session or token no longer stands. */
+function endIfOver(ws: any): boolean {
+  const d = ws.data as any;
+  if (!d?.credential || credentialStands(d.credential)) return false;
+  liveSockets.delete(ws);
+  if (d.kind === "room") roomSockets.delete(ws);
+  try { ws.unsubscribe(d.kind === "room" ? roomTopic(d.roomId) : userTopic(d.userId)); } catch {}
+  try { ws.close(1008, "session ended"); } catch {}
+  return true;
+}
 let server: ReturnType<typeof Bun.serve>;
 try {
   server = Bun.serve({
@@ -1131,8 +1146,10 @@ try {
       if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
         // A dev socket can stream source modules — gate it on a session, and
         // scope a member's /g/<member>/ socket to that member.
-        const sessionUser = await webSessionUser(req);
-        if (!sessionUser) return new Response("Unauthorized", { status: 401 });
+        const session = await webSession(req);
+        if (!session) return new Response("Unauthorized", { status: 401 });
+        const sessionUser = session.userId;
+        const credential = session.credential;
         const u = new URL(req.url);
         // A socket with nothing but the browser's cookie to show is opened by
         // a page of this household, or not at all (services/corsOrigin.ts).
@@ -1149,7 +1166,7 @@ try {
           if (!isParticipant(roomId, sessionUser)) {
             return new Response("Forbidden", { status: 403 });
           }
-          const ok = srv.upgrade(req, { data: { kind: "room", roomId, userId: sessionUser } });
+          const ok = srv.upgrade(req, { data: { kind: "room", roomId, userId: sessionUser, credential } });
           if (ok) return undefined;
           return new Response("WebSocket upgrade failed", { status: 426 });
         }
@@ -1157,7 +1174,7 @@ try {
         // User channel: GET /api/me/ws — a member's global socket, open whatever
         // room they're in, for new-conversation + activity notifications.
         if (u.pathname === "/api/me/ws") {
-          const ok = srv.upgrade(req, { data: { kind: "user", userId: sessionUser } });
+          const ok = srv.upgrade(req, { data: { kind: "user", userId: sessionUser, credential } });
           if (ok) return undefined;
           return new Response("WebSocket upgrade failed", { status: 426 });
         }
@@ -1193,7 +1210,11 @@ try {
           // path warm; the clients ignore a `ping`.
           ws.subscribe(d.kind === "room" ? roomTopic(d.roomId) : userTopic(d.userId));
           if (d.kind === "room") roomSockets.add(ws);
+          liveSockets.add(ws);
           d.keepalive = setInterval(() => {
+            // A session that reached its date, or was ended by a path that
+            // did not sweep, is caught here at the latest.
+            if (endIfOver(ws)) { clearInterval(d.keepalive); return; }
             try { ws.send(WS_PING); } catch { clearInterval(d.keepalive); }
           }, WS_KEEPALIVE_MS);
           return;
@@ -1214,6 +1235,7 @@ try {
       close(ws) {
         const d = ws.data as any;
         if (d.keepalive) clearInterval(d.keepalive);
+        liveSockets.delete(ws);
         if (d.kind === "room") { roomSockets.delete(ws); try { ws.unsubscribe(roomTopic(d.roomId)); } catch {} return; }
         if (d.kind === "user") { try { ws.unsubscribe(userTopic(d.userId)); } catch {} return; }
         try { d.upstream.close(); } catch {}
@@ -1247,6 +1269,11 @@ setRoomCloser((roomId, userId) => {
     try { ws.close(1008, "left the conversation"); } catch {}
     n++;
   }
+  return n;
+});
+setSocketSweeper(() => {
+  let n = 0;
+  for (const ws of [...liveSockets]) if (endIfOver(ws)) n++;
   return n;
 });
 setSubscriberCount((topic) => server.subscriberCount(topic));

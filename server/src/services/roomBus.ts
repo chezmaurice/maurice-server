@@ -58,3 +58,20 @@ export function setRoomCloser(fn: RoomCloser): void {
 export function closeRoomSockets(conversationId: string, userId: string): number {
   return roomCloser ? roomCloser(conversationId, userId) : 0;
 }
+
+// Ending the listening of a session that is over. A live socket was opened
+// with a session or a token; when that is closed — signed out, closed from
+// another device, the PIN changed, the member removed, the token revoked — the
+// socket has nothing left to stand on. index.ts, which holds the sockets,
+// registers how to look at each one again; whoever ends a session calls
+// `sweepLiveSockets()` right after.
+type SocketSweeper = () => number;
+let socketSweeper: SocketSweeper | null = null;
+export function setSocketSweeper(fn: SocketSweeper): void {
+  socketSweeper = fn;
+}
+/** Close every live socket whose session or token no longer stands. Returns
+ *  how many. A no-op until the socket server has registered. */
+export function sweepLiveSockets(): number {
+  return socketSweeper ? socketSweeper() : 0;
+}

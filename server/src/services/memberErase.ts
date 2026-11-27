@@ -56,6 +56,7 @@ import { getAppDir } from "../../lib/appDir";
 import { getDataDir } from "../../data-api/lib/config";
 import db from "../db";
 import { gardensRoot } from "./gardensRoot";
+import { sweepLiveSockets } from "./roomBus";
 import { corpusCall } from "./mcpClient";
 
 export type EraseScope = "data" | "account";
@@ -611,6 +612,9 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
 
   // 2. maurice.db.
   const purge = purgeMauriceDb(db, memberId, scope);
+  // Their sessions and tokens went with the rows: what they were listening on
+  // closes now, not when the connection drops (services/liveSockets.ts).
+  sweepLiveSockets();
   db.run(`INSERT INTO erasures (member_id, scope, pending) VALUES (?, ?, ?)`, [memberId, scope, corpus ? null : gardenPath ?? "corpus"]);
 
   // 3. The data-api databases.

@@ -1,4 +1,5 @@
 import db from "../db";
+import { sweepLiveSockets } from "./roomBus";
 
 // ── Activity throttling (avoid unnecessary writes) ──────────────
 
@@ -229,7 +230,9 @@ const IDLE = `COALESCE(last_used_at, created_at) < datetime('now', '-${SESSION_I
 
 /** Delete the sessions idle past the limit. Returns how many. */
 export function closeIdleSessions(): number {
-  return db.run(`DELETE FROM sessions WHERE ${IDLE}`).changes;
+  const n = db.run(`DELETE FROM sessions WHERE ${IDLE}`).changes;
+  if (n) sweepLiveSockets();
+  return n;
 }
 
 export function validateSession(
@@ -246,6 +249,7 @@ export function validateSession(
   // Past its date, or left unused too long: gone.
   if (row.idle || (row.expires_at && new Date(row.expires_at) < new Date())) {
     db.run(`DELETE FROM sessions WHERE id = ?`, [sessionKey(token)]);
+    sweepLiveSockets();
     return null;
   }
 
@@ -257,6 +261,7 @@ export function validateSession(
 
 export function revokeSession(token: string): void {
   db.run(`DELETE FROM sessions WHERE id = ?`, [sessionKey(token)]);
+  sweepLiveSockets();
 }
 
 // ── A member's own sessions ─────────────────────────────────────
@@ -288,12 +293,15 @@ export function listOwnSessions(userId: string, currentToken: string | null): Ow
 export function closeOwnSession(userId: string, id: string): boolean {
   if (!/^[0-9a-f]{24}$/.test(id)) return false;
   const res = db.run(`DELETE FROM sessions WHERE user_id = ? AND id LIKE ?`, [userId, `${KEY_PREFIX}${id}%`]);
+  if (res.changes > 0) sweepLiveSockets();
   return res.changes > 0;
 }
 
 /** Close every session of the member but the one asking. Returns how many. */
 export function closeOtherSessions(userId: string, currentToken: string): number {
-  return db.run(`DELETE FROM sessions WHERE user_id = ? AND id != ?`, [userId, sessionKey(currentToken)]).changes;
+  const n = db.run(`DELETE FROM sessions WHERE user_id = ? AND id != ?`, [userId, sessionKey(currentToken)]).changes;
+  if (n) sweepLiveSockets();
+  return n;
 }
 
 /**
@@ -306,11 +314,14 @@ export function closeOtherSessions(userId: string, currentToken: string): number
 export function closeSessionsAfterPinReset(userId: string, keepToken?: string | null): number {
   const own = keepToken ? db.query(`SELECT 1 FROM sessions WHERE id = ? AND user_id = ?`).get(sessionKey(keepToken), userId) : null;
   if (own) return closeOtherSessions(userId, keepToken!);
-  return db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]).changes;
+  const n = db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]).changes;
+  if (n) sweepLiveSockets();
+  return n;
 }
 
 export function revokeAllUserSessions(userId: string): void {
   db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]);
+  sweepLiveSockets();
 }
 
 // ── Device pairing ──────────────────────────────────────────────

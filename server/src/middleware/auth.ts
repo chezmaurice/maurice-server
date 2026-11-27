@@ -1,4 +1,5 @@
 import { createMiddleware } from "hono/factory";
+import { sweepLiveSockets } from "../services/roomBus";
 import { getCookie } from "hono/cookie";
 import { validateSession, touchUserActivityThrottled } from "../services/auth";
 import { getUser, adminExists } from "../services/users";
@@ -93,7 +94,7 @@ export const requireAdmin = createMiddleware(async (c, next) => {
 
 // ── API token helpers ────────────────────────────────────────────
 
-async function hashToken(raw: string): Promise<string> {
+export async function hashToken(raw: string): Promise<string> {
   const data = new TextEncoder().encode(raw);
   const hash = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -210,6 +211,7 @@ export function revokeApiToken(id: string, userId: string): boolean {
     `DELETE FROM api_tokens WHERE id = ? AND user_id = ?`,
     [id, userId]
   );
+  if (result.changes > 0) sweepLiveSockets();
   return result.changes > 0;
 }
 
