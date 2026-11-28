@@ -45,3 +45,46 @@ test("INV-AUTH-03 guesses at one account are counted whatever address they come 
 
   db.run(`DELETE FROM users WHERE id = ?`, [id]);
 });
+
+test("INV-AUTH-03 the counts outlive the process: a restart gives nobody a fresh allowance", async () => {
+  const { makeLimiter, makeAccountLimiter } = await import("../src/services/loginBrake");
+  // The same limiter built twice is what a server is before and after a restart.
+  const before = makeLimiter("restart-test", 60_000, 3, 1000);
+  expect(before.retryAfter("198.51.100.20")).toBeNull();
+  for (let n = 0; n < 3; n++) before.recordFailure("198.51.100.20");
+  const after = makeLimiter("restart-test", 60_000, 3, 1000);
+  expect(after.retryAfter("198.51.100.20")).toBeGreaterThan(0);
+  // Another address is under its own count; the global backstop is counted too.
+  expect(after.retryAfter("198.51.100.21")).toBeNull();
+  expect((db.query(`SELECT count FROM login_brake WHERE scope = 'restart-test:all'`).get() as { count: number }).count).toBe(3);
+
+  const account = makeAccountLimiter("restart-test-account", [{ windowMs: 60_000, max: 2 }, { windowMs: 3_600_000, max: 3 }]);
+  account.recordFailure("m-1");
+  account.recordFailure("m-1");
+  expect(makeAccountLimiter("restart-test-account", [{ windowMs: 60_000, max: 2 }, { windowMs: 3_600_000, max: 3 }]).retryAfter("m-1")).toBeGreaterThan(0);
+  expect(account.retryAfter("m-2")).toBeNull();
+
+  // A window that has ended counts for nothing, and the next failure starts a new one.
+  db.run(`UPDATE login_brake SET reset = ? WHERE scope LIKE 'restart-test%'`, [Date.now() - 1]);
+  expect(after.retryAfter("198.51.100.20")).toBeNull();
+  expect(account.retryAfter("m-1")).toBeNull();
+  after.recordFailure("198.51.100.20");
+  expect((db.query(`SELECT count FROM login_brake WHERE scope = 'restart-test:ip' AND key = '198.51.100.20'`).get() as { count: number }).count).toBe(1);
+  db.run(`DELETE FROM login_brake WHERE scope LIKE 'restart-test%'`);
+});
+
+test("INV-AUTH-03 what the brake keeps is counts: no PIN, no code, nothing that was typed", async () => {
+  const id = "brake-kept";
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role, pin_hash) VALUES (?, 'brakekept', 'Kept', 'standard', ?)`, [id, await Bun.password.hash("4826")]);
+  const post = (path: string, body: unknown) => auth.request(path, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": "10.79.0.1" }, body: JSON.stringify(body),
+  });
+  expect((await post("/login", { user_id: id, pin: "731946" })).status).toBe(401);
+  expect((await post("/enroll", { code: "ZQTYPEDCODE" })).status).toBe(401);
+  const kept = JSON.stringify(db.query(`SELECT * FROM login_brake`).all());
+  expect(kept).not.toContain("731946");
+  expect(kept).not.toContain("ZQTYPEDCODE");
+  expect(kept).toContain(id); // the account the guesses were at, which is what is counted
+  db.run(`DELETE FROM users WHERE id = ?`, [id]);
+  db.run(`DELETE FROM login_brake WHERE key = ?`, [id]);
+});

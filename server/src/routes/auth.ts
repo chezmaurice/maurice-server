@@ -28,6 +28,7 @@ import { isLoopbackRequest } from "../middleware/loopback";
 import { deviceByCodeIsTold, recordDeviceByCode } from "../services/accountEvents";
 import db from "../db";
 import type { Context } from "hono";
+import { makeAccountLimiter, makeLimiter } from "../services/loginBrake";
 
 const auth = new Hono();
 
@@ -39,83 +40,17 @@ const auth = new Hono();
 // devices or a parent mistyping once isn't penalized), per client address
 // (middleware/clientAddress.ts: the socket's, never a header the client wrote)
 // with a global backstop — and, for a login, per account: someone with many
-// addresses still gets only so many guesses at one member's PIN. In-memory —
-// fine for a single-process household.
-type Bucket = { count: number; reset: number };
-
+// addresses still gets only so many guesses at one member's PIN. Kept in the
+// database (services/loginBrake.ts): a restart gives nobody a fresh allowance.
 const clientIp = clientAddress;
 
-function liveCount(b: Bucket | undefined, now: number): number {
-  return !b || now >= b.reset ? 0 : b.count;
-}
-
-/** A per-IP failure limiter with a global backstop. Returns retryAfter (seconds
- *  to wait, or null if under budget) and recordFailure. */
-function makeLimiter(windowMs: number, perIp: number, global: number) {
-  const byIp = new Map<string, Bucket>();
-  let globalBucket: Bucket = { count: 0, reset: 0 };
-  return {
-    retryAfter(ip: string): number | null {
-      const now = Date.now();
-      const ipb = byIp.get(ip);
-      if (ipb && liveCount(ipb, now) >= perIp) return Math.ceil((ipb.reset - now) / 1000);
-      if (liveCount(globalBucket, now) >= global) return Math.ceil((globalBucket.reset - now) / 1000);
-      return null;
-    },
-    recordFailure(ip: string): void {
-      const now = Date.now();
-      if (byIp.size > 2000) {
-        for (const [k, v] of byIp) if (now >= v.reset) byIp.delete(k);
-      }
-      const bump = (b: Bucket): Bucket => {
-        if (now >= b.reset) { b.count = 0; b.reset = now + windowMs; }
-        b.count++;
-        return b;
-      };
-      byIp.set(ip, bump(byIp.get(ip) ?? { count: 0, reset: 0 }));
-      globalBucket = bump(globalBucket);
-    },
-  };
-}
-
-const enrollLimiter = makeLimiter(10 * 60 * 1000, 10, 100); // invite codes: 10/IP, 100 global, 10 min
-const loginLimiter = makeLimiter(15 * 60 * 1000, 10, 200);  // PINs and the admin password: 10/IP, 200 global, 15 min
+const enrollLimiter = makeLimiter("enroll", 10 * 60 * 1000, 10, 100); // invite codes: 10/IP, 100 global, 10 min
+const loginLimiter = makeLimiter("login", 15 * 60 * 1000, 10, 200);  // PINs and the admin password: 10/IP, 200 global, 15 min
 
 /** Failed logins against ONE account, whatever address they come from: 10 in
  *  15 minutes, 30 in a day. A 4-digit PIN then takes most of a year to walk,
- *  not half a day. The cost is that someone who knows a member's id can keep
- *  that member from signing in on a new device for a while; the sessions the
- *  member already has are untouched. */
-function makeAccountLimiter(limits: { windowMs: number; max: number }[]) {
-  const byAccount = new Map<string, Bucket[]>();
-  return {
-    retryAfter(account: string): number | null {
-      const now = Date.now();
-      const buckets = byAccount.get(account);
-      if (!buckets) return null;
-      let wait: number | null = null;
-      limits.forEach((l, i) => {
-        const b = buckets[i];
-        if (b && liveCount(b, now) >= l.max) wait = Math.max(wait ?? 0, Math.ceil((b.reset - now) / 1000));
-      });
-      return wait;
-    },
-    recordFailure(account: string): void {
-      const now = Date.now();
-      if (byAccount.size > 5000) {
-        for (const [k, v] of byAccount) if (v.every((b) => now >= b.reset)) byAccount.delete(k);
-      }
-      const buckets = byAccount.get(account) ?? limits.map(() => ({ count: 0, reset: 0 }));
-      limits.forEach((l, i) => {
-        const b = buckets[i]!;
-        if (now >= b.reset) { b.count = 0; b.reset = now + l.windowMs; }
-        b.count++;
-      });
-      byAccount.set(account, buckets);
-    },
-  };
-}
-const accountLimiter = makeAccountLimiter([
+ *  not half a day (services/loginBrake.ts). */
+const accountLimiter = makeAccountLimiter("account", [
   { windowMs: 15 * 60 * 1000, max: 10 },
   { windowMs: 24 * 60 * 60 * 1000, max: 30 },
 ]);

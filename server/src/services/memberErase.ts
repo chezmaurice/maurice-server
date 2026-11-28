@@ -234,6 +234,8 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
         if (tables.has("spend_ledger") && has(d, "spend_ledger", "user_id")) {
           run(`UPDATE spend_ledger SET user_id = NULL WHERE user_id = ?`, [memberId]);
         }
+        // The guesses counted against the account (services/loginBrake.ts) are keyed by its id.
+        if (tables.has("login_brake")) run(`DELETE FROM login_brake WHERE key = ?`, [memberId]);
         run(`DELETE FROM users WHERE id = ?`, [memberId]);
       } else {
         for (const column of ["profile_text", "notes_domain", "cloudflare_account", "cloudflare_token"]) {

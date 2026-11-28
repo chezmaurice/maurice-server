@@ -538,8 +538,12 @@ describe("the routes", () => {
     const admin = `gd-adm-${s.tag}`;
     db.run(`INSERT INTO users (id, username, display_name, role) VALUES (?, ?, 'Adm', 'admin')`, [admin, `gdadm${s.tag}`]);
     const { token } = createSession(admin);
+    db.run(`CREATE TABLE IF NOT EXISTS login_brake (scope TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL, reset INTEGER NOT NULL, PRIMARY KEY (scope, key))`);
+    db.run(`INSERT OR REPLACE INTO login_brake (scope, key, count, reset) VALUES ('account:0', ?, 2, ?)`, [s.A, Date.now() + 60_000]);
     const res = await call(token, "DELETE", `/api/users/${s.A}`);
     expect(res.status).toBe(200);
+    // The guesses once counted against the account go with it.
+    expect(db.query(`SELECT 1 FROM login_brake WHERE key = ?`).get(s.A)).toBeNull();
     expect(fs.existsSync(s.garden)).toBe(false);
     expect(fs.existsSync(path.join(APP, "files", s.storage))).toBe(false);
     expect((await call(token, "DELETE", `/api/users/${s.A}`)).status).toBe(404);
