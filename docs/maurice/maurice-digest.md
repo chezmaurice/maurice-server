@@ -30,7 +30,7 @@ covers:
   maurice-server: '2026-11-28'
   maurice-shared-gardens: '2026-11-29'
   maurice-tools: '2026-11-29'
-  maurice-web-garden: '2026-11-28'
+  maurice-web-garden: '2026-11-29'
 ---
 
 # Maurice — the digest
