@@ -118,3 +118,79 @@ test("a no is held by the server: background work for the member is refused befo
   expect(err).toBeInstanceOf(AncillaryError);
   expect((err as InstanceType<typeof AncillaryError>).status).toBe(403);
 });
+
+// ── A yes is to named providers: one that appears later asks again (INV-IA-02) ──
+
+/** Runs `work` with the network replaced by a counter: what would have left the house. */
+async function sent(work: () => Promise<unknown>): Promise<{ calls: number; error: unknown }> {
+  const real = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; throw new Error("network reached"); }) as unknown as typeof fetch;
+  let error: unknown = null;
+  try { await work(); } catch (e) { error = e; } finally { globalThis.fetch = real; }
+  return { calls, error };
+}
+
+const background = (model: string) => () => ancillaryComplete({
+  invocation: "conversation_summary", memberId: MEMBER.id, model, prompt: "hi", maxTokens: 16,
+});
+
+test("a provider that appears after the yes is not covered by it: refused until the member is asked again", async () => {
+  db.run(`UPDATE households SET scaleway_api_key = 'sk-test' WHERE id = 'default'`);
+  // The household adds a provider: a key, and a model on it.
+  db.run(`UPDATE households SET mistral_api_key = 'sk-test' WHERE id = 'default'`);
+  db.run(`INSERT OR IGNORE INTO models (id, name, tier, provider) VALUES ('consent-test-later', 'Later', 'cloud', 'mistral')`);
+  try {
+    setConsent(MEMBER.id, "accepted", ["scaleway"]);
+
+    // The provider that was accepted is not stopped by consent…
+    const covered = await sent(background("consent-test-model"));
+    expect((covered.error as { status?: number } | null)?.status).not.toBe(403);
+
+    // …the one that came later is, before anything is sent.
+    const later = await sent(background("consent-test-later"));
+    expect(later.error).toBeInstanceOf(AncillaryError);
+    expect((later.error as InstanceType<typeof AncillaryError>).status).toBe(403);
+    expect(later.calls).toBe(0);
+    expect(uncovered(MEMBER.id, ["scaleway", "mistral"])).toEqual(["mistral"]);
+
+    // Saying yes to it lifts the refusal; a later no closes both again.
+    setConsent(MEMBER.id, "accepted", ["scaleway", "mistral"]);
+    expect(aiAllowed(MEMBER.id, "mistral")).toBe(true);
+    setConsent(MEMBER.id, "declined", []);
+    expect(aiAllowed(MEMBER.id, "scaleway")).toBe(false);
+    expect(aiAllowed(MEMBER.id, "mistral")).toBe(false);
+  } finally {
+    db.run(`DELETE FROM models WHERE id = 'consent-test-later'`);
+    db.run(`UPDATE households SET mistral_api_key = NULL WHERE id = 'default'`);
+  }
+});
+
+test("the apps are told to ask again when the household starts using a provider the yes did not name", async () => {
+  // The member answers yes to everything in use today.
+  const first = await (await me.request("/ai-consent", { headers: auth })).json() as any;
+  const shown: string[] = first.providers.map((p: any) => p.id);
+  const answered = await (await me.request("/ai-consent", {
+    method: "PUT", headers: auth, body: JSON.stringify({ status: "accepted", providers: shown }),
+  })).json() as any;
+  expect(answered.record.status).toBe("accepted");
+  expect(answered.needs_answer).toBe(false);
+
+  // The household changes what embeds its search index: a provider that was not there.
+  process.env.CORPUS_EMBEDDING_BASE_URL = "https://api.mistral.ai/v1";
+  const changed = await (await me.request("/ai-consent", { headers: auth })).json() as any;
+  expect(shown).not.toContain("mistral");
+  expect(changed.providers.map((p: any) => p.id)).toContain("mistral");
+  expect(changed.needs_answer).toBe(true);
+  expect(changed.uncovered).toContain("mistral");
+  // Until they do, the server holds the line itself: nothing of theirs goes to it.
+  expect(aiAllowed(MEMBER.id, "mistral")).toBe(false);
+
+  // Saying yes to it settles it; the earlier yes still stands for the others.
+  const again = await (await me.request("/ai-consent", {
+    method: "PUT", headers: auth, body: JSON.stringify({ status: "accepted", providers: changed.providers.map((p: any) => p.id) }),
+  })).json() as any;
+  expect(again.needs_answer).toBe(false);
+  expect(aiAllowed(MEMBER.id, "mistral")).toBe(true);
+  for (const p of shown) expect(aiAllowed(MEMBER.id, p)).toBe(true);
+});

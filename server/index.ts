@@ -594,7 +594,8 @@ app.get("/images/:member/*", (c) => {
   }
   const root = resolve(join(gardensRoot(), member, "images"));
   const filePath = resolve(join(root, rest));
-  if (!filePath.startsWith(root + "/") || !existsSync(filePath) || !statSync(filePath).isFile()) {
+  // Links followed (lib/pathInside.ts): a link in the folder must not lead out of it.
+  if (!filePath.startsWith(root + "/") || !existsSync(filePath) || !statSync(filePath).isFile() || !staysInside(root, filePath)) {
     return c.json({ error: "Not found" }, 404);
   }
   const ext = extname(filePath).toLowerCase();
@@ -1013,13 +1014,12 @@ app.notFound(async (c) => {
   // header is ours alone — whatever a client sent under that name is dropped.
   // X-Maurice-Shared marks a note page another member may read because it
   // was shared with them (the auth middleware above already let it through).
-  const headers = new Headers(c.req.raw.headers);
-  headers.delete("x-maurice-owner");
-  headers.delete("x-maurice-shared");
-  headers.delete("x-maurice-garden");
-  headers.delete("x-maurice-base");
-  headers.delete("x-maurice-theme");
-  headers.delete("x-maurice-theme-since");
+  // Dropped under any spelling a service might read as the same name, as for
+  // the other two relays (services/gatewayProxy.ts).
+  const headers = withoutServerHeaders(c.req.raw.headers, [
+    "x-maurice-owner", "x-maurice-shared", "x-maurice-garden", "x-maurice-base",
+    "x-maurice-theme", "x-maurice-theme-since", ENGINE_NONCE_HEADER,
+  ]);
   // The nonce of this page's content security policy (services/csp.ts): the
   // engine writes it on its own scripts. Drawn here, never the client's.
   const nonce = newNonce();

@@ -29,10 +29,12 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** `settings`: environment the household is started with, beside its own. */
-export async function startHousehold(settings: Record<string, string> = {}): Promise<Household> {
+/** `settings`: environment the household is started with, beside its own.
+ *  `prepare`: what to put in its folder before the server starts (a manifest it reads once, at boot). */
+export async function startHousehold(settings: Record<string, string> = {}, prepare?: (dir: string) => void): Promise<Household> {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "maurice-household-"));
   for (const d of ["data", "gardens"]) fs.mkdirSync(path.join(dir, d));
+  prepare?.(dir);
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const env: Record<string, string> = {

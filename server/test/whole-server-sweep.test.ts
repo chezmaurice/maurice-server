@@ -48,6 +48,10 @@ beforeAll(async () => {
   const db = new Database(path.join(house.dir, "data", "maurice.db"));
   db.run(`INSERT INTO messages (id, conversation_id, role, content) VALUES (?, ?, 'user', ?)`, [crypto.randomUUID(), convo, `${MARK} message`]);
   db.run(`INSERT INTO life_facts (id, member_id, text, state, decided_at) VALUES (?, ?, ?, 'kept', datetime('now'))`, [crypto.randomUUID(), ada.id, `${MARK} fact`]);
+  // Her mail, as far as the server keeps any of it: the account, a rule about a sender, a thread filed under a domain.
+  db.run(`INSERT INTO mail_accounts (id, member_id, address, name, secret) VALUES (?, ?, ?, ?, 'not-a-real-secret')`, [crypto.randomUUID(), ada.id, `${MARK}@example.org`, `${MARK} mailbox`]);
+  db.run(`INSERT INTO mail_sender_rules (member_id, address, days) VALUES (?, ?, 7)`, [ada.id, `${MARK}-sender@example.org`]);
+  db.run(`INSERT INTO domain_mail (maurice_id, member_id, path) VALUES (?, ?, ?)`, [persona, ada.id, `mail/${MARK}-thread.md`]);
   db.close();
   const notes = path.join(house.dir, "gardens", "ada", "notes", "fr");
   fs.mkdirSync(notes, { recursive: true });
@@ -94,7 +98,7 @@ test("the member's own sweep finds what she made — the control", async () => {
   for (const where of [
     "GET /api/conversations", "GET /api/conversations/:id", "GET /api/conversations/search",
     "GET /api/maurices", "GET /api/files", "GET /api/files/:id/raw",
-    "GET /api/life-facts", "GET /api/v1/garden/entries", "GET /api/v1/composer/search",
+    "GET /api/life-facts", "GET /api/v1/garden/entries", "GET /api/v1/composer/search", "GET /api/mail-accounts",
   ]) expect(found.split("\n")).toContain(where);
   // Each kind of thing is reachable by her: the others' silence is not the planting's.
   const all = async (url: string) => read(ada.token, url);

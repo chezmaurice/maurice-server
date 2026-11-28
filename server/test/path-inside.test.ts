@@ -90,7 +90,14 @@ describe("on a running household", () => {
     const real = await house.call(ada.token, "GET", "/api/garden-images/ada/books/real.jpg");
     expect(real.status).toBe(200);
     expect(await real.text()).toBe("ZQREALPICTURE");
-    for (const url of ["/api/garden-images/ada/books/linked.jpg", "/api/garden-images/ada/books/folder/zq-secret.jpg"]) {
+    // The same pictures by the address a member's own pages use, which asks for the session.
+    const own = await house.call(ada.token, "GET", "/images/ada/resources/books/real.jpg");
+    expect(own.status).toBe(200);
+    expect(await own.text()).toBe("ZQREALPICTURE");
+    for (const url of [
+      "/api/garden-images/ada/books/linked.jpg", "/api/garden-images/ada/books/folder/zq-secret.jpg",
+      "/images/ada/resources/books/linked.jpg", "/images/ada/resources/books/folder/zq-secret.jpg",
+    ]) {
       const res = await house.call(ada.token, "GET", url);
       expect(res.status).toBe(404);
       expect(await res.text()).not.toContain("ZQSECRETFILE");
