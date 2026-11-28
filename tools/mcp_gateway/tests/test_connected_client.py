@@ -320,3 +320,54 @@ def test_registration_is_bounded(gateway, monkeypatch):
         assert client.post("/register", json={"redirect_uris": [CLAUDE]}).status_code == 201
     assert len(oauth.registered_clients) <= 20
     assert cid in oauth.registered_clients  # a client that holds a grant is kept
+
+
+# ── INV-AUTH-05: the authorization code is single-use and short-lived ────
+
+
+def _authorize(client, member_token):
+    """Register and consent, stopping before the exchange: (registration, code, verifier)."""
+    reg = client.post("/register", json={"redirect_uris": [CLAUDE], "client_name": "Claude"}).json()
+    verifier = "w" * 64
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    resp = client.post("/authorize", data={"token": member_token, "client_id": reg["client_id"], "redirect_uri": CLAUDE,
+                                           "state": "s", "scope": "mcp", "code_challenge": challenge})
+    assert resp.status_code == 302, resp.text
+    return reg, parse_qs(urlsplit(resp.headers["location"]).query)["code"][0], verifier
+
+
+def _exchange(client, reg, code, verifier):
+    return client.post("/token", data={"grant_type": "authorization_code", "code": code, "code_verifier": verifier,
+                                       "redirect_uri": CLAUDE, "client_id": reg["client_id"],
+                                       "client_secret": reg["client_secret"]})
+
+
+def test_inv_auth_05_an_authorization_code_is_exchanged_once(gateway):
+    gateway, _, _ = gateway
+    reg, code, verifier = _authorize(gateway, "maur_anna")
+    assert _exchange(gateway, reg, code, verifier).status_code == 200
+    again = _exchange(gateway, reg, code, verifier)
+    assert again.status_code == 400
+    assert again.json()["error"] == "invalid_grant"
+    assert "access_token" not in again.json()
+
+
+def test_inv_auth_05_an_authorization_code_past_its_ten_minutes_is_refused(gateway):
+    gateway, _, _ = gateway
+    reg, code, verifier = _authorize(gateway, "maur_anna")
+    oauth.auth_codes[code].created_at -= oauth.AUTH_CODE_LIFETIME + 1
+    late = _exchange(gateway, reg, code, verifier)
+    assert late.status_code == 400
+    assert "access_token" not in late.json()
+
+
+def test_inv_auth_05_a_code_is_worth_nothing_without_the_verifier_or_to_another_client(gateway):
+    gateway, _, _ = gateway
+    reg, code, verifier = _authorize(gateway, "maur_anna")
+    assert _exchange(gateway, reg, code, "x" * 64).status_code == 400
+    other = gateway.post("/register", json={"redirect_uris": [CLAUDE], "client_name": "Other"}).json()
+    assert _exchange(gateway, other, code, verifier).status_code == 400
+    assert _exchange(gateway, reg, "never-issued", verifier).status_code == 400
+    # The right client with the right verifier is still served, once.
+    assert _exchange(gateway, reg, code, verifier).status_code == 200
+    assert _exchange(gateway, reg, code, verifier).status_code == 400
