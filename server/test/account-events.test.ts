@@ -265,3 +265,37 @@ test("a code the admin hands over lets one device in: spent, expired or withdraw
   expect((await enroll(older, "10.3.0.8", "tablet-4")).status).toBe(401);
   expect((await enroll(newer, "10.3.0.9", "tablet-4")).status).toBe(200);
 });
+
+test("a code the operator keeps open lets several devices in until its date; no route opens one", async () => {
+  const { setInviteCodeSeveralDevices, getInviteForUser } = await import("../src/services/auth");
+  const { code } = createInviteCode(KID, 365);
+  expect(setInviteCodeSeveralDevices(KID, true)).toBe(true);
+  for (const [ip, device] of [["10.4.0.1", "review-phone"], ["10.4.0.2", "review-tablet"], ["10.4.0.3", undefined], ["10.4.0.4", "review-phone"]] as const) {
+    expect((await enroll(code, ip, device)).status).toBe(200);
+  }
+  // Still shown to the administrator, who can withdraw it.
+  expect(getInviteForUser(KID)?.code).toBe(code);
+
+  // Closed again, it is an ordinary code: one device, then nobody else.
+  expect(setInviteCodeSeveralDevices(KID, false)).toBe(true);
+  expect((await enroll(code, "10.4.0.5", "review-mac")).status).toBe(200);
+  expect((await enroll(code, "10.4.0.6", "review-watch")).status).toBe(401);
+
+  // A code made anew starts closed, whatever the one before it was; past its date, open or not, it is refused.
+  setInviteCodeSeveralDevices(KID, true);
+  const fresh = createInviteCode(KID).code;
+  expect((await enroll(fresh, "10.4.0.7", "a")).status).toBe(200);
+  expect((await enroll(fresh, "10.4.0.8", "b")).status).toBe(401);
+  const stale = createInviteCode(KID, -1).code;
+  setInviteCodeSeveralDevices(KID, true);
+  expect((await enroll(stale, "10.4.0.9", "c")).status).toBe(401);
+
+  // Nothing a client sends opens a code: the routes that make one know no such field.
+  const h = { Authorization: `Bearer ${createSession(MEMBER.id).token}`, "Content-Type": "application/json" };
+  const made = await users.request(`/${KID}/invite`, { method: "POST", headers: h, body: JSON.stringify({ purpose: "member_request", several_devices: 1, multi: true }) });
+  expect(made.status).toBeLessThan(300);
+  const byRoute = ((await made.json()) as { code: string }).code;
+  expect((await enroll(byRoute, "10.4.0.10", "d")).status).toBe(200);
+  expect((await enroll(byRoute, "10.4.0.11", "e")).status).toBe(401);
+  expect(setInviteCodeSeveralDevices("nobody-here", true)).toBe(false);
+});

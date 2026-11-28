@@ -1344,6 +1344,11 @@ try { db.run(`ALTER TABLE invite_codes ADD COLUMN purpose TEXT`); } catch {}
 try { db.run(`ALTER TABLE invite_codes ADD COLUMN reason TEXT`); } catch {}
 try { db.run(`ALTER TABLE invite_codes ADD COLUMN used_at TEXT`); } catch {}
 try { db.run(`ALTER TABLE invite_codes ADD COLUMN device_id TEXT`); } catch {}
+// A code the operator keeps open to several devices (the account an app-store
+// reviewer signs into, on a phone, a tablet and a computer, at every
+// submission). No route sets it: scripts/invite-code-devices.ts does, on the
+// household's machine, for a code that already exists.
+try { db.run(`ALTER TABLE invite_codes ADD COLUMN several_devices INTEGER NOT NULL DEFAULT 0`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_account_events_user ON account_events(user_id, created_at)`);
 // A whole-household archive waiting to be downloaded (27 October 2026): made
 // by scripts/export-household.ts, served once at /export/<token>, deleted on

@@ -149,19 +149,23 @@ export function createInviteCode(
  *  null if unknown, expired or spent. A code lets one device in: the first
  *  redemption spends it and remembers the device; that same device may redeem
  *  it again within the window (the companion app on the same phone), nobody
- *  else. A first redemption that names no device spends it for good. */
+ *  else. A first redemption that names no device spends it for good. The one
+ *  exception is a code the operator marked for several devices
+ *  (setInviteCodeSeveralDevices): it stays good until its date. */
 export function redeemInviteCode(
   raw: string,
   deviceId?: string | null,
 ): { userId: string; purpose: "member_request" | "admin_entry" | null; reason: string | null } | null {
   const code = normalizeInviteCode(raw);
   const device = typeof deviceId === "string" && deviceId ? deviceId : null;
-  const row = db.query(`SELECT user_id, expires_at, purpose, reason, used_at, device_id FROM invite_codes WHERE code = ?`).get(code) as
-    | { user_id: string; expires_at: string; purpose: string | null; reason: string | null; used_at: string | null; device_id: string | null }
+  const row = db.query(`SELECT user_id, expires_at, purpose, reason, used_at, device_id, several_devices FROM invite_codes WHERE code = ?`).get(code) as
+    | { user_id: string; expires_at: string; purpose: string | null; reason: string | null; used_at: string | null; device_id: string | null; several_devices: number }
     | undefined;
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now()) return null;
-  if (row.used_at) {
+  if (row.several_devices) {
+    // Kept open by the operator: nothing is spent.
+  } else if (row.used_at) {
     if (!device || row.device_id !== device) return null;
   } else {
     // Spent only if still unspent: of two devices racing, one gets in.
@@ -175,9 +179,16 @@ export function redeemInviteCode(
   return { userId: row.user_id, purpose, reason: row.reason };
 }
 
+/** The operator keeps a member's current code open to several devices, or
+ *  closes it again. False when the member has no code. Never called by a
+ *  route: a code made in the console or the app lets one device in. */
+export function setInviteCodeSeveralDevices(userId: string, on: boolean): boolean {
+  return db.run(`UPDATE invite_codes SET several_devices = ? WHERE user_id = ?`, [on ? 1 : 0, userId]).changes > 0;
+}
+
 /** The member's code still waiting for its device — not one already spent. */
 export function getInviteForUser(userId: string): { code: string; expires_at: string } | null {
-  const row = db.query(`SELECT code, expires_at FROM invite_codes WHERE user_id = ? AND used_at IS NULL`).get(userId) as
+  const row = db.query(`SELECT code, expires_at FROM invite_codes WHERE user_id = ? AND (used_at IS NULL OR several_devices = 1)`).get(userId) as
     | { code: string; expires_at: string }
     | undefined;
   if (!row || new Date(row.expires_at).getTime() < Date.now()) return null;
