@@ -396,3 +396,69 @@ describe("the import, in the other household", () => {
     expect(asked.some((t) => t.includes("hêtres"))).toBe(false);
   });
 });
+
+// ── INV-PARTAGE-02: only what was sent arrives, and nothing is asked of the household it came from ──
+describe("a gift carries what was ticked and nothing else", () => {
+  const LEFT = { note: "ZQLEFTNOTE", highlight: "ZQLEFTHIGHLIGHT", card: "ZQLEFTCARD", talk: "ZQLEFTTALK", prose: "ZQLEFTPROSE" };
+
+  /** Every file under a directory, read as text. */
+  function everything(dir: string): string {
+    let out = "";
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const at = path.join(dir, e.name);
+      if (e.isDirectory()) out += e.name === ".git" ? "" : everything(at);
+      else out += fs.readFileSync(at, "utf-8");
+    }
+    return out;
+  }
+
+  test("what the giver left unticked is nowhere in the other household, which called nobody to receive it", async () => {
+    // In A the entry holds more than is given: a note, a highlight, a card,
+    // a conversation and prose, each marked. Only the article itself is ticked.
+    const real = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: any) => { asked.push(String(input?.url ?? input)); throw new Error("no network in this test"); }) as unknown as typeof fetch;
+    let res: Response;
+    try {
+      res = await garden(guestId, "POST", "/entries/import", {
+        entry: { ...exported.entry, slug: "le-don-nu", title: "Le don nu" },
+        source: { ...exported.source, url: "https://revue.example/le-don-nu" },
+        prose: "",
+        notes: [],
+        highlights: [],
+        conversations: [],
+        share_with: PAUL.id,
+        from_household: "Foyer Dupont",
+      });
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(res.status).toBe(201);
+    // The receiving household indexes the new fiche with its own tools, on
+    // its own machine; it asks nothing of any other host — the household the
+    // gift came from least of all.
+    const away = asked.filter((u) => !["127.0.0.1", "localhost", "[::1]"].includes(new URL(u).hostname));
+    expect(away).toEqual([]);
+
+    // The control: what was ticked did arrive.
+    const g = gardenFor(guestId)!;
+    const own = findArticleFiche(g, "https://revue.example/le-don-nu")!;
+    expect(own).not.toBeNull();
+    const fiche = fs.readFileSync(own.file, "utf-8");
+    expect(fiche).toContain("Foyer Dupont");
+
+    // What stayed behind is in no file of the guest's notes, nor of the friend's, nor in the database rows made for them.
+    const written = fiche + everything(fragmentsDir(own.file));
+    for (const left of ["Le passage sur les chênes.", "Un article qui ralentit.", "Que dit-il des chênes", "À relire.", ...Object.values(LEFT)]) {
+      expect(written).not.toContain(left);
+    }
+    const parsed = parseFiche(fiche)!;
+    const meta = JSON.stringify(parsed.frontmatter);
+    // Of the household it came from, its name and nothing that would reach it: no address, no key, no member id.
+    expect(meta).not.toMatch(/maur_[A-Za-z0-9]/);
+    expect(meta).not.toContain(ANNA.id);
+    expect(meta.replace("https://revue.example/le-don-nu", "")).not.toMatch(/https?:\/\/(?!revue\.example)/);
+    const rows = db.query(`SELECT COUNT(*) AS n FROM conversations WHERE user_id = ? AND entry_ref LIKE '%le-don-nu%'`).get(guestId) as { n: number };
+    expect(rows.n).toBe(0);
+  });
+});
