@@ -265,3 +265,60 @@ describe("INV-AUTH-08: the administrator's routes are the administrator's", () =
     expect(JSON.parse(before).role).toBe("standard");
   }, 60_000);
 });
+
+// INV-AUTH-07 — what answers the machine only answers no request that came
+// from elsewhere, whoever sends it: the console, the operator's routes, the
+// local tools' endpoint, first-run setup. "From elsewhere" is tried the ways
+// it happens: over the tunnel (the edge's headers), and by the household's
+// public name. The administrator's own session does not open them.
+describe("INV-AUTH-07: the machine's routes answer the machine", () => {
+  const OPERATOR = /^\/api\/admin\/((mail|domains)(\/|$)|(conversations\/open|corpus\/reconcile|garden-export\/run)$)/;
+  const machineOnly = (r: MountedRoute) =>
+    r.path === "/admin" || (r.path.startsWith("/admin/") && !(`${r.method} ${r.path}` in PUBLIC))
+    || OPERATOR.test(r.path) || r.path === "/api/ancillary" || r.path.startsWith("/api/ancillary/")
+    || r.path.startsWith("/api/local/") || r.path === "/api/auth/setup";
+
+  const arrivals: Array<[string, Record<string, string>]> = [
+    ["over the tunnel", { "cf-ray": "test-CDG" }],
+    ["over the tunnel, by another of its headers", { "cf-connecting-ip": "203.0.113.9" }],
+    ["by the household's public name", { Host: "household.example" }],
+    ["by the public name, claiming to be forwarded from the machine", { Host: "household.example", "X-Forwarded-For": "127.0.0.1", "X-Forwarded-Host": "localhost" }],
+  ];
+
+  test("each of them refuses a request from elsewhere, with the administrator's session or with none", async () => {
+    const theirs = routes.filter(machineOnly);
+    expect(theirs.length).toBeGreaterThan(30);
+    expect(theirs.some((r) => r.path === "/api/ancillary")).toBe(true);
+    expect(theirs.some((r) => OPERATOR.test(r.path))).toBe(true);
+    const let_in: string[] = [];
+    for (const [how, headers] of arrivals) {
+      for (const token of [house.admin.token, null]) {
+        for (const r of theirs) {
+          const method = r.method === "ALL" ? "GET" : r.method;
+          const url = concrete(r.path);
+          let status: number | string;
+          try {
+            const res = await house.call(token, method, url, ["GET", "DELETE"].includes(method) ? undefined : {}, headers);
+            status = res.status;
+            await res.arrayBuffer().catch(() => {});
+          } catch (e: any) { status = `no answer (${e?.name ?? e})`; }
+          // First-run setup, once an administrator exists, says so to anyone: it has nothing left to give.
+          if (r.path === "/api/auth/setup" && status === 409) continue;
+          if (status !== 401 && status !== 403) let_in.push(`${how}, ${token ? "administrator" : "nobody"}: ${method} ${r.path} → ${status}`);
+        }
+      }
+    }
+    expect(let_in).toEqual([]);
+  }, 180_000);
+
+  test("the control: from the machine, the console and the local tools' endpoint do answer", async () => {
+    // The same requests, as the machine sends them: not refused for where they come from.
+    const consolePage = await house.call(null, "GET", "/admin");
+    expect([200, 302]).toContain(consolePage.status);
+    const tool = await house.call(null, "POST", "/api/ancillary", {});
+    expect(tool.status).not.toBe(403);
+    expect(tool.status).not.toBe(401);
+    const operator = await house.call(house.admin.token, "POST", "/api/admin/corpus/reconcile", {});
+    expect(operator.status).not.toBe(403);
+  }, 60_000);
+});
