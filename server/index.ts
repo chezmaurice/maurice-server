@@ -82,6 +82,7 @@ import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
 import { staysInside } from "./lib/pathInside";
 import { scheduleGardenLinkSweep } from "./src/services/strayLinks";
+import { coversForMembersOnly, mayReadCover } from "./src/services/gardenCovers";
 import { EXPORTS_DIRNAME, peekExport, sweepExports, takeExport } from "./src/services/householdExportLinks";
 import { inertHeaders, mayReadPicture, picturesForMembersOnly, servableImage } from "./src/services/images";
 import { corsOrigin, socketOriginIsOurs } from "./src/services/corsOrigin";
@@ -618,6 +619,11 @@ app.get("/images/:member/*", (c) => {
   if (me.username !== member && !rest.startsWith("resources/")) {
     return c.json({ error: "Forbidden" }, 403);
   }
+  // Someone else's cover, when the household keeps covers to those they were
+  // shown to (services/gardenCovers.ts): the same answer as for no picture.
+  if (me.username !== member && coversForMembersOnly() && !mayReadCover(member, rest.slice("resources/".length), me.id)) {
+    return c.json({ error: "Not found" }, 404);
+  }
   const root = resolve(join(gardensRoot(), member, "images"));
   const filePath = resolve(join(root, rest));
   // Links followed (lib/pathInside.ts): a link in the folder must not lead out of it.
@@ -637,11 +643,18 @@ app.get("/images/:member/*", (c) => {
   });
 });
 
-app.get("/api/garden-images/:member/*", (c) => {
+app.get("/api/garden-images/:member/*", async (c) => {
   const member = c.req.param("member");
   const rest = c.req.path.split(`/api/garden-images/${member}/`)[1] || "";
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(member) || rest.includes("..")) {
     return c.json({ error: "Invalid path" }, 400);
+  }
+  // Open by address as shipped; a household that keeps covers to those they
+  // were shown to asks who is calling first (services/gardenCovers.ts).
+  if (coversForMembersOnly()) {
+    const refused = await requireAuth(c, async () => {});
+    if (refused) return refused;
+    if (!mayReadCover(member, rest, c.get("userId"))) return c.json({ error: "Not found" }, 404);
   }
   const root = resolve(join(gardensRoot(), member, "images", "resources"));
   const filePath = resolve(join(root, rest));
