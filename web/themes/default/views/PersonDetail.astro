@@ -1,4 +1,5 @@
 ---
+import { webHref } from "../../../src/lib/web-href";
 import Base from "@app/layouts/Base.astro";
 import Breadcrumb from "@app/components/Breadcrumb.astro";
 import type { Locale } from "@app/i18n/config";
@@ -26,9 +27,9 @@ const alternatePath = await getAlternateContentPath("people", person.data.transl
       <Breadcrumb locale={locale} resourceKey="people" />
       <h1 class="title">{person.data.name}</h1>
       {person.data.role && <h2 class="intro">{person.data.role}</h2>}
-      {person.data.url && (
+      {webHref(person.data.url) && (
         <div class="post-date">
-          <a href={person.data.url} target="_blank" rel="noopener">{t(locale, "people.visit")}</a>
+          <a href={webHref(person.data.url)} target="_blank" rel="noopener">{t(locale, "people.visit")}</a>
         </div>
       )}
     </header>

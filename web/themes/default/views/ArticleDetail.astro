@@ -1,4 +1,5 @@
 ---
+import { webHref } from "../../../src/lib/web-href";
 import Base from "@app/layouts/Base.astro";
 import Breadcrumb from "@app/components/Breadcrumb.astro";
 import type { Locale } from "@app/i18n/config";
@@ -29,7 +30,7 @@ const alternatePath = await getAlternateContentPath("articles", article.data.tra
       <p class="meta text-muted text-sm">
         <span>{article.data.source}</span>
         <> · {t(locale, "articles.read")} {formatDate(article.data.date_read, locale, { year: "numeric", month: "long" })}</>
-        <> · <a href={article.data.url} target="_blank" rel="noopener">{t(locale, "articles.original")}</a></>
+        <> · <a href={webHref(article.data.url)} target="_blank" rel="noopener">{t(locale, "articles.original")}</a></>
       </p>
       {article.data.tags.length > 0 && (
         <p class="tags text-sm">

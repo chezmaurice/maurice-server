@@ -86,6 +86,15 @@ test("extraction prefers og:title over the document title", async () => {
   expect(saved.slug).not.toContain("le-monde");
 });
 
+test("an article's address is a web address, or the save is refused", async () => {
+  for (const url of ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,<script>x</script>", "file:///etc/passwd", "vbscript:x", "mailto:a@example.org"]) {
+    let refused: unknown = null;
+    try { await saveArticleFiche(MEMBER.id, { url, html: page(), title: "x" }); } catch (e) { refused = e; }
+    expect((refused as { status?: number } | null)?.status).toBe(400);
+  }
+  expect(scanArticleFiches({ root: GARDEN, username: MEMBER.username } as any).some((f) => /^(javascript|data|file|vbscript|mailto):/i.test(f.url))).toBe(false);
+});
+
 test("entities above the basic plane survive", () => {
   expect(decodeEntities("Bilan &#128512; 2026")).toBe("Bilan 😀 2026");
   expect(decodeEntities("Bilan &#x1F600; 2026")).toBe("Bilan 😀 2026");

@@ -1,4 +1,5 @@
 ---
+import { webHref } from "../../../src/lib/web-href";
 import Base from "@app/layouts/Base.astro";
 import Breadcrumb from "@app/components/Breadcrumb.astro";
 import type { Locale } from "@app/i18n/config";
@@ -56,8 +57,8 @@ const renderedEpisodes = await Promise.all(
       {podcast.data.host && <h2 class="intro">{podcast.data.host}</h2>}
       <div class="post-date">
         {formatDate(podcast.data.date_listened, locale, { year: "numeric", month: "long" })}
-        {podcast.data.url && (
-          <> · <a href={podcast.data.url} target="_blank" rel="noopener">{t(locale, "podcasts.listen")}</a></>
+        {webHref(podcast.data.url) && (
+          <> · <a href={webHref(podcast.data.url)} target="_blank" rel="noopener">{t(locale, "podcasts.listen")}</a></>
         )}
       </div>
     </header>

@@ -1,4 +1,5 @@
 ---
+import { webHref } from "../../../src/lib/web-href";
 import Base from "@app/layouts/Base.astro";
 import type { Locale } from "@app/i18n/config";
 import { t, resourceItemPath, formatShortDate, stripLocalePrefix } from "@app/i18n/utils";
@@ -39,8 +40,8 @@ const orphanFiches = fiches.filter((f) => !peopleSlugs.has(f.data.resource_id));
               <a href={resourceItemPath(locale, "people", person.id)}>{person.data.name}</a>{!isDraft(person) && <span class="public-dot">•</span>}
               {fiche && <a href={`${locale === "fr" ? "/fr" : ""}/fiches/${fiche.id.replace(/\/(en|fr)\//, "/")}`} class="fiche-link">fiche</a>}
               {person.data.role && <span class="text-muted"> — {person.data.role}</span>}
-              {person.data.url && (
-                <> · <a href={person.data.url} target="_blank" rel="noopener" class="text-sm">{t(locale, "people.visit")}</a></>
+              {webHref(person.data.url) && (
+                <> · <a href={webHref(person.data.url)} target="_blank" rel="noopener" class="text-sm">{t(locale, "people.visit")}</a></>
               )}
             </li>
           );

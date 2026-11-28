@@ -226,6 +226,11 @@ export async function saveArticleFiche(
   } catch {
     throw new ArticleSaveError("url is not a valid URL", 400);
   }
+  // An article's address becomes a link on pages other people read: a web
+  // address, or nothing — never `javascript:`, `data:` or a file.
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    throw new ArticleSaveError("url is not a web address", 400);
+  }
 
   const locale = (input.locale || DEFAULT_LOCALE).toLowerCase();
   const comment = (input.comment ?? "").trim();

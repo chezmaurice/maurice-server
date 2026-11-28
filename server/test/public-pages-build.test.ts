@@ -65,7 +65,7 @@ const PRIVATE_FILES = [
   "zq-bob-private.jpg",
 ];
 /** What was published, and must be there. */
-const PUBLIC = ["ZQPUBNOTE", "ZQPUBCARD", "ZQBARECARD", "ZQPUBMAP"];
+const PUBLIC = ["ZQPUBNOTE", "ZQPUBCARD", "ZQBARECARD", "ZQPUBMAP", "ZQJSCARD", "https://example.org/zq-web-link"];
 
 function write(member: string, rel: string, content: string | Buffer) {
   const full = path.join(GARDENS, member, rel);
@@ -92,6 +92,13 @@ beforeAll(() => {
     `---\ntitle: ZQENCTITLE Note chiffrée\ndescription: ZQENCDESC\ndate: 2026-10-03\nflags:\n  - public\n  - encrypted\ntags:\n  - zqenctag\nimage: /images/anna/notes/zq-enc-art.jpg\nlocale: fr\n---\nZQENCRYPTED ![](/images/anna/notes/zq-enc-art.jpg)\n`);
   write("anna", "movies/fr/film-publie.md",
     `---\ntitle: Film publié\ndate_watched: 2026-09-03\ndirector: X\nflags:\n  - public\nimage: /images/anna/resources/movies/fr-film-publie.jpg\nlocale: fr\n---\nZQPUBCARD\n`);
+  // Published cards whose address is not a web address: it must not become a link.
+  write("anna", "articles/fr/article-piege.md",
+    `---\ntitle: Article piège\ndate: "2026-10-11"\nurl: "javascript:alert('ZQJSLINK')"\nflags: [public]\ntags: []\nlocale: fr\n---\nZQJSCARD\n`);
+  write("anna", "podcasts/fr/podcast-piege.md",
+    `---\ntitle: Podcast piège\ndate_listened: "2026-10-11"\nurl: "data:text/html,<script>ZQJSLINK</script>"\nflags: [public]\ntags: []\nlocale: fr\n---\nZQJSCARD\n`);
+  write("anna", "articles/fr/article-web.md",
+    `---\ntitle: Article web\ndate: "2026-10-11"\nurl: "https://example.org/zq-web-link"\nflags: [public]\ntags: []\nlocale: fr\n---\nZQJSCARD\n`);
   // A card as Carnet wrote them before 10 October 2026: one `date`, none of
   // its kind's own. Its page formats `date_watched` without asking, and the
   // whole build fell over for it.
@@ -262,6 +269,9 @@ describe.skipIf(!canBuild)("a published build holds nothing private", () => {
     expect(leaks(out)).toEqual([]);
     const all = everything(out);
     for (const marker of PUBLIC) expect(all).toContain(marker);
+    // An address that is not a web address is nowhere a link, nor anything else on a page.
+    expect(all).not.toContain("ZQJSLINK");
+    expect(all).not.toMatch(/href="\s*(javascript|data):/i);
     // The encrypted note's page is there, and says nothing.
     const page = fs.readFileSync(path.join(pagesOf(out), "fr/notes/note-chiffree.html"), "utf-8");
     expect(page).toContain("This note is private.");

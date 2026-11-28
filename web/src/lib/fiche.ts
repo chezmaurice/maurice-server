@@ -3,6 +3,7 @@ import path from "node:path";
 import { marked } from "marked";
 import { gardenRoot } from "./garden";
 import { sanitizeHtml } from "./sanitize";
+import { webHref } from "./web-href";
 
 /**
  * Reading the parts of a fiche that do not come through the content layer.
@@ -94,7 +95,8 @@ export function ficheHeadline(data: any): FicheHeadline {
   }
 
   const when = str(WHEN_KEYS.map((k) => meta[k]).find((v) => str(v))).slice(0, 10);
-  const url = str(meta.url);
+  // Only a web address becomes the fiche's link (lib/web-href.ts).
+  const url = webHref(str(meta.url)) ?? "";
   let host = "";
   try {
     if (url) host = new URL(url).hostname.replace(/^www\./, "");
