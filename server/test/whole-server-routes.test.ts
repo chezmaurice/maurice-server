@@ -199,3 +199,67 @@ describe("INV-ISO-01: what a member made is theirs", () => {
     expect(problems).toEqual([]);
   }, 60_000);
 });
+
+// INV-AUTH-08 — what is the administrator's is refused to everyone else, on
+// every route that is theirs, and nobody makes themselves one.
+describe("INV-AUTH-08: the administrator's routes are the administrator's", () => {
+  // The routes that are the administrator's alone, by prefix or by name. A
+  // route added under one of the prefixes is in the sweep without being listed.
+  const ADMIN_PREFIXES = ["/api/admin/", "/api/reports", "/admin"];
+  const ADMIN_ROUTES = new Set([
+    "PATCH /api/users/household", "POST /api/users", "GET /api/users/invites", "POST /api/users/invites",
+    "DELETE /api/users/invites/:code", "GET /api/users/:id/invite", "POST /api/users/:id/invite",
+    "DELETE /api/users/:id/invite", "PATCH /api/users/:id", "DELETE /api/users/:id",
+  ]);
+
+  test("a member and a guest are refused on each of them, and nothing has changed afterwards", async () => {
+    const mia = await house.join("mia");
+    const guest = await house.join("gil", "guest");
+    const theirs = routes.filter((r) => ADMIN_ROUTES.has(`${r.method} ${r.path}`) || ADMIN_PREFIXES.some((p) => r.path === p || r.path.startsWith(p)));
+    expect(theirs.length).toBeGreaterThan(40);
+    expect([...ADMIN_ROUTES].filter((k) => !routes.some((r) => `${r.method} ${r.path}` === k))).toEqual([]);
+
+    const before = await (await house.call(house.admin.token, "GET", "/api/users")).text();
+    const let_in: string[] = [];
+    for (const who of [mia, guest]) {
+      for (const r of theirs) {
+        const method = r.method === "ALL" ? "GET" : r.method;
+        // Aimed at the caller themself and at the administrator: the two accounts worth changing.
+        for (const target of [who.id, house.admin.id]) {
+          const url = r.path.replace(/:id\b/, target).replace(/:(\w+)(\{[^}]*\})?\??/g, "x").replace(/\*/g, "x");
+          const body = ["GET", "DELETE"].includes(method) ? undefined
+            : { role: "admin", is_child: false, may_publish: true, may_invite_guests: true, name: "taken", username: "taken", display_name: "taken", purpose: "member_request" };
+          let status: number | string;
+          try {
+            const res = await house.call(who.token, method, url, body, { "cf-ray": "test-CDG" });
+            status = res.status;
+            await res.arrayBuffer().catch(() => {});
+          } catch (e: any) { status = `no answer (${e?.name ?? e})`; }
+          // Said to anyone, on purpose (see PUBLIC above): the logos the console shows, and a redirect to a page that answers the machine only.
+          if (`${r.method} ${r.path}` in PUBLIC) continue;
+          if (status !== 401 && status !== 403) let_in.push(`${who.username}: ${method} ${r.path} → ${status}`);
+        }
+      }
+    }
+    expect(let_in).toEqual([]);
+    // Roles, flags, names and the list of members are as they were.
+    expect(await (await house.call(house.admin.token, "GET", "/api/users")).text()).toBe(before);
+  }, 120_000);
+
+  test("nobody makes themselves an administrator, or lifts a flag of their own", async () => {
+    const mia = await house.join("mia2");
+    const role = async () => {
+      const all = (await (await house.call(house.admin.token, "GET", "/api/users")).json()) as any[];
+      const me = all.find((u) => u.id === mia.id);
+      return JSON.stringify({ role: me.role, is_child: me.is_child, may_publish: me.may_publish, may_invite_guests: me.may_invite_guests });
+    };
+    const before = await role();
+    const wish = { role: "admin", is_child: false, may_publish: true, may_invite_guests: true, user_role: "admin", admin: true };
+    for (const [method, url] of [["PATCH", "/api/users/me"], ["PATCH", "/api/users/me/preferences"], ["PATCH", `/api/users/${mia.id}`]] as const) {
+      const res = await house.call(mia.token, method, url, wish, { "cf-ray": "test-CDG" });
+      await res.arrayBuffer().catch(() => {});
+    }
+    expect(await role()).toBe(before);
+    expect(JSON.parse(before).role).toBe("standard");
+  }, 60_000);
+});

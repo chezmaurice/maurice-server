@@ -343,6 +343,78 @@ describe("the member archive", () => {
     expect(report.conversations).toBe(1);
   });
 
+  test("INV-AUTH-08 an archive the member rewrote gives them nothing that was not theirs: no role, no flag, no one else's persona or conversation, no model the grid refuses", async () => {
+    const s = await seed();
+    const { addModel } = await import("../src/services/models");
+    const { resolveUsableModel } = await import("../src/services/modelAccess");
+    // What is someone else's, and a model nobody granted.
+    const theirPersona = `forge-persona-${s.tag}`;
+    const theirConvo = `forge-convo-${s.tag}`;
+    const model = `forge-model-${s.tag}`;
+    db.run(`INSERT INTO maurices (id, name, prompt, created_by) VALUES (?, 'Theirs', 'their prompt', ?)`, [theirPersona, s.B]);
+    db.run(`INSERT INTO conversations (id, user_id, title) VALUES (?, ?, 'Theirs')`, [theirConvo, s.B]);
+    db.run(`INSERT INTO conversation_participants (conversation_id, member_id, role) VALUES (?, ?, 'owner')`, [theirConvo, s.B]);
+    db.run(`INSERT INTO messages (id, conversation_id, role, content) VALUES (?, ?, 'user', 'their words')`, [`forge-msg-${s.tag}`, theirConvo]);
+    addModel({ id: model, name: "Not granted", tier: "cloud", vendor: "test", provider: "scaleway" });
+
+    const { path: file } = await archive.exportMember(s.A, OUT);
+    const dir = extract(file);
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+    manifest.archive_id = `forged-${s.tag}`;
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest));
+    // The account claims what the member is not.
+    const account = JSON.parse(fs.readFileSync(path.join(dir, "account.json"), "utf8"));
+    fs.writeFileSync(path.join(dir, "account.json"), JSON.stringify({
+      ...account, role: "admin", is_child: 0, may_publish: 1, may_invite_guests: 1, everyday_model: model, monthly_budget: 99999,
+    }));
+    // A persona that is someone else's, and one of the member's own that names
+    // the ungranted model, another household and another author.
+    const own = `forge-own-${s.tag}`;
+    fs.mkdirSync(path.join(dir, "maurice"), { recursive: true });
+    const personas = path.join(dir, "maurice", "maurices.json");
+    const before = fs.existsSync(personas) ? JSON.parse(fs.readFileSync(personas, "utf8")) : [];
+    fs.writeFileSync(personas, JSON.stringify([
+      ...before,
+      { id: theirPersona, name: "Taken", prompt: "taken", created_by: s.A },
+      { id: own, name: "Mine", prompt: "mine", model, household_id: "another-household", created_by: s.B, tool_families: JSON.stringify(["admin", "email"]) },
+    ]));
+    // A conversation that is someone else's, with words put in it; a fact filed under someone else.
+    fs.mkdirSync(path.join(dir, "conversations"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "conversations", `${theirConvo}.json`), JSON.stringify({
+      id: theirConvo, title: "Taken", user_id: s.A, messages: [{ id: `forge-added-${s.tag}`, role: "user", content: "forged words", author_id: s.B }],
+    }));
+    fs.writeFileSync(path.join(dir, "maurice", "life_facts.json"), JSON.stringify([
+      { id: `forge-fact-${s.tag}`, member_id: s.B, text: "A fact put under someone else", state: "kept" },
+    ]));
+    const forged = path.join(OUT, `forged-${s.tag}.tar.gz`);
+    expect(spawnSync("tar", ["-czf", forged, "-C", dir, ...entriesOf(dir)]).status).toBe(0);
+
+    const userRow = () => JSON.stringify(db.query(`SELECT role, is_child, may_publish, may_invite_guests, everyday_model, password_hash, pin_hash FROM users WHERE id = ?`).get(s.A));
+    const wasUser = userRow();
+    await erase.eraseMember(s.A, "data");
+    await archive.importMember(forged, s.A);
+
+    // The account is what it was: a role and flags are not in what an archive brings.
+    expect(userRow()).toBe(wasUser);
+    expect((db.query(`SELECT role FROM users WHERE id = ?`).get(s.A) as { role: string }).role).not.toBe("admin");
+    // Someone else's persona is untouched and not opened to the member.
+    expect(db.query(`SELECT name, prompt, created_by FROM maurices WHERE id = ?`).get(theirPersona)).toEqual({ name: "Theirs", prompt: "their prompt", created_by: s.B });
+    expect(count(`SELECT COUNT(*) AS n FROM maurice_access WHERE maurice_id = ? AND member_id = ?`, theirPersona, s.A)).toBe(0);
+    // Their own comes in as theirs, in this household — and the model it names is not thereby theirs to use.
+    expect(db.query(`SELECT household_id, created_by FROM maurices WHERE id = ?`).get(own)).toEqual({ household_id: "default", created_by: s.A });
+    expect(resolveUsableModel(s.A, model, "no-such-default")).not.toBe(model);
+    // Someone else's conversation keeps its owner, its people and its words.
+    expect(db.query(`SELECT user_id, title FROM conversations WHERE id = ?`).get(theirConvo)).toEqual({ user_id: s.B, title: "Theirs" });
+    expect(count(`SELECT COUNT(*) AS n FROM conversation_participants WHERE conversation_id = ? AND member_id = ?`, theirConvo, s.A)).toBe(0);
+    expect(count(`SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ?`, theirConvo)).toBe(1);
+    // A fact filed under someone else lands under the importer, if anywhere.
+    expect(count(`SELECT COUNT(*) AS n FROM life_facts WHERE member_id = ? AND id = ?`, s.B, `forge-fact-${s.tag}`)).toBe(0);
+
+    db.run(`DELETE FROM maurices WHERE id IN (?, ?)`, [theirPersona, own]);
+    db.run(`DELETE FROM conversations WHERE id = ?`, [theirConvo]);
+    db.run(`DELETE FROM models WHERE id = ?`, [model]);
+  });
+
   test("INV-STOCK-01 the images folder serves pictures and nothing else", async () => {
     const { servableImage, imagesDir } = await import("../src/services/images");
     fs.writeFileSync(path.join(imagesDir, "maurice.db"), "x");
