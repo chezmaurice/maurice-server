@@ -30,7 +30,7 @@ import { getConversationMaurice, canUseMaurice } from "../services/maurices";
 import { resolveUsableModel } from "../services/modelAccess";
 import { getModel, householdDefaultModel } from "../services/models";
 import { resolveFamilies, listFamilies, roomChoice, sharedInRoom } from "../services/toolFamilies";
-import { generateImage, editImage, saveUploadedImage, loadImageAsDataUri } from "../services/images";
+import { announcePicture, generateImage, editImage, saveUploadedImage, loadImageAsDataUri } from "../services/images";
 import { closeRoomSockets, publishToRoom, publishToUser, userHasSocket } from "../services/roomBus";
 import { pushToUser } from "../services/push";
 import { indexConversationInBackground } from "../services/mcpClient";
@@ -825,6 +825,8 @@ conversations.post("/:id/messages", async (c) => {
                   clearInterval(keepalive);
                 }
                 const imageUrl = `/api/images/${filename}`;
+                // The app asks for it at once, before this turn's message is stored.
+                announcePicture(filename, convoId);
                 // Replace response with image markdown
                 fullResponse = `![${imagePrompt}](${imageUrl})`;
 
@@ -884,6 +886,7 @@ conversations.post("/:id/messages", async (c) => {
                     clearInterval(keepalive);
                   }
                   const imageUrl = `/api/images/${filename}`;
+                  announcePicture(filename, convoId);
                   fullResponse = `![${editPrompt}](${imageUrl})`;
 
                   await send({ type: "image", image_url: imageUrl, text: editPrompt });

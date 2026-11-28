@@ -51,8 +51,28 @@ export function picturesForMembersOnly(): boolean {
   return (process.env.MAURICE_CONVERSATION_PICTURES ?? "").trim().toLowerCase() === "members";
 }
 
+/** Pictures a turn has just made and told its conversation about, before the
+ *  message that names them is stored: for that short while the announcement
+ *  stands in for the message. Kept in the process — a turn does not outlive it. */
+const announced = new Map<string, { conversationId: string; until: number }>();
+const ANNOUNCED_FOR_MS = 10 * 60 * 1000;
+
+/** A turn of this conversation made this picture and is about to name it. */
+export function announcePicture(filename: string, conversationId: string): void {
+  const now = Date.now();
+  for (const [name, a] of announced) if (a.until <= now) announced.delete(name);
+  if (resolveImagePath(filename)) announced.set(filename, { conversationId, until: now + ANNOUNCED_FOR_MS });
+}
+
+function announcedTo(filename: string, memberId: string): boolean {
+  const a = announced.get(filename);
+  if (!a || a.until <= Date.now()) return false;
+  return !!db.query(`SELECT 1 FROM conversation_participants WHERE conversation_id = ? AND member_id = ?`).get(a.conversationId, memberId);
+}
+
 export function mayReadPicture(filename: string, memberId: string | null | undefined): boolean {
   if (!memberId || !resolveImagePath(filename)) return false;
+  if (announcedTo(filename, memberId)) return true;
   const named = `%/api/images/${filename.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
   return !!db
     .query(
