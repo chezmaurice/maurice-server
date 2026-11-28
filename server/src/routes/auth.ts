@@ -3,6 +3,8 @@ import { clientAddress } from "../middleware/clientAddress";
 import {
   closeOtherSessions,
   createSession,
+  hashPassword,
+  hashPin,
   revokeSession,
   verifyPassword,
   verifyPin,
@@ -43,6 +45,13 @@ const auth = new Hono();
 // addresses still gets only so many guesses at one member's PIN. Kept in the
 // database (services/loginBrake.ts): a restart gives nobody a fresh allowance.
 const clientIp = clientAddress;
+
+// What a sign-in for an account that does not exist is checked against: a
+// hash of something nobody knows, made once, of the same kind as a real one.
+let nobodyPasswordHash: Promise<string> | null = null;
+let nobodyPinHash: Promise<string> | null = null;
+const nobodysPassword = () => (nobodyPasswordHash ??= hashPassword(crypto.randomUUID() + crypto.randomUUID()));
+const nobodysPin = () => (nobodyPinHash ??= hashPin(crypto.randomUUID()));
 
 const enrollLimiter = makeLimiter("enroll", 10 * 60 * 1000, 10, 100); // invite codes: 10/IP, 100 global, 10 min
 const loginLimiter = makeLimiter("login", 15 * 60 * 1000, 10, 200);  // PINs and the admin password: 10/IP, 200 global, 15 min
@@ -112,14 +121,12 @@ auth.post("/login", async (c) => {
       return c.json({ error: "Too many attempts. Try again later." }, 429);
     }
     const record = getUserByUsername(body.username);
-    if (!record || record.role !== "admin" || !record.password_hash) {
-      loginLimiter.recordFailure(ip);
-      accountLimiter.recordFailure(account);
-      return c.json({ error: "Invalid credentials" }, 401);
-    }
-
-    const valid = await verifyPassword(body.password, record.password_hash);
-    if (!valid) {
+    // A name nobody has, a member who is not the administrator and a wrong
+    // password cost the same work: the password is checked against a hash in
+    // every case, so the time an answer takes says nothing of which it was.
+    const known = record && record.role === "admin" && record.password_hash ? record : null;
+    const valid = await verifyPassword(String(body.password), known?.password_hash ?? (await nobodysPassword())) && !!known;
+    if (!known || !valid) {
       loginLimiter.recordFailure(ip);
       accountLimiter.recordFailure(account);
       return c.json({ error: "Invalid credentials" }, 401);
@@ -152,10 +159,14 @@ auth.post("/login", async (c) => {
       return c.json({ error: "Invalid credentials" }, 401);
     };
 
-    if (!record || !record.pin_hash) return reject();
+    // A request with no PIN is told so before the account is looked at: the
+    // answer must not depend on whether the member exists.
     if (!body.pin) return c.json({ error: "PIN required" }, 401);
-    const valid = await verifyPin(body.pin.trim(), record.pin_hash);
-    if (!valid) return reject();
+    // And the PIN is checked against a hash in every case, for the same reason
+    // as the password above.
+    const known = record?.pin_hash ? record : null;
+    const valid = await verifyPin(String(body.pin).trim(), known?.pin_hash ?? (await nobodysPin())) && !!known;
+    if (!known || !valid) return reject();
 
     const { token } = createSession(record.id, body.device_id);
     return c.json({ user_id: record.id, token });

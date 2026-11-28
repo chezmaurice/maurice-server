@@ -97,7 +97,7 @@ export async function verifyPin(
 
 // ── Invite codes (device enrollment) ────────────────────────────
 // A short, human-friendly code an admin hands to a member so they can enroll a
-// new device without the admin password. Reusable until expiry, one per member.
+// new device without the admin password. Good for one device, one per member.
 
 // Unambiguous alphabet (no I/O/0/1) for codes read aloud or texted.
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

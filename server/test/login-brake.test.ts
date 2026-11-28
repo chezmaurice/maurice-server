@@ -132,3 +132,50 @@ test("INV-AUTH-03 every failed sign-in answers the same way, whoever or whatever
   db.run(`DELETE FROM users WHERE id IN (?, 'brake-same-admin', 'brake-same-nopin')`, [id]);
   db.run(`DELETE FROM login_brake`);
 });
+
+test("INV-AUTH-03 a failed sign-in takes the same work whether the account exists or not", async () => {
+  const id = "brake-time";
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role, pin_hash) VALUES (?, 'braketime', 'Time', 'standard', ?)`, [id, await Bun.password.hash("4826", { algorithm: "bcrypt", cost: 10 })]);
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role, password_hash) VALUES ('brake-time-admin', 'braketimeadmin', 'Adm', 'admin', ?)`, [await Bun.password.hash("a long password for a test 1", { algorithm: "bcrypt", cost: 10 })]);
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role) VALUES ('brake-time-nopin', 'braketimenopin', 'NoPin', 'standard')`);
+  let n = 0;
+  const post = (body: unknown) => auth.request("/login", {
+    method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": `10.81.${Math.floor(++n / 200)}.${n % 200}` }, body: JSON.stringify(body),
+  });
+  /** The quickest of three: what the work costs, without the noise of a busy machine. */
+  const cost = async (body: unknown) => {
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      expect((await post(body)).status).toBe(401);
+      best = Math.min(best, performance.now() - t);
+    }
+    db.run(`DELETE FROM login_brake`);
+    return best;
+  };
+  await post({ username: "warm-up", password: "x" }); // the stand-in hashes are made on first use
+  await post({ user_id: "warm-up", pin: "0000" });
+  db.run(`DELETE FROM login_brake`);
+
+  const wrongPassword = await cost({ username: "braketimeadmin", password: "not the password at all 1" });
+  for (const body of [
+    { username: "nobody-named-so", password: "not the password at all 1" },
+    { username: "braketime", password: "not the password at all 1" }, // a member, not the administrator
+  ]) {
+    // A hash is checked in each case: before, these answered in well under a millisecond.
+    expect(await cost(body)).toBeGreaterThan(wrongPassword * 0.4);
+  }
+  const wrongPin = await cost({ user_id: id, pin: "0000" });
+  for (const body of [{ user_id: "nobody-at-all", pin: "0000" }, { user_id: "brake-time-nopin", pin: "0000" }]) {
+    expect(await cost(body)).toBeGreaterThan(wrongPin * 0.4);
+  }
+  expect(wrongPassword).toBeGreaterThan(5);
+  expect(wrongPin).toBeGreaterThan(5);
+
+  // A request that brings no PIN is answered the same for a member who exists and one who does not.
+  const bare = async (user_id: string) => { const r = await post({ user_id }); return { status: r.status, body: await r.text() }; };
+  expect(await bare("nobody-at-all")).toEqual(await bare(id));
+
+  db.run(`DELETE FROM users WHERE id IN (?, 'brake-time-admin', 'brake-time-nopin')`, [id]);
+  db.run(`DELETE FROM login_brake`);
+});
