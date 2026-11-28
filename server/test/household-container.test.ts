@@ -45,7 +45,7 @@ describe("a hosted household's container", () => {
       return next === -1 ? rest : rest.slice(0, next + 1);
     };
     const household = service("maurice");
-    expect(household).toMatch(/\n    networks:\n      - own\n/);
+    expect(household).toMatch(/\n    networks:\n      own:\n        aliases:\n          - inside-\$\{MAURICE_HOUSEHOLD\}\n/);
     expect(household).not.toContain("maurice-edge");
 
     const door = service("door");
@@ -53,7 +53,11 @@ describe("a hosted household's container", () => {
     // The door is a relay and nothing else: no port published, no volume, no
     // secret, no capability, nobody's rights, nothing to write to.
     expect(door).toContain('entrypoint: ["socat"]');
-    expect(door).toContain('command: ["TCP-LISTEN:3001,fork,reuseaddr", "TCP:maurice:3001"]');
+    // The door names ITS household. `maurice` is the name of every household's
+    // service: on a network shared with another household it resolves to
+    // both, and the door would hand one household's requests to the other.
+    expect(door).toContain('command: ["TCP-LISTEN:3001,fork,reuseaddr", "TCP:inside-${MAURICE_HOUSEHOLD}:3001"]');
+    expect(door).not.toMatch(/TCP:maurice:/);
     expect(door).not.toMatch(/\n    (ports|volumes|environment|env_file):/);
     expect(door).toMatch(/\n    cap_drop:\n      - ALL\n/);
     expect(door).toMatch(/\n    security_opt:\n      - no-new-privileges:true\n/);

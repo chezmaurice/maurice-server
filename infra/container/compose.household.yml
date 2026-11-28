@@ -110,7 +110,12 @@ services:
       # The host's secrets for every household (the APNs key), read-only.
       - ./secrets:/run/maurice-secrets:ro
     networks:
-      - own
+      own:
+        # The name its door calls it by. Not the service's name: every
+        # household's service is called `maurice`, and a door that asked for
+        # `maurice` would be answered by any household it shares a network with.
+        aliases:
+          - inside-${MAURICE_HOUSEHOLD}
     restart: unless-stopped
     # What a process inside may do to the machine around it. The household's
     # services need none of the kernel's capabilities — they read and write
@@ -141,7 +146,7 @@ services:
     image: ${MAURICE_IMAGE:-maurice:production}
     container_name: door-${MAURICE_HOUSEHOLD}
     entrypoint: ["socat"]
-    command: ["TCP-LISTEN:3001,fork,reuseaddr", "TCP:maurice:3001"]
+    command: ["TCP-LISTEN:3001,fork,reuseaddr", "TCP:inside-${MAURICE_HOUSEHOLD}:3001"]
     user: "65534:65534"
     read_only: true
     depends_on:
