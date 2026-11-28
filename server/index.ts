@@ -236,7 +236,12 @@ const GARDEN_MEMBERS: Set<string> = (() => {
         .map(([member]) => member),
     );
   } catch (err) {
-    console.error("[gardens] could not load gardens.json:", (err as Error).message);
+    // No manifest is the ordinary state of a household where no member has a
+    // garden yet (provision-member.ts writes it with the first one): nothing
+    // to report. Anything else — unreadable, not JSON — is worth a line.
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.error("[gardens] could not load gardens.json:", (err as Error).message);
+    }
     return new Set<string>();
   }
 })();
