@@ -441,8 +441,10 @@ db.run(`
 `);
 
 // Invite codes: an admin hands one to a member so they can enroll a fresh device
-// without the admin password. Reusable within a window (expires_at), revocable
-// (delete the row), one active code per member.
+// without the admin password. It lets one device in: the first to redeem it
+// (used_at, device_id) — which may ask again within the window, as the
+// companion app on the same phone does — and no other. Revocable (delete the
+// row), one active code per member.
 db.run(`
   CREATE TABLE IF NOT EXISTS invite_codes (
     code       TEXT PRIMARY KEY,
@@ -1340,6 +1342,8 @@ db.run(`
 // by the member, or the admin's own way in — with the reason in their words.
 try { db.run(`ALTER TABLE invite_codes ADD COLUMN purpose TEXT`); } catch {}
 try { db.run(`ALTER TABLE invite_codes ADD COLUMN reason TEXT`); } catch {}
+try { db.run(`ALTER TABLE invite_codes ADD COLUMN used_at TEXT`); } catch {}
+try { db.run(`ALTER TABLE invite_codes ADD COLUMN device_id TEXT`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_account_events_user ON account_events(user_id, created_at)`);
 // A whole-household archive waiting to be downloaded (27 October 2026): made
 // by scripts/export-household.ts, served once at /export/<token>, deleted on

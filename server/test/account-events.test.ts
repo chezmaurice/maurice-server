@@ -41,8 +41,11 @@ test("a member's first device comes in untold; the next one is told", async () =
   expect((await enroll(code, "10.1.0.1")).status).toBe(200);
   expect(events.listAccountEvents(db, KID)).toEqual([]);
 
-  // The account is in use now (a session); the same code again is told.
-  expect((await enroll(code, "10.1.0.2")).status).toBe(200);
+  // The code let one device in and is spent: another device is refused.
+  expect((await enroll(code, "10.1.0.2")).status).toBe(401);
+  expect(events.listAccountEvents(db, KID)).toEqual([]);
+  // The account is in use now (a session); a device that comes by a new code is told.
+  expect((await enroll(createInviteCode(KID).code, "10.1.0.2")).status).toBe(200);
   const listed = events.listAccountEvents(db, KID);
   expect(listed.map((e) => e.kind)).toEqual(["device_by_code"]);
   expect(listed[0]!.seen_at).toBeNull();
@@ -54,8 +57,12 @@ test("the same device redeeming the code again is not a new device", async () =>
   // The app that asked twice, or the companion app on the same phone.
   expect((await enroll(code, "10.1.1.2", "phone-1")).status).toBe(200);
   expect(events.listAccountEvents(db, KID)).toEqual([]);
-  // Another device is still told.
-  expect((await enroll(code, "10.1.1.3", "phone-2")).status).toBe(200);
+  // Another device does not get in by it — nor a caller that names no device.
+  expect((await enroll(code, "10.1.1.3", "phone-2")).status).toBe(401);
+  expect((await enroll(code, "10.1.1.4")).status).toBe(401);
+  expect(events.listAccountEvents(db, KID)).toEqual([]);
+  // By a code of its own it does, and the member is told.
+  expect((await enroll(createInviteCode(KID).code, "10.1.1.3", "phone-2")).status).toBe(200);
   expect(events.listAccountEvents(db, KID).map((e) => e.kind)).toEqual(["device_by_code"]);
 });
 
@@ -63,7 +70,7 @@ test("a code for the admin's own account tells nobody", async () => {
   db.run(`DELETE FROM sessions WHERE user_id = ?`, [MEMBER.id]);
   const { code } = createInviteCode(MEMBER.id);
   expect((await enroll(code, "10.1.2.1")).status).toBe(200);
-  expect((await enroll(code, "10.1.2.2")).status).toBe(200);
+  expect((await enroll(createInviteCode(MEMBER.id).code, "10.1.2.2")).status).toBe(200);
   expect(events.listAccountEvents(db, MEMBER.id)).toEqual([]);
 });
 
@@ -101,6 +108,7 @@ test("a code made at the member's request leaves a quiet line; the admin's own w
   // Asked for by the member: in the list, born read.
   let code = createInviteCode(KID, 7, { purpose: "member_request" }).code;
   await enroll(code, "10.2.0.1", "phone-a");
+  code = createInviteCode(KID, 7, { purpose: "member_request" }).code;
   await enroll(code, "10.2.0.2", "phone-b");
   let listed = events.listAccountEvents(db, KID);
   expect(listed.map((e) => e.kind)).toEqual(["device_at_request"]);
@@ -225,4 +233,35 @@ test("the admin password is under the login brake", async () => {
   let last = 0;
   for (let i = 0; i < 11; i++) last = (await login()).status;
   expect(last).toBe(429);
+});
+
+test("a code the admin hands over lets one device in: spent, expired or withdrawn, it opens nothing", async () => {
+  const { getInviteForUser, revokeInvite } = await import("../src/services/auth");
+  db.run(`DELETE FROM sessions WHERE user_id = ?`, [KID]);
+  const sessions = () => (db.query(`SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?`).get(KID) as { n: number }).n;
+
+  // Spent by the first device; shown to the admin as waiting no longer.
+  const { code } = createInviteCode(KID);
+  expect(getInviteForUser(KID)?.code).toBe(code);
+  expect((await enroll(code, "10.3.0.1", "tablet-1")).status).toBe(200);
+  expect(getInviteForUser(KID)).toBeNull();
+  expect((await enroll(code, "10.3.0.2", "tablet-2")).status).toBe(401);
+  expect(sessions()).toBe(1);
+
+  // A first redemption that names no device spends it for everyone.
+  const anonymous = createInviteCode(KID).code;
+  expect((await enroll(anonymous, "10.3.0.3")).status).toBe(200);
+  expect((await enroll(anonymous, "10.3.0.4")).status).toBe(401);
+  expect((await enroll(anonymous, "10.3.0.5", "tablet-3")).status).toBe(401);
+
+  // Past its date, or withdrawn, or replaced by a newer one: refused.
+  const stale = createInviteCode(KID, -1).code;
+  expect((await enroll(stale, "10.3.0.6", "tablet-4")).status).toBe(401);
+  const withdrawn = createInviteCode(KID).code;
+  revokeInvite(KID);
+  expect((await enroll(withdrawn, "10.3.0.7", "tablet-4")).status).toBe(401);
+  const older = createInviteCode(KID).code;
+  const newer = createInviteCode(KID).code;
+  expect((await enroll(older, "10.3.0.8", "tablet-4")).status).toBe(401);
+  expect((await enroll(newer, "10.3.0.9", "tablet-4")).status).toBe(200);
 });

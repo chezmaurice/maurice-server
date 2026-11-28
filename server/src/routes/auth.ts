@@ -282,7 +282,7 @@ auth.post("/enroll", async (c) => {
     return c.json({ user_id: user.id, token, role: user.role, needs_pin: !user.pin_hash });
   }
 
-  const redeemed = redeemInviteCode(code);
+  const redeemed = redeemInviteCode(code, typeof device_id === "string" ? device_id : null);
   if (!redeemed) {
     enrollLimiter.recordFailure(ip);
     return c.json({ error: "Invalid or expired code" }, 401);

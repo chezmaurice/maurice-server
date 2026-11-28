@@ -146,21 +146,38 @@ export function createInviteCode(
 }
 
 /** Redeem a code → the member id and what the admin said when making it, or
- *  null if unknown/expired. Reusable: the row is left in place (still valid
- *  within the window). */
-export function redeemInviteCode(raw: string): { userId: string; purpose: "member_request" | "admin_entry" | null; reason: string | null } | null {
+ *  null if unknown, expired or spent. A code lets one device in: the first
+ *  redemption spends it and remembers the device; that same device may redeem
+ *  it again within the window (the companion app on the same phone), nobody
+ *  else. A first redemption that names no device spends it for good. */
+export function redeemInviteCode(
+  raw: string,
+  deviceId?: string | null,
+): { userId: string; purpose: "member_request" | "admin_entry" | null; reason: string | null } | null {
   const code = normalizeInviteCode(raw);
-  const row = db.query(`SELECT user_id, expires_at, purpose, reason FROM invite_codes WHERE code = ?`).get(code) as
-    | { user_id: string; expires_at: string; purpose: string | null; reason: string | null }
+  const device = typeof deviceId === "string" && deviceId ? deviceId : null;
+  const row = db.query(`SELECT user_id, expires_at, purpose, reason, used_at, device_id FROM invite_codes WHERE code = ?`).get(code) as
+    | { user_id: string; expires_at: string; purpose: string | null; reason: string | null; used_at: string | null; device_id: string | null }
     | undefined;
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now()) return null;
+  if (row.used_at) {
+    if (!device || row.device_id !== device) return null;
+  } else {
+    // Spent only if still unspent: of two devices racing, one gets in.
+    const spent = db.run(
+      `UPDATE invite_codes SET used_at = datetime('now'), device_id = ? WHERE code = ? AND used_at IS NULL`,
+      [device, code],
+    );
+    if (spent.changes !== 1) return null;
+  }
   const purpose = row.purpose === "member_request" || row.purpose === "admin_entry" ? row.purpose : null;
   return { userId: row.user_id, purpose, reason: row.reason };
 }
 
+/** The member's code still waiting for its device — not one already spent. */
 export function getInviteForUser(userId: string): { code: string; expires_at: string } | null {
-  const row = db.query(`SELECT code, expires_at FROM invite_codes WHERE user_id = ?`).get(userId) as
+  const row = db.query(`SELECT code, expires_at FROM invite_codes WHERE user_id = ? AND used_at IS NULL`).get(userId) as
     | { code: string; expires_at: string }
     | undefined;
   if (!row || new Date(row.expires_at).getTime() < Date.now()) return null;
