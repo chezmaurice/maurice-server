@@ -60,7 +60,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       lsof procps \
       tini supervisor \
       libmagic1 \
+      socat \
     && rm -rf /var/lib/apt/lists/*
+# socat: the `door` of a hosted household (compose.household.yml) runs from
+# this image and is nothing but that.
 # libmagic1: Calibre-Web checks what an uploaded file is with python-magic and,
 # when the library is missing, refuses every upload as the wrong type — every
 # book added through /calibre or the apps on a hosted household, until
