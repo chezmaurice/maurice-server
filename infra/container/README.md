@@ -224,22 +224,37 @@ guard as article extraction, so a mirror on a private address also needs
 
 ### Reaching /admin on a deployed instance
 
-You cannot, through the public name — and that is deliberate.
-`server/src/routes/web-admin.ts` refuses any request whose `Host` is not
-localhost, and separately refuses anything carrying Cloudflare's edge headers.
-The admin console has no business being on the public internet.
+You cannot, through the public name — and that is deliberate. The console
+hands out every provider key, so the server refuses any request that did not
+come from the machine itself (`server/src/middleware/loopback.ts`): the socket
+must be a loopback one, the `Host` too, and no Cloudflare edge header.
 
-So the application is also published on the host's **loopback** (127.0.0.1:3001,
-never 0.0.0.0), and you reach it the way you reach any private service:
+In a container that rules out the published port as well. The application is
+published on the host's **loopback** (127.0.0.1:3001, never 0.0.0.0), but a
+connection through a published port reaches the container from Docker's
+bridge, not from `127.0.0.1`: `/admin` answers `403` there, and so does an
+`ssh -L` onto it. The door is a connection made inside the container, which
+`scripts/admin-relay.ts` holds open from your machine:
 
 ```
-ssh -L 3001:localhost:3001 <host>
-# then open http://localhost:3001/admin
+scripts/admin-relay.ts <host> 3001 --ours
+# then open http://localhost:3001/admin        (^C closes it)
 ```
 
-The Host header is then `localhost:3001`, which is what the check wants. Without
-this you could not run `/admin/setup` at all — the instance would come up and be
-unconfigurable.
+It finds the container by the port it publishes and carries each connection
+there through ssh and `docker exec`. A container on your own machine
+(`scripts/container.sh up` publishes 13001) is the same thing without ssh:
+
+```
+scripts/admin-relay.ts local 13001 --listen 3101 --ours
+# then open http://localhost:3101/admin
+```
+
+Without this you could not run `/admin/setup` at all — the instance would come
+up and be unconfigurable. `--ours` is your word that the household is your
+own; if you host it for someone else, pass `--reason "<one plain sentence>"`
+instead: it is written in the household's register, where its members read
+it, before the door opens.
 
 ### What is different in production
 

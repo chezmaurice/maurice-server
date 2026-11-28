@@ -14,8 +14,9 @@
 # compose's numbering.
 #
 # Nothing here publishes a port to the outside: Caddy is the only door. The
-# loopback publish is for the admin console, which refuses any request that is
-# not local — reach it with `ssh -L`.
+# loopback publish names the household for scripts/admin-relay.ts, the door to
+# its admin console: the console refuses any request that did not come from
+# inside the container, so the published port itself answers 403 there.
 
 name: maurice-${MAURICE_HOUSEHOLD:?set MAURICE_HOUSEHOLD in the env file}
 
@@ -24,7 +25,7 @@ services:
     image: ${MAURICE_IMAGE:-maurice:production}
     container_name: maurice-${MAURICE_HOUSEHOLD}
     ports:
-      # ssh -L ${MAURICE_ADMIN_PORT}:localhost:${MAURICE_ADMIN_PORT} <host>
+      # scripts/admin-relay.ts <host> ${MAURICE_ADMIN_PORT} --ours   (or --reason "…")
       # then http://localhost:${MAURICE_ADMIN_PORT}/admin
       - "127.0.0.1:${MAURICE_ADMIN_PORT:?set MAURICE_ADMIN_PORT}:3001"
     environment:

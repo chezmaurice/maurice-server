@@ -140,7 +140,7 @@ echo
 echo "✓ deployed. Health:"
 ssh "$HOST" "cd $REMOTE_DIR && docker compose -f compose.prod.yml ps"
 echo
-echo "  Admin:     ssh -L 3001:localhost:3001 $HOST   → http://localhost:3001/admin"
-echo "             (not reachable through the public name, by design)"
+echo "  Admin:     scripts/admin-relay.ts $HOST 3001 --ours   → http://localhost:3001/admin"
+echo "             (not reachable through the public name nor the published port, by design)"
 echo "  Logs:      ssh $HOST 'cd $REMOTE_DIR && docker compose -f compose.prod.yml logs -f'"
 echo "  Processes: ssh $HOST 'cd $REMOTE_DIR && docker compose -f compose.prod.yml exec maurice supervisorctl -c /etc/supervisor/conf.d/maurice.conf status'"

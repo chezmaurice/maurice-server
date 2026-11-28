@@ -28,18 +28,20 @@ services:
     ports:
       # Bound to the host's LOOPBACK only — not 0.0.0.0. Caddy still reaches the
       # application over the compose network and remains the only way in from the
-      # outside; this line exists solely so an SSH tunnel can reach /admin.
+      # outside; this line is how scripts/admin-relay.ts finds the container
+      # whose /admin it opens, and a health check from the host itself.
       #
-      # It has to: web-admin.ts refuses any request whose Host is not localhost,
-      # and refuses anything carrying Cloudflare's edge headers. That is right —
-      # the admin console has no business being on the public internet — but it
-      # means /admin is unreachable through Caddy, and without this line it would
-      # be unreachable at all. You could never run /admin/setup on the instance.
+      # /admin does NOT answer on this port: the console refuses any request
+      # that did not come from the machine itself (a loopback socket, a
+      # loopback Host, no Cloudflare edge header — middleware/loopback.ts),
+      # and through a published port the socket is Docker's bridge. That is
+      # right — the console has no business being reachable from outside the
+      # container — so the door is a connection made inside it:
       #
-      #   ssh -L 3001:localhost:3001 <host>
+      #   scripts/admin-relay.ts <host> 3001 --ours
       #   then open http://localhost:3001/admin
       #
-      # The Host header is then `localhost:3001`, which is what the check wants.
+      # Without it you could never run /admin/setup on the instance.
       - "127.0.0.1:3001:3001"
     environment:
       MAURICE_CONFIG: /home/maurice/.maurice/config.toml

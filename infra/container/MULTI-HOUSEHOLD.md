@@ -40,10 +40,14 @@ three times that — see `docs/garden-server-mode.md`.)
 - **`sites/<name>.caddy`** is what tells it about a name. Adding a household is
   a new file and a reload — never an edit to a file someone else's household
   depends on, and never a restart of the others.
-- **The admin console** is published on loopback only, one port per household,
-  because it refuses any request that is not local. Reach it with `ssh -L`, or
-  let `ops/admin.ts <household>` do it (`admin: ssh://<host>:<port>` in
-  `~/.maurice/ops/fleet.yaml`, the tower's `a` key).
+- **The admin console** refuses any request that did not come from inside the
+  container, the port a household publishes on loopback included. That port —
+  one per household — is how `scripts/admin-relay.ts <host> <port>` finds the
+  household: it carries a local port into the container through ssh and
+  `docker exec`. The operator's `admin.ts <household>` does it in one word
+  (`admin: ssh://<host>:<port>` in `~/.maurice/ops/fleet.yaml`, the tower's
+  `a` key). On a household that is not yours it wants `--reason`, written in
+  the household's register before the door opens.
 
 ## The first time, on a fresh machine
 
@@ -72,10 +76,11 @@ three times that — see `docs/garden-server-mode.md`.)
    household moving host.
    Whoever proxies the traffic terminates the TLS and reads the clear text,
    which is the line this arrangement exists to stay on the right side of.
-6. **Finish the setup** through the tunnel the command prints:
-   `ssh -L <port>:localhost:<port> <host>`, then `/admin`. Once the household
-   has a line in `~/.maurice/ops/fleet.yaml` with that port as `admin: ssh://<host>:<port>`,
-   `ops/admin.ts <name>` is the same thing in one word.
+6. **Finish the setup** through the door the command prints:
+   `scripts/admin-relay.ts <host> <port> --ours`, then
+   `http://localhost:<port>/admin`. Once the household has a line in
+   `~/.maurice/ops/fleet.yaml` with that port as `admin: ssh://<host>:<port>`,
+   the operator's `admin.ts <name>` is the same thing in one word.
 
 ## Afterwards
 
