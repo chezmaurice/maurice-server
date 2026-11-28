@@ -38,7 +38,9 @@ describe("where a build lands", () => {
     expect(outDir({ GARDEN: "anna" })).toBe(path.join("dist-site", "anna"));
     expect(outDir({ GARDEN: "anna", PUBLIC_STATIC: "1" })).toBe(path.join("dist-site", "anna"));
     expect(outDir({})).toBe(path.join("dist-site", "demo"));
-  });
+    // Four loads of the engine's configuration, each a process of its own:
+    // well past the default five seconds when the whole suite is running.
+  }, 60_000);
 
   test("the publish script builds and deploys a folder of its own", () => {
     const script = fs.readFileSync(path.join(REPO, "scripts", "publish-web.sh"), "utf-8");

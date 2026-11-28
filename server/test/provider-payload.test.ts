@@ -179,3 +179,49 @@ test("a built-in provider's request carries the same and no more: its own key in
     expect(others).not.toContain(session);
   }
 });
+
+test("background work adds nothing to what it is given: each provider gets the prompt, its own key, and no other secret", async () => {
+  const { ancillaryComplete } = await import("../src/services/ancillary");
+  const { ancillaryProviders } = await import("../src/services/models");
+  const configured = ancillaryProviders();
+  // One model of each provider the household has a key for.
+  const rows = db.query(`SELECT provider, MIN(id) AS id FROM models WHERE tier != 'local' GROUP BY provider`).all() as { provider: string; id: string }[];
+  const models = rows.filter((r) => configured.has(r.provider) && !["payloadspy", "fal"].includes(r.provider));
+  setConsent(ANNA, "accepted", ["payloadspy", ...models.map((m) => m.provider)]);
+
+  const swept: string[] = [];
+  for (const { provider, id } of models) {
+    const sent: Array<{ host: string; headers: string; body: string; url: string }> = [];
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init: any) => {
+      const req = input instanceof Request ? input : null;
+      const url = new URL(String(req?.url ?? input));
+      const headers = new Headers(req?.headers ?? init?.headers ?? {});
+      const body = req ? await req.clone().text() : typeof init?.body === "string" ? init.body : "";
+      sent.push({ host: url.hostname, headers: JSON.stringify([...headers.entries()]), body, url: url.toString() });
+      return new Response(JSON.stringify({ error: "test stops here" }), { status: 500 });
+    }) as typeof fetch;
+    try {
+      await ancillaryComplete({ invocation: "conversation_summary", memberId: ANNA, model: id, prompt: "ZQPROMPT résume ceci", system: "ZQSYSTEM", maxTokens: 16 });
+    } catch { /* the stand-in answers 500: what matters is what was sent */ } finally {
+      globalThis.fetch = before;
+    }
+    const away = sent.filter((s) => !["127.0.0.1", "localhost", "[::1]"].includes(s.host));
+    if (!away.some((s) => s.body.includes("ZQPROMPT"))) continue; // a provider this path does not serve
+    swept.push(provider);
+    expect(new Set(away.map((s) => s.host)).size).toBe(1);
+    for (const s of away) {
+      // Its own key, in a header or — for the provider that takes it so — in the address; nothing else of the household's.
+      // (The household's Anthropic key is the column named `api_key`; the others carry their provider's name.)
+      const own = provider === "anthropic" ? new RegExp(`${SECRET}-api_key(?![a-z_])`, "g") : new RegExp(`${SECRET}-[a-z_]*${provider}[a-z_]*`, "g");
+      for (const part of [s.body, s.headers.replace(own, ""), s.url.replace(own, "")]) {
+        expect(part).not.toContain(SECRET);
+        expect(part).not.toContain(OTHER);
+        expect(part).not.toContain(session);
+      }
+      expect(s.body).not.toContain(OWN); // nothing of the member either, beyond the prompt it was handed
+    }
+  }
+  // The control: the sweep did reach several providers.
+  expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai"]));
+});
