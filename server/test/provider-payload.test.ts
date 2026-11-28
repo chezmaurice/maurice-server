@@ -156,6 +156,9 @@ test("a built-in provider's request carries the same and no more: its own key in
   } finally {
     globalThis.fetch = before;
     setEverydayModel(ANNA, MODEL);
+    // The roster is other suites' subject: leave it as it was found.
+    db.run(`DELETE FROM user_model_access WHERE model_id = ?`, [BUILT_IN]);
+    db.run(`DELETE FROM models WHERE id = ?`, [BUILT_IN]);
   }
 
   const away = sent.filter((s) => !["127.0.0.1", "localhost", "[::1]"].includes(s.host));
