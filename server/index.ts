@@ -80,11 +80,11 @@ import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
 import { staysInside } from "./lib/pathInside";
 import { EXPORTS_DIRNAME, peekExport, sweepExports, takeExport } from "./src/services/householdExportLinks";
-import { inertHeaders, servableImage } from "./src/services/images";
+import { inertHeaders, mayReadPicture, picturesForMembersOnly, servableImage } from "./src/services/images";
 import { corsOrigin, socketOriginIsOurs } from "./src/services/corsOrigin";
 import { redactRequestLine } from "./src/services/requestLog";
 import { avatarsDir } from "./src/services/avatars";
-import { proxyAuth, validateApiTokenRaw, validateHealthToken } from "./src/middleware/auth";
+import { requireAuth, proxyAuth, validateApiTokenRaw, validateHealthToken } from "./src/middleware/auth";
 import { transportHeaders } from "./src/middleware/transport";
 import { carriesStaticKey, gatewayHeaders, staticKeys, withoutServerHeaders } from "./src/services/gatewayProxy";
 import gitRoutes from "./src/routes/git";
@@ -503,10 +503,21 @@ app.get("/gardens/:id", (c) => {
 
 // ── Serve generated images ──────────────────────────────────
 
-app.get("/api/images/:filename", (c) => {
+app.get("/api/images/:filename", async (c) => {
   const filename = c.req.param("filename");
   if (filename.includes("/") || filename.includes("..")) {
     return c.json({ error: "Invalid filename" }, 400);
+  }
+  // A conversation's picture is its participants' (services/images.ts). The
+  // caller is asked who they are when the household requires it, and held to
+  // the rule whenever they say so themselves: an app that sends its session is
+  // already under the rule it will be under once every app does.
+  const asked = picturesForMembersOnly() || !!c.req.header("Authorization");
+  if (asked) {
+    const refused = await requireAuth(c, async () => {});
+    if (refused) return refused;
+    // The same answer as for a picture that does not exist: a name is not confirmed to someone it is not for.
+    if (!mayReadPicture(filename, c.get("userId"))) return c.json({ error: "Not found" }, 404);
   }
   // Pictures only: nothing else that might sit in the folder is served.
   const image = servableImage(filename);
@@ -514,7 +525,11 @@ app.get("/api/images/:filename", (c) => {
     return c.json({ error: "Not found" }, 404);
   }
   return new Response(readFileSync(image.path), {
-    headers: { "Content-Type": image.mime, "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" },
+    headers: {
+      "Content-Type": image.mime,
+      "Cache-Control": asked ? "private, max-age=86400" : "public, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
 });
 

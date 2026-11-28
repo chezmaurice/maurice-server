@@ -1,7 +1,7 @@
 import { extname, join, resolve, sep } from "path";
 import { mkdirSync, writeFileSync, readFileSync } from "fs";
 import sharp from "sharp";
-import { dataDir } from "../db";
+import db, { dataDir } from "../db";
 import { staysInside } from "../../lib/pathInside";
 
 const imagesDir = join(dataDir, "images");
@@ -34,6 +34,33 @@ export function servableImage(filename: string): { path: string; mime: string } 
   const mime = ext === ".png" ? "image/png" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : null;
   const path = mime ? resolveImagePath(filename) : null;
   return mime && path ? { path, mime } : null;
+}
+
+// ── Who may read a conversation's picture ────────────────────────
+//
+// A picture sent or generated in a conversation is named in a message of it
+// (`![…](/api/images/<name>)`). It belongs to that conversation: whoever takes
+// part in one that names it may read it, and nobody else — someone who left
+// included. A picture no message names is nobody's.
+
+/** `members`: the route asks who is calling and answers a participant only.
+ *  Anything else — the default while the apps still load pictures without
+ *  saying who they are — leaves an anonymous request served, and holds a
+ *  request that does say who is calling to the same rule as `members`. */
+export function picturesForMembersOnly(): boolean {
+  return (process.env.MAURICE_CONVERSATION_PICTURES ?? "").trim().toLowerCase() === "members";
+}
+
+export function mayReadPicture(filename: string, memberId: string | null | undefined): boolean {
+  if (!memberId || !resolveImagePath(filename)) return false;
+  const named = `%/api/images/${filename.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  return !!db
+    .query(
+      `SELECT 1 FROM messages m
+         JOIN conversation_participants p ON p.conversation_id = m.conversation_id
+        WHERE p.member_id = ? AND m.content LIKE ? ESCAPE '\\' LIMIT 1`,
+    )
+    .get(memberId, named);
 }
 
 // ── Upload sizing ───────────────────────────────────────────────

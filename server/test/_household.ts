@@ -29,7 +29,8 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-export async function startHousehold(): Promise<Household> {
+/** `settings`: environment the household is started with, beside its own. */
+export async function startHousehold(settings: Record<string, string> = {}): Promise<Household> {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "maurice-household-"));
   for (const d of ["data", "gardens"]) fs.mkdirSync(path.join(dir, d));
   const port = await freePort();
@@ -49,6 +50,7 @@ export async function startHousehold(): Promise<Household> {
     MAURICE_PORT_WEB: "1",
     MAURICE_PORT_CALIBRE_WEB: "1",
     PORT: String(port),
+    ...settings,
   };
   const log = fs.openSync(path.join(dir, "server.log"), "w");
   const proc = Bun.spawn(["bun", path.resolve(import.meta.dir, "../index.ts")], {
