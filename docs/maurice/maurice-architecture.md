@@ -1,6 +1,6 @@
 ---
 title: Maurice — architecture overview
-date: '2026-11-27'
+date: '2026-11-29'
 flags: []
 locale: en
 description: The five cooperating parts of Maurice, how a message flows end-to-end,
@@ -283,6 +283,13 @@ and a member costs a directory.
 `infra/container/MULTI-HOUSEHOLD.md` is how several live on one machine — one
 compose project per household, its own volume, behind one Caddy that routes by
 name; `ops/household.sh` adds and removes them.
+Since 29 November 2026 a hosted household's container holds **no kernel
+capability** (`cap_drop: ALL`), cannot gain a privilege it was not started with
+(`no-new-privileges`) and is capped in processes as it is in memory
+(`infra/container/compose.household.yml`, read by
+`server/test/household-container.test.ts`). It can therefore read only files
+owned by its own user: an archive is restored without the owners it was made
+with (`tar -o`, in `scripts/container.sh` and the operator's import).
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
