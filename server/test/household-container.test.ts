@@ -36,6 +36,38 @@ describe("a hosted household's container", () => {
     expect(text).toContain("./secrets:/run/maurice-secrets:ro");
   });
 
+  test("is on no network but its own; only its door is on the shared one", () => {
+    const service = (name: string) => {
+      const from = text.indexOf(`\n  ${name}:\n`);
+      expect(from).toBeGreaterThan(-1);
+      const rest = text.slice(from + 1);
+      const next = rest.slice(1).search(/\n(  \S|\S)/);
+      return next === -1 ? rest : rest.slice(0, next + 1);
+    };
+    const household = service("maurice");
+    expect(household).toMatch(/\n    networks:\n      - own\n/);
+    expect(household).not.toContain("maurice-edge");
+
+    const door = service("door");
+    expect(door).toMatch(/\n    networks:\n      own: \{\}\n      maurice-edge:\n        aliases:\n          - maurice-\$\{MAURICE_HOUSEHOLD\}\n/);
+    // The door is a relay and nothing else: no port published, no volume, no
+    // secret, no capability, nobody's rights, nothing to write to.
+    expect(door).toContain('entrypoint: ["socat"]');
+    expect(door).toContain('command: ["TCP-LISTEN:3001,fork,reuseaddr", "TCP:maurice:3001"]');
+    expect(door).not.toMatch(/\n    (ports|volumes|environment|env_file):/);
+    expect(door).toMatch(/\n    cap_drop:\n      - ALL\n/);
+    expect(door).toMatch(/\n    security_opt:\n      - no-new-privileges:true\n/);
+    expect(door).toContain('user: "65534:65534"');
+    expect(door).toContain("read_only: true");
+    // Its container must not answer to the household's name.
+    expect(door).toContain("container_name: door-${MAURICE_HOUSEHOLD}");
+
+    // The household's network is the project's own, not one shared by name.
+    const networks = text.slice(text.lastIndexOf("\nnetworks:\n"));
+    expect(networks).toMatch(/\n  own:\n/);
+    expect(networks).not.toMatch(/\n  own:\n    (external|name):/);
+  });
+
   test("a restored archive lands owned by root, which is all the container can read", () => {
     const script = fs.readFileSync(path.resolve(import.meta.dir, "../../scripts/container.sh"), "utf-8");
     const restores = script.split("\n").filter((l) => /busybox tar -\w*x/.test(l));

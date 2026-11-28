@@ -25,15 +25,24 @@ three times that — see `docs/garden-server-mode.md`.)
          ┌───────▼────────┐   maurice-edge (a docker network, nothing published)
          │  maurice-caddy │
          └──┬────────┬────┘
-            │        │       one container per household, reachable by name
-   maurice-example  maurice-review   …          only from this network
+            │        │       one door per household: a relay of port 3001,
+     door-example  door-review   …      known here as `maurice-<name>`
+            │        │       ── each household's own network, itself and its door ──
+   maurice-example  maurice-review
       │               │
    volume          volume          one per household: databases, gardens, files
- maurice-coline_home  maurice-review_home
+ maurice-example_home  maurice-review_home
 ```
 
 - **One compose project per household** (`maurice-<name>`), so its volume is
   its own and two households cannot reach each other's data by accident.
+- **One network per household.** A household is on its own network and no
+  other; its `door`, a second small container of the same project, is the one
+  thing that is also on `maurice-edge`, where it answers to the household's
+  name and passes port 3001 through. Two households have no address at which
+  to reach each other, nor the services that sit beside Caddy. Going back to a
+  compose file from before this needs `up -d --remove-orphans`, or the old
+  door keeps the household's name on `maurice-edge`.
 - **One shared Caddy**, the only thing with a published port. It routes by the
   name in the request, gets a certificate per name from Let's Encrypt, and
   refuses a name it was never told about.

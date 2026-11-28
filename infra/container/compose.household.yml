@@ -17,6 +17,13 @@
 # loopback publish names the household for scripts/admin-relay.ts, the door to
 # its admin console: the console refuses any request that did not come from
 # inside the container, so the published port itself answers 403 there.
+#
+# A household is on no network but its own. Caddy does not reach it directly:
+# the `door` service below is the one thing on both the household's network
+# and `maurice-edge`, and all it does is pass port 3001 through. On
+# `maurice-edge` the door answers to the name `maurice-<name>`, so a site file
+# reads as it always did. Two households therefore have no address at which
+# to reach each other, and neither can reach the services beside Caddy.
 
 name: maurice-${MAURICE_HOUSEHOLD:?set MAURICE_HOUSEHOLD in the env file}
 
@@ -103,7 +110,7 @@ services:
       # The host's secrets for every household (the APNs key), read-only.
       - ./secrets:/run/maurice-secrets:ro
     networks:
-      - maurice-edge
+      - own
     restart: unless-stopped
     # What a process inside may do to the machine around it. The household's
     # services need none of the kernel's capabilities — they read and write
@@ -124,9 +131,47 @@ services:
       driver: json-file
       options: { max-size: "20m", max-file: "5" }
 
+  # The household's door on the shared network: a relay of port 3001 and
+  # nothing else. It runs from the household's image so the host pulls no other,
+  # as nobody, with no capability and nothing to write to. It holds no data and
+  # no secret; it sees what Caddy sees, the requests already in the clear.
+  # Its container is `door-<name>`: `maurice-<name>` stays the household alone
+  # for `docker exec`, `docker ps --filter name=maurice-` and the like.
+  door:
+    image: ${MAURICE_IMAGE:-maurice:production}
+    container_name: door-${MAURICE_HOUSEHOLD}
+    entrypoint: ["socat"]
+    command: ["TCP-LISTEN:3001,fork,reuseaddr", "TCP:maurice:3001"]
+    user: "65534:65534"
+    read_only: true
+    depends_on:
+      - maurice
+    networks:
+      own: {}
+      maurice-edge:
+        aliases:
+          - maurice-${MAURICE_HOUSEHOLD}
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # One small process per open connection; a stream held open is one.
+    pids_limit: 1024
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
 volumes:
   home:
 
 networks:
+  # The household's own: itself and its door. Not `internal`: the household
+  # goes out to its providers. What keeps another household's network from
+  # reaching this one by address is the host's Docker, which drops what enters
+  # a bridge from another (Linux; a Mac's Docker may not, which is why this is
+  # rehearsed on the host).
+  own:
   maurice-edge:
     external: true
