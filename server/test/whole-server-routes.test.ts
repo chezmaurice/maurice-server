@@ -219,7 +219,8 @@ describe("INV-AUTH-08: the administrator's routes are the administrator's", () =
     expect(theirs.length).toBeGreaterThan(40);
     expect([...ADMIN_ROUTES].filter((k) => !routes.some((r) => `${r.method} ${r.path}` === k))).toEqual([]);
 
-    const before = await (await house.call(house.admin.token, "GET", "/api/users")).text();
+    const members = async () => JSON.stringify(((await (await house.call(house.admin.token, "GET", "/api/users")).json()) as any[]).map(({ last_active_at: _seen, ...rest }) => rest));
+    const before = await members();
     const let_in: string[] = [];
     for (const who of [mia, guest]) {
       for (const r of theirs) {
@@ -242,8 +243,9 @@ describe("INV-AUTH-08: the administrator's routes are the administrator's", () =
       }
     }
     expect(let_in).toEqual([]);
-    // Roles, flags, names and the list of members are as they were.
-    expect(await (await house.call(house.admin.token, "GET", "/api/users")).text()).toBe(before);
+    // Roles, flags, names and the list of members are as they were — all but
+    // the time each caller was last seen, which their own requests moved.
+    expect(await members()).toBe(before);
   }, 120_000);
 
   test("nobody makes themselves an administrator, or lifts a flag of their own", async () => {
