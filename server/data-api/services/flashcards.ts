@@ -52,6 +52,7 @@ import { listGardenEntries, type GardenEntry } from "./gardenEntries";
 import { findBookEntryByTitle } from "./gardenLinks";
 import { slugify } from "./articleExtract";
 import { getBookMetadata, getChapterBySlug, listChapters } from "./calibre";
+import { staysInside } from "../../lib/pathInside";
 
 /** Loaded on first use, not at import: highlights.ts binds its database path
  *  the moment it is imported, and the test suites rely on being the ones to
@@ -878,7 +879,7 @@ export function readCardFile(garden: GardenRef, relFile: string): CardFile & { b
 function safeCardsPath(garden: GardenRef, relFile: string): string {
   const abs = path.resolve(garden.root, relFile);
   const root = path.resolve(garden.root);
-  if (!abs.startsWith(root + path.sep)) throw new FlashcardError("path escapes the notes folder", 400);
+  if (!abs.startsWith(root + path.sep) || !staysInside(root, abs)) throw new FlashcardError("path escapes the notes folder", 400);
   if (path.basename(path.dirname(abs)) !== "_cards" || !abs.endsWith(".md")) {
     throw new FlashcardError("not a card file", 400);
   }

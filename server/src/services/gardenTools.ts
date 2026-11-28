@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { atomicWrite, autoCommit, type GardenRef } from "../../data-api/services/gardenFiche";
+import { staysInside } from "../../lib/pathInside";
 
 export type { GardenRef };
 
@@ -79,7 +80,7 @@ export function resolveContentFile(garden: GardenRef, urlPath: string): ContentF
   const result = resolveUnchecked(garden, urlPath);
   if (!result) return null;
   const abs = path.resolve(result.filePath);
-  if (!abs.startsWith(root + path.sep)) return null;
+  if (!abs.startsWith(root + path.sep) || !staysInside(root, abs)) return null;
   return { ...result, filePath: abs };
 }
 
@@ -146,7 +147,7 @@ function resolveUnchecked(garden: GardenRef, rawPath: string): ContentFile | nul
 export function confineToGarden(garden: GardenRef, candidate: string): string | null {
   const root = path.resolve(garden.root);
   const abs = path.resolve(candidate);
-  return abs.startsWith(root + path.sep) ? abs : null;
+  return abs.startsWith(root + path.sep) && staysInside(root, abs) ? abs : null;
 }
 
 // ── Frontmatter ─────────────────────────────────────────────────

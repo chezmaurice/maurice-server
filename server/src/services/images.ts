@@ -2,6 +2,7 @@ import { extname, join, resolve, sep } from "path";
 import { mkdirSync, writeFileSync, readFileSync } from "fs";
 import sharp from "sharp";
 import { dataDir } from "../db";
+import { staysInside } from "../../lib/pathInside";
 
 const imagesDir = join(dataDir, "images");
 mkdirSync(imagesDir, { recursive: true });
@@ -20,7 +21,7 @@ export function resolveImagePath(filename: string): string | null {
   }
   const abs = resolve(imagesDir, filename);
   const root = resolve(imagesDir);
-  if (abs !== join(root, filename) || !abs.startsWith(root + sep)) return null;
+  if (abs !== join(root, filename) || !abs.startsWith(root + sep) || !staysInside(root, abs)) return null;
   return abs;
 }
 

@@ -46,6 +46,7 @@ import { indexGardenPaths } from "./gardenIndex";
 import { noteBlock, withNote } from "./gardenNote";
 import { getShelfEntry, readFace } from "./gardenShelf";
 import { writeShared } from "./gardenWrite";
+import { staysInside } from "../../lib/pathInside";
 
 export class EntryGiftError extends Error {
   constructor(
@@ -100,7 +101,7 @@ function pictureOf(garden: GardenRef, url: string | null | undefined): string | 
   if (!url.startsWith(prefix)) return null;
   const root = path.resolve(garden.root, "images");
   const file = path.resolve(root, url.slice(prefix.length));
-  if (!file.startsWith(root + path.sep)) return null;
+  if (!file.startsWith(root + path.sep) || !staysInside(root, file)) return null;
   return fileAsData(file);
 }
 

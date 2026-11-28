@@ -51,6 +51,7 @@ export interface EntryRef { collection: string; locale: string; slug: string }
 // The note as text lives in gardenNote.ts, free of the shelf's imports.
 import { COMMENT_HEADING, noteBlock, splitEdited, withNote, type NoteInput } from "./gardenNote";
 import { isSharedWith, memberBrief, memberBriefByUsername, type MemberBrief } from "./entryShares";
+import { staysInside } from "../../lib/pathInside";
 export { noteBlock, withNote, type NoteInput };
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -66,7 +67,7 @@ function findEntry(garden: GardenRef, ref: EntryRef): GardenEntry {
 
 function fileOf(garden: GardenRef, ref: EntryRef, suffix: "" | "-fiche"): string {
   const target = path.join(garden.root, ref.collection, assertLocale(ref.locale), `${assertSlug(ref.slug)}${suffix}.md`);
-  if (!path.resolve(target).startsWith(path.resolve(garden.root) + path.sep)) {
+  if (!path.resolve(target).startsWith(path.resolve(garden.root) + path.sep) || !staysInside(garden.root, target)) {
     throw new EntryWriteError("path escapes the notes folder", 400);
   }
   return target;
@@ -668,7 +669,7 @@ export function deleteEntry(memberId: string, garden: GardenRef, ref: EntryRef):
     const under = e.fiche ? path.join(garden.root, e.fiche.file).replace(/\.md$/, "") : null;
     if (under) files.push(...filesUnder(under));
     for (const file of files) {
-      if (!path.resolve(file).startsWith(root)) throw new EntryWriteError("path escapes the notes folder", 400);
+      if (!path.resolve(file).startsWith(root) || !staysInside(garden.root, file)) throw new EntryWriteError("path escapes the notes folder", 400);
     }
     for (const file of files) {
       // Its real path, taken while it exists: autoCommit resolves symlinks to

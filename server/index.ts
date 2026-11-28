@@ -78,6 +78,7 @@ import { pinNewInvocations, refreshAutoPins, seedAncillaryPinsOnce } from "./src
 import ancillaryRoute from "./src/routes/ancillary";
 import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
+import { staysInside } from "./lib/pathInside";
 import { EXPORTS_DIRNAME, peekExport, sweepExports, takeExport } from "./src/services/householdExportLinks";
 import { inertHeaders, servableImage } from "./src/services/images";
 import { corsOrigin, socketOriginIsOurs } from "./src/services/corsOrigin";
@@ -598,7 +599,7 @@ app.get("/api/garden-images/:member/*", (c) => {
   const root = resolve(join(gardensRoot(), member, "images", "resources"));
   const filePath = resolve(join(root, rest));
   // resolve() both sides: a decoded traversal must not escape the subtree.
-  if (!filePath.startsWith(root + "/") || !existsSync(filePath)) {
+  if (!filePath.startsWith(root + "/") || !existsSync(filePath) || !staysInside(root, filePath)) {
     return c.json({ error: "Not found" }, 404);
   }
   const ext = extname(filePath).toLowerCase();
