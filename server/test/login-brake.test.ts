@@ -88,3 +88,47 @@ test("INV-AUTH-03 what the brake keeps is counts: no PIN, no code, nothing that 
   db.run(`DELETE FROM users WHERE id = ?`, [id]);
   db.run(`DELETE FROM login_brake WHERE key = ?`, [id]);
 });
+
+test("INV-AUTH-03 every failed sign-in answers the same way, whoever or whatever was wrong", async () => {
+  const id = "brake-same";
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role, pin_hash) VALUES (?, 'brakesame', 'Same', 'standard', ?)`, [id, await Bun.password.hash("4826")]);
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role, password_hash) VALUES ('brake-same-admin', 'brakesameadmin', 'Adm', 'admin', ?)`, [await Bun.password.hash("a long password for a test 1")]);
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role) VALUES ('brake-same-nopin', 'brakesamenopin', 'NoPin', 'standard')`);
+  let n = 0;
+  const answer = async (path: string, body: unknown) => {
+    const res = await auth.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json", "x-forwarded-for": `10.80.0.${++n}` }, body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.text() };
+  };
+
+  // By PIN: a member who exists with the wrong PIN, one who does not exist, one who has no PIN yet.
+  const pins = [
+    await answer("/login", { user_id: id, pin: "0000" }),
+    await answer("/login", { user_id: "nobody-at-all", pin: "0000" }),
+    await answer("/login", { user_id: "brake-same-nopin", pin: "0000" }),
+  ];
+  expect(pins[0]!.status).toBe(401);
+  expect(pins[1]).toEqual(pins[0]!);
+  expect(pins[2]).toEqual(pins[0]!);
+
+  // By password: the wrong password, a name nobody has, a member who is not an administrator.
+  const passwords = [
+    await answer("/login", { username: "brakesameadmin", password: "not the password at all 1" }),
+    await answer("/login", { username: "nobody-named-so", password: "not the password at all 1" }),
+    await answer("/login", { username: "brakesame", password: "not the password at all 1" }),
+  ];
+  expect(passwords[0]!.status).toBe(401);
+  expect(passwords[1]).toEqual(passwords[0]!);
+  expect(passwords[2]).toEqual(passwords[0]!);
+
+  // By code: one never made, one made and spent.
+  const { createInviteCode } = await import("../src/services/auth");
+  const spent = createInviteCode(id, -1).code;
+  const codes = [await answer("/enroll", { code: "NEVERMADE" }), await answer("/enroll", { code: spent })];
+  expect(codes[0]!.status).toBe(401);
+  expect(codes[1]).toEqual(codes[0]!);
+
+  db.run(`DELETE FROM users WHERE id IN (?, 'brake-same-admin', 'brake-same-nopin')`, [id]);
+  db.run(`DELETE FROM login_brake`);
+});
