@@ -231,12 +231,34 @@ describe.skipIf(!canBuild)("a published build holds nothing private", () => {
   test("a site of one's own, as the publish script builds it", () => {
     const out = path.join(SITES, "site");
     const { WEB_SSR: _s, GARDEN_OWNER: _o, PUBLIC_STATIC: _p, GARDEN_BASE: _b, PRIVATE_CONTENT_PASSWORD: _k, ...env } = process.env;
-    const run = spawnSync(ASTRO, ["build", "--outDir", out], {
-      cwd: WEB,
-      env: { ...env, NODE_ENV: "production", GARDEN: "anna", THEME: "default", MAURICE_GARDENS_DIR: GARDENS },
-      encoding: "utf-8",
-    });
+    // A private overlay, as a household links one into the pages from outside
+    // the repository: a folder of pages and a single page, each saying something.
+    const overlay = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-overlay-"));
+    fs.mkdirSync(path.join(overlay, "zq-overlay"));
+    fs.writeFileSync(path.join(overlay, "zq-overlay", "index.astro"), "<html><body><h1>ZQOVERLAYFOLDER</h1></body></html>\n");
+    fs.writeFileSync(path.join(overlay, "zq-overlay", "deep.astro"), "<html><body><h1>ZQOVERLAYDEEP</h1></body></html>\n");
+    fs.writeFileSync(path.join(overlay, "one.astro"), "<html><body><h1>ZQOVERLAYPAGE</h1></body></html>\n");
+    const links = [path.join(WEB, "src/pages/zq-overlay"), path.join(WEB, "src/pages/fr/zq-overlay-page.astro")];
+    for (const link of links) fs.rmSync(link, { force: true });
+    fs.symlinkSync(path.join(overlay, "zq-overlay"), links[0]!);
+    fs.symlinkSync(path.join(overlay, "one.astro"), links[1]!);
+    let run;
+    try {
+      run = spawnSync(ASTRO, ["build", "--outDir", out], {
+        cwd: WEB,
+        env: { ...env, NODE_ENV: "production", GARDEN: "anna", THEME: "default", MAURICE_GARDENS_DIR: GARDENS },
+        encoding: "utf-8",
+      });
+    } finally {
+      for (const link of links) fs.rmSync(link, { force: true });
+      fs.rmSync(overlay, { recursive: true, force: true });
+    }
     expect(run.status).toBe(0);
+    // The overlay was built — the pages are real — and none of it is in the site.
+    expect(run.stdout + run.stderr).toContain("withheld 2 private page(s)");
+    const built = everything(out);
+    for (const said of ["ZQOVERLAYFOLDER", "ZQOVERLAYDEEP", "ZQOVERLAYPAGE"]) expect(built).not.toContain(said);
+    expect(walk(out).filter((p) => p.includes("zq-overlay"))).toEqual([]);
     expect(leaks(out)).toEqual([]);
     const all = everything(out);
     for (const marker of PUBLIC) expect(all).toContain(marker);

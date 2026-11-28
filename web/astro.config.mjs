@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import remarkCrossRef from "./src/plugins/remark-cross-ref.mjs";
 import { sanitizeNotePlugins } from "./src/lib/sanitize.ts";
 import encryptPrivate from "./src/integrations/encrypt-private.ts";
+import privateOverlay from "./src/integrations/private-overlay.ts";
 import gardenImageLinks from "./src/integrations/garden-image-links.ts";
 import publicPages from "./src/integrations/public-pages.ts";
 
@@ -54,7 +55,7 @@ export default defineConfig({
   // encryptPrivate next, so that what an encrypted note shows is already
   // inside its cipher when gardenImageLinks keeps the images the pages still
   // point at.
-  integrations: [publicPages(), encryptPrivate(), gardenImageLinks()],
+  integrations: [publicPages(), privateOverlay(), encryptPrivate(), gardenImageLinks()],
   site: process.env.SITE_URL || "http://localhost:4321",
   // No base. A member's garden is served under /g/<member>/, but that prefix
   // is now a property of the REQUEST, not of the build: one engine serves
