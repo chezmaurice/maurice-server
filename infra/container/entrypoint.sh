@@ -58,8 +58,10 @@ if [[ "$MODE" == "production" ]]; then
   for pair in "data:/app/data" "logs:/app/logs" "corpus:/app/tools/corpus/data"; do
     name="${pair%%:*}"; path="${pair#*:}"
     target="$HOME/.maurice/app/$name"
-    mkdir -p "$target" "$(dirname "$path")"
-    [[ -L "$path" ]] || { rm -rf "$path"; ln -s "$target" "$path"; }
+    mkdir -p "$target"
+    # The image made these links when it was built (Dockerfile); an account
+    # that does not own /app could not make them here.
+    [[ -L "$path" ]] || { mkdir -p "$(dirname "$path")"; rm -rf "$path"; ln -s "$target" "$path"; }
   done
   say "repo-relative state redirected into $HOME/.maurice/app"
 
@@ -110,12 +112,13 @@ fi
 
 mkdir -p /app/data /app/data/tmp /app/logs
 mkdir -p /app/tools/corpus/data/vectors
-mkdir -p /app/web/public/images /app/web/public/avatars
+[[ -d /app/web/public/images && -d /app/web/public/avatars ]] \
+  || mkdir -p /app/web/public/images /app/web/public/avatars
 
 # public/images and public/avatars are volumes (the two installs would otherwise
 # fight over the symlinks Astro rewrites there on every start), so the one link
 # that IS tracked in git — the bundled demo garden's — has to be put back.
-[[ -e /app/web/public/images/demo ]] \
+[[ -e /app/web/public/images/demo || -L /app/web/public/images/demo ]] \
   || ln -s ../../gardens/demo/images /app/web/public/images/demo
 mkdir -p "$HOME/.maurice"/{logs,run,gardens,images,files,uploads,avatars,data}
 
@@ -160,11 +163,15 @@ fi
 # -L follows the symlinks into the private maurice-tools repo; .venv is pruned
 # because it holds a macOS virtualenv that has no business on our path.
 SITE_PACKAGES="$(/opt/venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"
+# The production image wrote this file when it was built, and a household that
+# does not run as root cannot write here: it is then left as built.
+if [[ -w "$SITE_PACKAGES" || ! -f "$SITE_PACKAGES/maurice-tools.pth" ]]; then
 {
   echo /app/tools
   find -L /app/tools -maxdepth 3 -name pyproject.toml -not -path '*/.venv/*' 2>/dev/null \
     | while IFS= read -r pyproject; do dirname "$pyproject"; done
 } | sort -u >"$SITE_PACKAGES/maurice-tools.pth"
+fi
 say "$(wc -l <"$SITE_PACKAGES/maurice-tools.pth" | tr -d ' ') tool paths on sys.path (via .pth, after the stdlib)"
 
 # ── Gardens ──────────────────────────────────────────────────────────────────

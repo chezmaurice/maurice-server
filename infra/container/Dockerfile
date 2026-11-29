@@ -113,6 +113,14 @@ ENV HOME=/home/maurice \
     PYTHONUNBUFFERED=1
 RUN mkdir -p /home/maurice
 
+# The account a hosted household runs as (compose.household.yml names it by
+# number). It owns its home — where the data volume is mounted, and where bun
+# and Calibre-Web keep their caches — and nothing else in the image: the
+# application's code is root's, and the household cannot rewrite it.
+RUN groupadd --gid 10001 maurice \
+ && useradd --uid 10001 --gid 10001 --home-dir /home/maurice --no-create-home --shell /usr/sbin/nologin maurice \
+ && chown maurice:maurice /home/maurice
+
 WORKDIR /app
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/maurice-entrypoint"]
 CMD ["supervisord", "-c", "/etc/supervisor/conf.d/maurice.conf", "-n"]
@@ -189,6 +197,25 @@ RUN cd /app/web && WEB_SSR=1 npm run build
 # No Calibre binaries in this image, so the one route that spawns `calibredb`
 # (/api/v1/calibre/add) says so instead of failing; books arrive through
 # Calibre-Web. Reading, extracting and summarizing need no Calibre.
+# What the entrypoint would otherwise write into the image at every start,
+# written once here, so that a household started as an account that owns
+# nothing under /app or /opt finds it done: the three repo-relative paths that
+# lead into the data volume, the corpus config, the tools' place on Python's
+# path, and the tools compiled (Python cannot write its caches beside them).
+# Kept after the dangling-link check above: these three links point into a
+# volume that does not exist at build time, on purpose.
+RUN set -e; \
+    for pair in data:/app/data logs:/app/logs corpus:/app/tools/corpus/data; do \
+      name="${pair%%:*}"; path="${pair#*:}"; \
+      rm -rf "$path"; mkdir -p "$(dirname "$path")"; ln -s "/home/maurice/.maurice/app/$name" "$path"; \
+    done; \
+    mkdir -p /app/tools/corpus/config /app/web/public/images /app/web/public/avatars; \
+    [ -f /app/tools/corpus/config/corpus.yaml ] || cp /opt/maurice/corpus.prod.yaml /app/tools/corpus/config/corpus.yaml; \
+    [ -e /app/web/public/images/demo ] || [ -L /app/web/public/images/demo ] || ln -s ../../gardens/demo/images /app/web/public/images/demo; \
+    site="$(/opt/venv/bin/python -c 'import site; print(site.getsitepackages()[0])')"; \
+    { echo /app/tools; find -L /app/tools -maxdepth 3 -name pyproject.toml -not -path '*/.venv/*' | while IFS= read -r f; do dirname "$f"; done; } | sort -u > "$site/maurice-tools.pth"; \
+    /opt/venv/bin/python -m compileall -q /app/tools >/dev/null 2>&1 || true
+
 ENV NODE_ENV=production \
     MAURICE_CONTAINER_MODE=production \
     MAURICE_GARDEN_PROFILE=public \

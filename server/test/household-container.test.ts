@@ -17,7 +17,6 @@ const text = fs.readFileSync(COMPOSE, "utf-8").split("\n").filter((l) => !l.trim
 describe("a hosted household's container", () => {
   test("drops every capability and adds none back", () => {
     expect(text).toMatch(/\n    cap_drop:\n      - ALL\n/);
-    expect(text).not.toContain("cap_add");
     expect(text).not.toContain("privileged");
   });
 
@@ -37,7 +36,10 @@ describe("a hosted household's container", () => {
     // and the Apple key that signs for every household stays with the relay.
     expect(text).not.toContain("secrets");
     expect(text).not.toMatch(/APNS_KEY/);
-    expect([...text.matchAll(/^      - (\S+):\/\S+$/gm)].map((m) => m[1])).toEqual(["home"]);
+    // Whatever is mounted anywhere in the project is the household's own volume.
+    const mounted = [...text.matchAll(/^      - (\S+):\/\S+$/gm)].map((m) => m[1]);
+    expect(mounted.length).toBeGreaterThan(0);
+    expect([...new Set(mounted)]).toEqual(["home"]);
   });
 
   test("is on no network but its own; only its door is on the shared one", () => {
@@ -74,6 +76,38 @@ describe("a hosted household's container", () => {
     const networks = text.slice(text.lastIndexOf("\nnetworks:\n"));
     expect(networks).toMatch(/\n  own:\n/);
     expect(networks).not.toMatch(/\n  own:\n    (external|name):/);
+  });
+
+  test("runs as an ordinary account; only the step that hands it its files is root, with two capabilities and no network", () => {
+    const service = (name: string) => {
+      const from = text.indexOf(`\n  ${name}:\n`);
+      expect(from).toBeGreaterThan(-1);
+      const rest = text.slice(from + 1);
+      const next = rest.slice(1).search(/\n(  \S|\S)/);
+      return next === -1 ? rest : rest.slice(0, next + 1);
+    };
+    const household = service("maurice");
+    expect(household).toContain('user: "10001:10001"');
+    expect(household).toMatch(/\n    depends_on:\n      own-files:\n        condition: service_completed_successfully\n/);
+
+    const own = service("own-files");
+    expect(own).toContain('user: "0:0"');
+    expect(own).toContain("network_mode: none");
+    expect(own).toContain('restart: "no"');
+    expect(own).toMatch(/\n    cap_drop:\n      - ALL\n    cap_add:\n      - CHOWN\n      - DAC_READ_SEARCH\n/);
+    expect(own).toMatch(/\n    security_opt:\n      - no-new-privileges:true\n/);
+    expect(own).toContain("chown -R 10001:10001 /v");
+    // It is the only service given anything back.
+    expect(text.match(/cap_add/g)?.length).toBe(1);
+
+    // The account exists in the image, under that number, and owns its home only.
+    const dockerfile = fs.readFileSync(path.resolve(import.meta.dir, "../../infra/container/Dockerfile"), "utf-8");
+    expect(dockerfile).toMatch(/useradd --uid 10001 --gid 10001 --home-dir \/home\/maurice/);
+    expect(dockerfile).toContain("chown maurice:maurice /home/maurice");
+    expect(dockerfile).not.toMatch(/chown[^\n]*\/app/);
+    // supervisord must not insist on being root.
+    const supervisord = fs.readFileSync(path.resolve(import.meta.dir, "../../infra/container/supervisord.conf"), "utf-8");
+    expect(supervisord).not.toMatch(/^user=/m);
   });
 
   test("a restored archive lands owned by root, which is all the container can read", () => {

@@ -43,6 +43,14 @@ three times that — see `docs/garden-server-mode.md`.)
   to reach each other, nor the services that sit beside Caddy. Going back to a
   compose file from before this needs `up -d --remove-orphans`, or the old
   door keeps the household's name on `maurice-edge`.
+- **Not root.** A household's services run as an ordinary account (10001,
+  `maurice` in the image) that owns its data volume and its home and nothing
+  of the application: it cannot rewrite the server it runs. A first step of
+  the same project, `own-files`, hands the volume's files to that account at
+  every `up` — after an archive was poured in as root, for instance — and is
+  the only thing here that runs as root, with two capabilities and no network.
+  Going back to an image or compose file from before this needs the files
+  given back first: `docker run --rm -v maurice-<name>_home:/v busybox chown -R 0:0 /v`.
 - **One shared Caddy**, the only thing with a published port. It routes by the
   name in the request, gets a certificate per name from Let's Encrypt, and
   refuses a name it was never told about.

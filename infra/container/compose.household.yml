@@ -28,9 +28,44 @@
 name: maurice-${MAURICE_HOUSEHOLD:?set MAURICE_HOUSEHOLD in the env file}
 
 services:
+  # Before the household starts: its files become its account's. A household
+  # runs as an ordinary account (10001, `maurice` in the image), and what is in
+  # its volume may be root's — from the days it ran as root, or from an archive
+  # just poured in. This runs to its end at every `up`, costs a directory walk
+  # when there is nothing to do, and is the one place where two capabilities
+  # are given back: to read through directories that are not root's, and to
+  # change an owner. It has no network.
+  own-files:
+    image: ${MAURICE_IMAGE:-maurice:production}
+    container_name: own-files-${MAURICE_HOUSEHOLD}
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-c"]
+    command: ['[ -z "$(find /v ! -user 10001 -print -quit)" ] || chown -R 10001:10001 /v']
+    volumes:
+      - home:/v
+    restart: "no"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "1" }
+
   maurice:
     image: ${MAURICE_IMAGE:-maurice:production}
     container_name: maurice-${MAURICE_HOUSEHOLD}
+    # Not root: an account that owns its data volume and its home, and nothing
+    # of the application. Code run here that was never meant to cannot rewrite
+    # the server it runs in.
+    user: "10001:10001"
+    depends_on:
+      own-files:
+        condition: service_completed_successfully
     ports:
       # scripts/admin-relay.ts <host> ${MAURICE_ADMIN_PORT} --ours   (or --reason "…")
       # then http://localhost:${MAURICE_ADMIN_PORT}/admin
@@ -118,8 +153,7 @@ services:
     # What a process inside may do to the machine around it. The household's
     # services need none of the kernel's capabilities — they read and write
     # their own files and listen on high ports — so all are dropped, and none
-    # can be gained back through a setuid binary. Should code run here that was
-    # never meant to, it is root of this container's files and of nothing else.
+    # can be gained back through a setuid binary.
     cap_drop:
       - ALL
     security_opt:
