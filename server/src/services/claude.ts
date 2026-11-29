@@ -66,6 +66,14 @@ interface StreamEvent {
 // found (see LAST_ROUND_NOTICE).
 export const MAX_TOOL_ROUNDS = 6;
 
+/**
+ * How much of a round's text is held on a turn that answers without reasoning
+ * (see `holdText`). The working notes seen before a tool call are a sentence
+ * or two, well under this; at a model's writing speed it is about a second of
+ * an answer. Exported for the test.
+ */
+export const HELD_OPENING_CHARS = 280;
+
 function getHouseholdConfig(): {
   apiKey: string | null;
   openaiApiKey: string | null;
@@ -1180,10 +1188,14 @@ async function* runOpenAIAgentic(
   // A model told to answer without reasoning thinks aloud instead: before a
   // tool call it writes a line of working notes ("Let me look at…"), often in
   // English, as content — and content is what the member reads. So on such a
-  // turn a round's text is held until the round says what it was: thrown away
-  // if tool calls follow it, sent in one piece if it is the answer. The member
-  // sees the activity line meanwhile, and loses the answer writing itself out
-  // word by word; a turn that reasons is streamed as before.
+  // turn the OPENING of a round's text is held until the round says what it
+  // was: thrown away if tool calls follow it, sent in one piece if the round
+  // ends there. A note is a line; an answer is longer. So once the held text
+  // passes HELD_OPENING_CHARS it is taken for the answer: what was held is
+  // sent, and the rest streams word by word (29 November 2026 — until then
+  // the whole answer was held and arrived in one block). What this lets
+  // through is a note longer than that, shown above the answer as it was
+  // before any holding. A turn that reasons is streamed from the first word.
   const holdText = !!turnOpts.extraBody && provider === "scaleway" && thinking === false;
   let lastHeldSign = -Infinity;
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
@@ -1203,6 +1215,8 @@ async function* runOpenAIAgentic(
     }
     usage.rounds++;
     let content = "";
+    // Whether this round's held opening has been let go.
+    let released = !holdText;
     let toolCalls: OpenAIToolCall[] = [];
     let failed = false;
     const roundOpts = answerOnly
@@ -1212,8 +1226,11 @@ async function* runOpenAIAgentic(
     for await (const ev of openaiTurn(baseUrl, apiKey, model, convo, tools, temperature, roundOpts)) {
       if (ev.type === "text") {
         content += ev.text;
-        if (!holdText) yield { type: "text_delta", text: ev.text };
-        else if (performance.now() - lastHeldSign > 1000) {
+        if (released) yield { type: "text_delta", text: ev.text };
+        else if (content.length > HELD_OPENING_CHARS) {
+          released = true;
+          yield { type: "text_delta", text: content };
+        } else if (performance.now() - lastHeldSign > 1000) {
           // Held text is still a sign of life: once a second, like reasoning.
           lastHeldSign = performance.now();
           yield { type: "thinking" };
@@ -1251,7 +1268,7 @@ async function* runOpenAIAgentic(
     // asked for another tool, which does not run.
     if (answerOnly && (failed || toolCalls.length || !content)) break;
     if (!toolCalls.length) {
-      if (holdText && content) yield { type: "text_delta", text: content };
+      if (!released && content) yield { type: "text_delta", text: content };
       yield* reportUsage();
       yield { type: "done", message_id: crypto.randomUUID() };
       return;
