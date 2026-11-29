@@ -309,8 +309,14 @@ never meant to cannot rewrite the server it runs in. A first step of the same
 compose project, `own-files`, hands the volume's files to that account at every
 start — it is the one thing that runs as root, with two capabilities and no
 network. Going back to an earlier image needs the files given back to root
-first. Still open on a hosted household: the other keys common to all
-households (web search, embeddings) are in each container's environment.
+first. Nor does it hold a **web search key**: it sends its searches to the
+operator's relay under a token of its own
+(`MAURICE_WEB_SEARCH_VIA_RELAY=1`, `services/webSearch.ts`), and the relay,
+which holds the provider's key, forwards what the provider would have been
+sent — the query and a market, nothing that names a member — keeping no cache
+and no trace of it, only a count per household. Still open on a hosted
+household: the provider key for models and embeddings, the same for several
+households, is still in each one (in its database and its environment).
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
