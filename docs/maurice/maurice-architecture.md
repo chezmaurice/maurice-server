@@ -318,15 +318,22 @@ and no trace of it, only a count per household. And the **provider key** it
 calls models and embeddings with is its own: one Scaleway identity per
 household, allowed to call models in the fleet's project and nothing else — it
 sees no server, no registry, no other key — so a key taken from one household
-opens no other and can be withdrawn alone. Still open: the key the households
-shared until 29 November 2026 is not withdrawn yet — the operator's own
-services and the creation of a new household still use it. What one key can
-spend is bounded at the provider: a daily and a monthly token budget per
-identity on each text and embedding model of the fleet's project, which a
-household's key can read and cannot change; past it the provider refuses that
-household alone, on that model alone, until the next day or month. Not
-bounded there: speech-to-text, which takes no budget, and a model the provider
-adds, until its budget is set.
+opens no other and can be withdrawn alone. A household to come gets its own
+as well: the operator's tower takes it from a reserve of identities prepared
+beforehand — it holds no right to make one — and a sign-up waits when the
+reserve is empty rather than start on a shared key; the identity of an erased
+household is deleted at the provider and never given again. The key the
+households shared until 29 November 2026 can no longer call a model: it only
+reads the image registry, for the host. What one key can spend is bounded at
+the provider: a daily and a monthly token budget per identity on each text
+and embedding model of the fleet's project, which a household's key can read
+and cannot change; past it the provider refuses that household alone, on that
+model alone, until the next day or month. Not bounded there: speech-to-text,
+which takes no budget, and a model the provider adds, until its budget is
+set. For those, and for a key that leaks, the tower reads the provider's bill
+every hour and warns the operator when spending no household's meter accounts
+for grows, or when the bill passes what the households were granted: a
+warning, not a stop.
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
