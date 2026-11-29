@@ -302,9 +302,15 @@ household carries (`inside-<name>`), never by the compose service's name, which
 every household shares. A hosted household is lent **no Apple push key**
 either: holding none, its server hands each push to the operator's push relay,
 which signs it, given the device's token and the content sealed for that device
-(a device that gave no keys gets a bare "New message"). Still open on a hosted
-household: it runs as root inside its container, and the other keys common to
-all households (web search, embeddings) are in each container's environment.
+(a device that gave no keys gets a bare "New message"). And it is **not root**:
+its services run as an ordinary account (`maurice`, 10001) that owns the data
+volume and its home and nothing of the application, so code run there that was
+never meant to cannot rewrite the server it runs in. A first step of the same
+compose project, `own-files`, hands the volume's files to that account at every
+start — it is the one thing that runs as root, with two capabilities and no
+network. Going back to an earlier image needs the files given back to root
+first. Still open on a hosted household: the other keys common to all
+households (web search, embeddings) are in each container's environment.
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
