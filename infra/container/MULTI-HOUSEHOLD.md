@@ -51,6 +51,9 @@ three times that — see `docs/garden-server-mode.md`.)
   the only thing here that runs as root, with two capabilities and no network.
   Going back to an image or compose file from before this needs the files
   given back first: `docker run --rm -v maurice-<name>_home:/v busybox chown -R 0:0 /v`.
+  `docker cp` into a household's container leaves files that are root's, which
+  the household can neither change nor remove: copy into the volume from a
+  separate container and `up`, or fix the owner afterwards.
 - **One shared Caddy**, the only thing with a published port. It routes by the
   name in the request, gets a certificate per name from Let's Encrypt, and
   refuses a name it was never told about.

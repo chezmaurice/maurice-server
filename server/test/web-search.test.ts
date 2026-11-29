@@ -2,9 +2,9 @@
 // is handed back, and that each search is counted in the household's budget.
 
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { webSearch, webSearchProvider, hasWebSearch, staanMarket, formatWebSearch } from "../src/services/webSearch";
+import { webSearch, webSearchProvider, webSearchRelay, hasWebSearch, staanMarket, formatWebSearch } from "../src/services/webSearch";
 
-const ENV = ["STAAN_API_KEY", "TAVILY_API_KEY"] as const;
+const ENV = ["STAAN_API_KEY", "TAVILY_API_KEY", "MAURICE_WEB_SEARCH_VIA_RELAY", "MAURICE_METADATA_RELAY_URL", "MAURICE_METADATA_RELAY_TOKEN"] as const;
 const saved: Record<string, string | undefined> = {};
 const realFetch = globalThis.fetch;
 
@@ -138,4 +138,55 @@ test("a search is a line of the household's budget, in the member's name", async
   expect(rows).toHaveLength(2);
   expect(rows[0]).toEqual({ provider: "staan", model: "web-search", purpose: "search" });
   db.run("DELETE FROM spend_ledger");
+});
+
+// ── A hosted household: no key of the provider's, the host's relay ───────
+
+function hostedHousehold() {
+  process.env.MAURICE_WEB_SEARCH_VIA_RELAY = "1";
+  process.env.MAURICE_METADATA_RELAY_URL = "https://meta.example.org/";
+  process.env.MAURICE_METADATA_RELAY_TOKEN = "lobet.abc123";
+}
+
+test("through the relay: the household's token goes, the same request as Staan's, and no key", async () => {
+  hostedHousehold();
+  expect(webSearchProvider()).toBe("staan");
+  expect(hasWebSearch()).toBe(true);
+  answerWith(200, { web: { results: [{ title: "T", url: "https://example.org/", snippet: "S" }] } });
+  const out = await webSearch("the weather in Lyon", { locale: "fr" });
+  expect(sent.length).toBe(1);
+  expect(sent[0]!.url).toBe("https://meta.example.org/v1/staan/v2/search/web");
+  expect(sent[0]!.headers.Authorization).toBe("Bearer lobet.abc123");
+  expect(sent[0]!.body.q).toBe("the weather in Lyon");
+  expect(sent[0]!.body.market).toBe("fr-fr");
+  // Nothing in the request names a member or carries anything but the search.
+  expect(Object.keys(sent[0]!.body).sort()).toEqual(["extra_snippets", "market", "max_snippets", "min_score", "q"]);
+  expect(Object.keys(sent[0]!.headers).sort()).toEqual(["Authorization", "Content-Type"]);
+  expect(out.provider).toBe("staan");
+  expect(out.results[0]!.url).toBe("https://example.org/");
+  expect(out.costEur).toBeGreaterThan(0);
+});
+
+test("the relay is used only when asked for, known there, and reached over TLS", () => {
+  hostedHousehold();
+  delete process.env.MAURICE_WEB_SEARCH_VIA_RELAY;
+  expect(webSearchRelay()).toBeNull();
+  expect(webSearchProvider()).toBeNull();
+
+  hostedHousehold();
+  delete process.env.MAURICE_METADATA_RELAY_TOKEN;
+  expect(webSearchRelay()).toBeNull();
+
+  hostedHousehold();
+  process.env.MAURICE_METADATA_RELAY_URL = "http://meta.example.org";
+  expect(webSearchRelay()).toBeNull();
+});
+
+test("a key of the household's own comes before the relay, and never goes to it", async () => {
+  hostedHousehold();
+  process.env.STAAN_API_KEY = "own-key";
+  answerWith(200, { web: { results: [] } });
+  await webSearch("anything");
+  expect(sent[0]!.url).toBe("https://api.staan.ai/v2/search/web");
+  expect(sent[0]!.headers.Authorization).toBe("Bearer own-key");
 });

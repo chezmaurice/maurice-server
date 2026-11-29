@@ -129,6 +129,10 @@ services:
       # defaults.env for every household.
       STAAN_API_KEY: ${STAAN_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      # Or neither key, and the search through the host's relay under the
+      # household's own token (the two MAURICE_METADATA_RELAY_ lines above):
+      # `1` in the household's env file. A key above, while there is one, wins.
+      MAURICE_WEB_SEARCH_VIA_RELAY: ${MAURICE_WEB_SEARCH_VIA_RELAY:-}
       # Push to the Apple apps (services/apns.ts): a hosted household holds no
       # Apple key. With none, the server hands each push to the operator's push
       # relay, which signs it — given the device's token and the content sealed

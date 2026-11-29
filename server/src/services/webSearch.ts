@@ -9,6 +9,13 @@ import { wrapThirdParty } from "./thirdParty";
 // key is set. Keys come from the repo .env (loaded by index.ts) or the
 // household's environment.
 //
+// A hosted household holds neither key. It searches Staan through its host's
+// relay (the one that answers its metadata lookups), which knows the household
+// by a token of its own and holds the key: MAURICE_WEB_SEARCH_VIA_RELAY=1 with
+// MAURICE_METADATA_RELAY_URL and MAURICE_METADATA_RELAY_TOKEN. A key that one
+// household could carry away would be every household's; its token is only
+// its own. A key of the household's own, when there is one, comes first.
+//
 // Only the query leaves the house, and the member's market (a language and a
 // region) with it on Staan. Staan sends back pages and passages, never a text
 // of its own; Tavily also writes a short answer.
@@ -40,10 +47,22 @@ const PRICE_EUR: Record<WebSearchProvider, number> = {
   tavily: 0.008 / 1.1537,
 };
 
-/** The provider this household searches with, or null when it has no key. */
+/** The host's relay for searches, when this household is told to use it and
+ *  has what it takes to be known there; null otherwise. */
+export function webSearchRelay(): { url: string; token: string } | null {
+  if (process.env.MAURICE_WEB_SEARCH_VIA_RELAY !== "1") return null;
+  const base = (process.env.MAURICE_METADATA_RELAY_URL ?? "").trim().replace(/\/+$/, "");
+  const token = (process.env.MAURICE_METADATA_RELAY_TOKEN ?? "").trim();
+  if (!/^https:\/\//.test(base) || !token) return null;
+  return { url: `${base}/v1/staan/v2/search/web`, token };
+}
+
+/** The provider this household searches with, or null when it has neither a
+ *  key nor a relay. Through the relay it is Staan that answers. */
 export function webSearchProvider(): WebSearchProvider | null {
   if (process.env.STAAN_API_KEY) return "staan";
   if (process.env.TAVILY_API_KEY) return "tavily";
+  if (webSearchRelay()) return "staan";
   return null;
 }
 
@@ -87,10 +106,14 @@ async function staanSearch(
   query: string,
   opts: { maxResults?: number; locale?: string | null }
 ): Promise<WebSearchResponse> {
-  const resp = await fetch("https://api.staan.ai/v2/search/web", {
+  // With a key of its own, straight to Staan; without one, the same request to
+  // the host's relay, under the household's token. The relay is sent what
+  // Staan would have been sent, and nothing that says which member asked.
+  const relay = process.env.STAAN_API_KEY ? null : webSearchRelay();
+  const resp = await fetch(relay ? relay.url : "https://api.staan.ai/v2/search/web", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${process.env.STAAN_API_KEY}`,
+      Authorization: `Bearer ${relay ? relay.token : process.env.STAAN_API_KEY}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
