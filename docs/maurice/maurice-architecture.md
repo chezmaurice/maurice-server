@@ -320,8 +320,13 @@ household, allowed to call models in the fleet's project and nothing else — it
 sees no server, no registry, no other key — so a key taken from one household
 opens no other and can be withdrawn alone. Still open: the key the households
 shared until 29 November 2026 is not withdrawn yet — the operator's own
-services and the creation of a new household still use it — and the provider
-sets no spending limit per key (the household's spending fuse is the limit).
+services and the creation of a new household still use it. What one key can
+spend is bounded at the provider: a daily and a monthly token budget per
+identity on each text and embedding model of the fleet's project, which a
+household's key can read and cannot change; past it the provider refuses that
+household alone, on that model alone, until the next day or month. Not
+bounded there: speech-to-text, which takes no budget, and a model the provider
+adds, until its budget is set.
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
