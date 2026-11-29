@@ -15,6 +15,7 @@
  * with, so a stack trace or a member's words never reach the fleet tooling.
  */
 
+import { gardenLinksOut } from "./strayLinks";
 import { statfsSync } from "fs";
 import db, { dataDir, SCHEMA_VERSION } from "../db";
 
@@ -145,6 +146,10 @@ export function fullHealth(now = Date.now()) {
     last_error_at: last,
     last_error_kind: lastKind,
     error_kinds: Object.fromEntries(kinds),
+    // Links in a member's folder that lead out of it (services/strayLinks.ts):
+    // a count and when it was taken, never a path. Null until the first look.
+    garden_links_out: gardenLinksOut()?.links ?? null,
+    garden_links_checked_at: gardenLinksOut()?.at ?? null,
     bun: Bun.version,
   };
 }

@@ -81,6 +81,7 @@ import ancillaryRoute from "./src/routes/ancillary";
 import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
 import { staysInside } from "./lib/pathInside";
+import { scheduleGardenLinkSweep } from "./src/services/strayLinks";
 import { EXPORTS_DIRNAME, peekExport, sweepExports, takeExport } from "./src/services/householdExportLinks";
 import { inertHeaders, mayReadPicture, picturesForMembersOnly, servableImage } from "./src/services/images";
 import { corsOrigin, socketOriginIsOurs } from "./src/services/corsOrigin";
@@ -262,6 +263,10 @@ setTimeout(() => {
 // once the server is up, then daily, so a hosted instance stops answering
 // from the notes its image was built with (see services/mauriceDocsRefresh.ts).
 scheduleDocsRefresh();
+// Links in a member's folder that lead out of it are read as theirs by every
+// walk of the garden: look for them once the server is up, then daily, and
+// say so (see services/strayLinks.ts).
+scheduleGardenLinkSweep();
 // An erasure whose index step found the gateway down is finished here, once
 // it has had time to come up (see services/memberErase.ts).
 setTimeout(() => {
