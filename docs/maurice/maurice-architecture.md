@@ -290,6 +290,18 @@ capability** (`cap_drop: ALL`), cannot gain a privilege it was not started with
 `server/test/household-container.test.ts`). It can therefore read only files
 owned by its own user: an archive is restored without the owners it was made
 with (`tar -o`, in `scripts/container.sh` and the operator's import).
+Since the same day a hosted household is on **a network of its own**: its
+container is on no network but its project's, and a second small container of
+the project, its *door* (`door-<name>`: a relay of port 3001 and nothing else,
+run as nobody, read-only, with no capability, no volume and no secret), is the
+one thing that is also on Caddy's network, where it answers to the household's
+name. Two households have no address at which to reach each other, nor the
+operator's services beside Caddy; the host's Docker drops what crosses from one
+network to another. The door reaches its household by a name only that
+household carries (`inside-<name>`), never by the compose service's name, which
+every household shares. Still open on a hosted household: it runs as root
+inside its container, and the keys common to all households (web search, push,
+embeddings) are in each container's environment.
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
