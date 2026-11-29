@@ -299,9 +299,12 @@ name. Two households have no address at which to reach each other, nor the
 operator's services beside Caddy; the host's Docker drops what crosses from one
 network to another. The door reaches its household by a name only that
 household carries (`inside-<name>`), never by the compose service's name, which
-every household shares. Still open on a hosted household: it runs as root
-inside its container, and the keys common to all households (web search, push,
-embeddings) are in each container's environment.
+every household shares. A hosted household is lent **no Apple push key**
+either: holding none, its server hands each push to the operator's push relay,
+which signs it, given the device's token and the content sealed for that device
+(a device that gave no keys gets a bare "New message"). Still open on a hosted
+household: it runs as root inside its container, and the other keys common to
+all households (web search, embeddings) are in each container's environment.
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
