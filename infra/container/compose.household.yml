@@ -94,11 +94,11 @@ services:
       # defaults.env for every household.
       STAAN_API_KEY: ${STAAN_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
-      # Push to the Apple apps (services/apns.ts): one key signs for the whole
-      # team, so the host keeps one copy in secrets/apns.p8, mounted below,
-      # and defaults.env names its id. Without the file no push is sent.
-      APNS_KEY_ID: ${APNS_KEY_ID:-}
-      APNS_KEY_PATH: ${APNS_KEY_PATH:-/run/maurice-secrets/apns.p8}
+      # Push to the Apple apps (services/apns.ts): a hosted household holds no
+      # Apple key. With none, the server hands each push to the operator's push
+      # relay, which signs it — given the device's token and the content sealed
+      # for that device, never anything in clear. The key that signs for every
+      # household is therefore in no household's container.
       CORPUS_EMBEDDING_BASE_URL: ${CORPUS_EMBEDDING_BASE_URL:-}
       CORPUS_EMBEDDING_MODEL: ${CORPUS_EMBEDDING_MODEL:-}
       CORPUS_EMBEDDING_API_KEY: ${CORPUS_EMBEDDING_API_KEY:-}
@@ -107,8 +107,6 @@ services:
       # Everything that must survive: the databases, the gardens, images,
       # uploads, the corpus vector store.
       - home:/home/maurice/.maurice
-      # The host's secrets for every household (the APNs key), read-only.
-      - ./secrets:/run/maurice-secrets:ro
     networks:
       own:
         # The name its door calls it by. Not the service's name: every

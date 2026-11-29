@@ -27,13 +27,17 @@ describe("a hosted household's container", () => {
     expect(text).toMatch(/\n    mem_limit: /);
   });
 
-  test("publishes nothing beyond loopback, and mounts the host's secrets read-only", () => {
+  test("publishes nothing beyond loopback, and is lent none of the host's secrets", () => {
     const published = [...text.matchAll(/^\s+- "([^"]*:\d+)"$/gm)].map((m) => m[1]!);
     expect(published.length).toBeGreaterThan(0);
     for (const port of published) expect(port.startsWith("127.0.0.1:")).toBe(true);
     expect(text).not.toContain("docker.sock");
     expect(text).not.toMatch(/network_mode:\s*host/);
-    expect(text).toContain("./secrets:/run/maurice-secrets:ro");
+    // No secret of the host is lent to a household: the one volume is its own,
+    // and the Apple key that signs for every household stays with the relay.
+    expect(text).not.toContain("secrets");
+    expect(text).not.toMatch(/APNS_KEY/);
+    expect([...text.matchAll(/^      - (\S+):\/\S+$/gm)].map((m) => m[1])).toEqual(["home"]);
   });
 
   test("is on no network but its own; only its door is on the shared one", () => {

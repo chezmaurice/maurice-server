@@ -69,9 +69,11 @@ three times that — see `docs/garden-server-mode.md`.)
    the address Let's Encrypt writes to about certificates. Every household's
    env file starts as a copy of it, and the edge reads it too. Web search
    needs `STAAN_API_KEY` there (Staan, EU; `TAVILY_API_KEY` is the older
-   provider and answers only where no Staan key is set), and push to the Apple apps needs `APNS_KEY_ID`
-   plus the key itself at `/opt/maurice/secrets/apns.p8` (mode 600, the
-   directory 700), which every household mounts read-only.
+   provider and answers only where no Staan key is set). Push to the Apple
+   apps needs nothing there: a hosted household holds no Apple key and hands
+   its pushes to the operator's push relay (`MAURICE_PUSH_RELAY_URL`, on by
+   default), which signs them; the key is the relay's, in no household's
+   container.
 3. **The image and the compose files**: `scripts/deploy.sh <ssh-host>` builds
    here and ships there. Through a registry, or it pipes 2 GB over ssh every
    time: `export MAURICE_REGISTRY=rg.fr-par.scw.cloud/<namespace>` here, and on
