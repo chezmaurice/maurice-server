@@ -92,7 +92,6 @@ import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
 import { staysInside } from "./lib/pathInside";
 import { scheduleGardenLinkSweep } from "./src/services/strayLinks";
-import { coversForMembersOnly, mayReadCover } from "./src/services/gardenCovers";
 import { EXPORTS_DIRNAME, peekExport, sweepExports, takeExport } from "./src/services/householdExportLinks";
 import { inertHeaders, mayReadPicture, picturesForMembersOnly, servableImage } from "./src/services/images";
 import { corsOrigin, socketOriginIsOurs } from "./src/services/corsOrigin";
@@ -256,16 +255,6 @@ scheduleDocsRefresh();
 // walk of the garden: look for them once the server is up, then daily, and
 // say so (see services/strayLinks.ts).
 scheduleGardenLinkSweep();
-// The mail's notes an earlier version wrote among the member's own move to
-// their folder, `mail/` — once the gateway has had time to come up, for the
-// corpus to follow (see services/mailNotes.ts).
-setTimeout(() => {
-  try {
-    migrateAllMailNotes();
-  } catch (err) {
-    console.error("[mail] notes migration failed:", (err as Error).message);
-  }
-}, 45_000).unref?.();
 // An erasure whose index step found the gateway down is finished here, once
 // it has had time to come up (see services/memberErase.ts).
 setTimeout(() => {
