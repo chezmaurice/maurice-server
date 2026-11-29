@@ -164,9 +164,10 @@ Built for a household first, and open-sourced second.
 ## License
 
 Chez Maurice is free software, licensed under the **GNU Affero General Public
-License v3.0** — see [`LICENSE`](LICENSE).
+License v3.0** — see [`LICENSE`](LICENSE), the licence's own text, and
+[`NOTICE.md`](NOTICE.md), the copyright notice.
 
-The `LICENSE` file also carries an **additional permission** (AGPL v3 §7) from the
+`NOTICE.md` also carries an **additional permission** (AGPL v3 §7) from the
 copyright holder allowing distribution through Apple's App Store and TestFlight.
 That covers the open-source side; the apps installed from the App Store / TestFlight
 are additionally governed by Apple's standard end-user license agreement (EULA), as
