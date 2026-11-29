@@ -314,9 +314,14 @@ operator's relay under a token of its own
 (`MAURICE_WEB_SEARCH_VIA_RELAY=1`, `services/webSearch.ts`), and the relay,
 which holds the provider's key, forwards what the provider would have been
 sent — the query and a market, nothing that names a member — keeping no cache
-and no trace of it, only a count per household. Still open on a hosted
-household: the provider key for models and embeddings, the same for several
-households, is still in each one (in its database and its environment).
+and no trace of it, only a count per household. And the **provider key** it
+calls models and embeddings with is its own: one Scaleway identity per
+household, allowed to call models in the fleet's project and nothing else — it
+sees no server, no registry, no other key — so a key taken from one household
+opens no other and can be withdrawn alone. Still open: the key the households
+shared until 29 November 2026 is not withdrawn yet — the operator's own
+services and the creation of a new household still use it — and the provider
+sets no spending limit per key (the household's spending fuse is the limit).
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
