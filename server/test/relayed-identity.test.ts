@@ -29,6 +29,11 @@ beforeAll(async () => {
     port: 0, hostname: "127.0.0.1",
     async fetch(req) {
       seen.push({ path: new URL(req.url).pathname, headers: [...req.headers.entries()] });
+      // Read the body before answering, as a real service does. Left unread,
+      // what is left of a relayed POST stays on the kept-alive connection and
+      // spoils the next request on it: the stand-in answered 400 on its own,
+      // nothing was recorded, and the test failed at random under load.
+      await req.arrayBuffer().catch(() => {});
       return new Response("stand-in", { headers: { "content-type": "text/plain" } });
     },
   });
