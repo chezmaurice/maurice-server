@@ -117,8 +117,10 @@ export function personLine(e: PersonEntry): string {
 
 const PEOPLE_PATH = /\/people\/([a-z]{2})\/([a-z0-9-]+-fiche)(?:\.md|\/_fragments\/)/;
 
-/** A link's text without its target: `[22 juil. 2026, Jean, « … »](maurice-mail:…)` → the label. */
-const unlink = (t: string): string => t.replace(/\[((?:\\.|[^\]])*)\]\([^)]*\)/g, (_m, label: string) => label.replace(/\\([\[\]\\])/g, "$1"));
+/** A link's text without its target: `[22 juil. 2026, Jean, « … »](maurice-mail:…)` → the label.
+ *  A backslash is read either as an escape or, last before `]`, alone — never both ways, so a
+ *  long run of them (text a mail can bring) costs a straight read, not a search. */
+export const unlink = (t: string): string => t.replace(/\[((?:[^\]\\]|\\.)*\\?)\]\([^)]*\)/g, (_m, label: string) => label.replace(/\\([\[\]\\])/g, "$1"));
 
 /** One paragraph on a person, from their fiche, without a model: who they
  *  are to the member (the relation, its dates and status), their addresses,

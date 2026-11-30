@@ -130,3 +130,15 @@ test("a hit in a person's own fiche carries its summary — who, the addresses, 
   expect(p).toContain("Their mail: 214 message(s) échangé(s) depuis le 3 mars 2011 ; le dernier le 22 juil. 2026. Last message: 22 juil. 2026, Anna Morel, « Retour [de] voyage » · Proton.");
   expect(out.results[1].person).toBeUndefined(); // once per fiche
 });
+
+test("a link's label: escapes kept apart, and a run of backslashes read in a straight line", () => {
+  expect(ctx.unlink("[22 juil., « Retour \\[de\\] voyage »](maurice-mail:m9)")).toBe("22 juil., « Retour [de] voyage »");
+  expect(ctx.unlink("[a\\](x)")).toBe("a\\");
+  expect(ctx.unlink("[a\\\\b](x) and [c](y)")).toBe("a\\b and c");
+  expect(ctx.unlink("no link [here")).toBe("no link [here");
+  // The former pattern took about a third of a second on this; the present one, under a millisecond.
+  const trap = ("[" + "\\\\".repeat(2000) + " ").repeat(5);
+  const t = performance.now();
+  expect(ctx.unlink(trap)).toBe(trap);
+  expect(performance.now() - t).toBeLessThan(100);
+});
