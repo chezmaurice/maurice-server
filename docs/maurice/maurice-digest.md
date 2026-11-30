@@ -16,7 +16,7 @@ parent: maurice-docs
 digest: true
 covers:
   maurice-applications: '2026-11-27'
-  maurice-architecture: '2026-11-29'
+  maurice-architecture: '2026-11-30'
   maurice-carnet: '2026-11-28'
   maurice-chat: '2026-11-27'
   maurice-composer: '2026-11-27'
@@ -76,7 +76,7 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 
 ## 4. Where it runs
 
-- **A container, and only a container.** One image runs on a rented Linux machine, a client's server, or a Mac through OrbStack (Ubuntu 26.04 base, about 2 GB, behind Caddy with Let's Encrypt). The old notarized `.pkg` installer is retired; self-hosting needs Docker. One container per household runs the server, the tool gateway, the web engine and Calibre-Web.
+- **A container, and only a container.** One image runs on a rented Linux machine, a client's server, or a Mac through OrbStack (Ubuntu 26.04 base, about 2 GB, behind Caddy with Let's Encrypt). The old notarized `.pkg` installer is retired; self-hosting needs Docker. One container per household runs the server, the tool gateway, the web engine and Calibre-Web. The Python libraries it installs are a written list of exact versions, checked by hash at build: an update is a decision, not a side effect of building.
 - **Footprint:** about **260 MB idle per household**, so an 8 GB machine carries about twenty households. A member costs a directory, not a process.
 - **Hosted households** run on a rented Scaleway machine in Paris, several per machine, each with its own volume and its own network behind one Caddy — two households cannot reach each other — in a container that holds none of the system's privileges and runs as an ordinary account, not as root. Scaleway supplies both the machine and the models, each household calling them under a key of its own that can do nothing else and is capped at the provider in tokens per day and per month (far above ordinary use; past it, that household's models refuse until the next day), so a hosted household needs no API key of the member's, and its data and inference stay in the EU. A hosted household can be paused from outside (its container stays stopped and is skipped by backups). Its owner has an **account page** on account.chezmaurice.eu, reached by the link in the mails it sends: the address, a QR code to scan with the phone's camera to come in as administrator, the administrator password until noted, the trial or subscription, the thinking left, the invoices, the whole archive — and **erasing the whole Maurice**, confirmed by a mailed link: the household, its backups, the subscription and the owner's name and address go; only the invoices stay, as the law requires.
 - **Self-hosting at home:** TLS and remote access are the operator's (Tailscale or Cloudflare Tunnel); Maurice only needs to be reachable. Behind a tunnel on the same machine, `MAURICE_BIND_HOST=127.0.0.1` keeps the server off the network entirely, in plain HTTP with no certificate to renew — how the developer's own Mac runs it, still as launchd agents.
