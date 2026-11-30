@@ -494,6 +494,13 @@ async function doRun(d: MailScanDeps): Promise<MailNightlyOutcome> {
       stats.messages += view.messages;
       if (view.state === "done") {
         stats.walked++;
+        // Done, with a folder the server would not serve (tools/email/scan.py
+        // names it and tries it again next walk): said in the night's record,
+        // and the rest of the night goes on.
+        if (view.last_error) {
+          lastError = `${m.id}: walked, with — ${view.last_error}`;
+          console.warn(`[mail] nightly: ${lastError}`);
+        }
         // The walk is done: the free work, then the numbers.
         if (await reconcileIfDue(m.id, d, now())) stats.reconciled++;
         const est = await measure(m.id, d);

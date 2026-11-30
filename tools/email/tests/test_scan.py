@@ -396,9 +396,65 @@ def test_one_folder_refusing_does_not_cost_the_others(tmp_path, monkeypatch):
     monkeypatch.setattr(FakeIMAPClient, "select_folder", select_folder)
     svc = make_service(tmp_path, {"alex.example@icloud.com": client})
     out = scan(svc)
-    assert out["status"] == "failed" and "Broken" in out["job"]["last_error"]
+    # Named, and tried again next walk — but the walk is done: a folder's
+    # trouble must not hold back what waits for a finished walk.
+    assert out["status"] == "done" and "Broken" in out["job"]["last_error"]
     assert out["totals"]["messages"] == 7  # INBOX and Projets both walked
     assert out["job"]["counts"]["accounts"]["alex.example@icloud.com"]["folder_errors"].keys() == {"Broken"}
+
+
+def test_a_message_the_server_will_not_serve_is_set_aside_and_the_folder_walked_past_it(tmp_path):
+    client = icloud({"INBOX": messages(30), "Archives": messages(25, start=100, prefix="A")})
+    client.refused = {("Archives", 112)}
+    svc = make_service(tmp_path, {"alex.example@icloud.com": client})
+    out = scan(svc, batch=10)
+    assert out["status"] == "done"
+    assert stored_uids("Archives") == [u for u in range(100, 125) if u != 112]
+    assert store().cursor("alex.example@icloud.com", "Archives")[1] == 124
+    job = out["job"]
+    assert job["counts"]["unreadable"] == 1
+    assert job["counts"]["accounts"]["alex.example@icloud.com"]["unreadable"] == [
+        {"folder": "Archives", "uid": 112, "error": job["counts"]["accounts"]["alex.example@icloud.com"]["unreadable"][0]["error"]}
+    ]
+    assert "Error in input stream" in job["counts"]["accounts"]["alex.example@icloud.com"]["unreadable"][0]["error"]
+    # The refused batch twice, then one by one; the next batch as usual.
+    assert fetches(client, "Archives") == (
+        [list(range(100, 110)), list(range(110, 120)), list(range(110, 120))]
+        + [[u] for u in range(110, 120)]
+        + [list(range(120, 125))]
+    )
+    # The next walk does not ask for it again.
+    before = len(client.calls)
+    assert scan(svc, batch=10)["status"] == "done"
+    assert not any(n == "fetch" and 112 in a[0] for n, a in client.calls[before:])
+
+
+def test_a_batch_refused_whole_message_by_message_is_not_skipped(tmp_path):
+    client = icloud({"INBOX": messages(20)})
+    client.refused = {("INBOX", u) for u in range(11, 21)}
+    svc = make_service(tmp_path, {"alex.example@icloud.com": client})
+    out = scan(svc, batch=10)
+    assert out["status"] == "done" and "INBOX" in out["job"]["last_error"]
+    assert stored_uids("INBOX") == list(range(1, 11))
+    assert store().cursor("alex.example@icloud.com", "INBOX")[1] == 10  # held: asked again next walk
+    assert out["job"]["counts"]["unreadable"] == 0
+
+
+def test_a_connection_lost_while_asking_one_by_one_replays_the_batch(tmp_path):
+    client = icloud({"INBOX": messages(20)})
+    client.refused = {("INBOX", 15)}
+    client.faults["drop_on_fetch"] = 5  # two refusals of the batch, then 11, 12, and 13 dies
+    svc = make_service(tmp_path, {"alex.example@icloud.com": client})
+    out = scan(svc, batch=10)
+    # The first batch went through; the second is held whole, nothing set aside.
+    assert out["status"] == "done" and "INBOX" in out["job"]["last_error"]
+    assert stored_uids("INBOX") == list(range(1, 11))
+    assert store().cursor("alex.example@icloud.com", "INBOX")[1] == 10
+    assert out["job"]["counts"]["unreadable"] == 0
+    # The next walk, on a connection that holds, sets the one message aside.
+    out = scan(svc, batch=10)
+    assert out["status"] == "done" and out["job"]["counts"]["unreadable"] == 1
+    assert stored_uids("INBOX") == [u for u in range(1, 21) if u != 15]
 
 
 def test_a_server_without_uidnext_is_asked_for_its_last_uid_only(tmp_path):

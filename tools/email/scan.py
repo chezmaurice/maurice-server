@@ -16,6 +16,19 @@ folder but junk, trash and drafts elsewhere):
 3. Each batch is written with its locations and the moved cursor in ONE
    transaction. A crash between two batches loses nothing; a crash inside
    one replays exactly that batch, and every write is idempotent.
+4. A batch the server refuses twice — it answered NO, the connection is
+   fine — is asked again one message at a time, and the messages it still
+   refuses are set aside, named in the job, and passed. A single damaged
+   message on the server otherwise held its folder at the same batch every
+   night: from 28 October to 30 November 2026 one archive folder answered
+   "can't fetch that data: Error in input stream" and nothing after it in
+   that folder was ever walked.
+
+A folder the server will not open or serve is named in the job and tried
+again next walk, but it does not make the walk ``failed``: only an account
+that cannot be reached does, or a store that cannot be written. A failed
+walk leaves the reading passes for another night, and during those five
+weeks one archive folder kept them from running at all.
 
 The unit of identity is the message, never the folder (identity.py): a
 message met again in another folder gains a location, not a row.
@@ -31,6 +44,7 @@ continuation, not a repeat.
 
 from __future__ import annotations
 
+import imaplib
 import json
 import logging
 import re
@@ -52,6 +66,8 @@ BATCH = 500
 # the megabyte imaplib accepts on one line; the whole list of a large mailbox
 # does not fit.
 WINDOW = 10_000
+# How many set-aside messages a job keeps by name, per account.
+UNREADABLE_KEPT = 50
 _ADDRESS = re.compile(r"[\w.+\-']+@[\w\-]+(?:\.[\w\-]+)+", re.UNICODE)
 
 
@@ -90,6 +106,14 @@ def row_from_envelope(envelope: dict[str, Any], sealer: Callable[[str], str] = s
     }
 
 
+def _refused(exc: BaseException) -> bool:
+    """The server answered NO (or BAD) to a command on a connection that is
+    still there — as opposed to a connection lost on the way, which imaplib
+    raises as ``abort`` and the socket layer as ``OSError``."""
+    cause = exc.__cause__
+    return isinstance(cause, imaplib.IMAP4.error) and not isinstance(cause, imaplib.IMAP4.abort)
+
+
 def _chunks(items: Sequence[int], size: int) -> list[list[int]]:
     return [list(items[i : i + size]) for i in range(0, len(items), size)]
 
@@ -115,9 +139,12 @@ class Scanner:
         self.sealer = sealer
         self.stopping = threading.Event()
         self.job_id: str | None = None
-        self.counts: dict[str, Any] = {"seen": 0, "written": 0, "folders": 0, "purged": 0, "accounts": {}}
+        self.counts: dict[str, Any] = {"seen": 0, "written": 0, "folders": 0, "purged": 0, "unreadable": 0, "accounts": {}}
         self.bytes_fetched = 0
+        # What makes the walk fail: an account out of reach, a store that
+        # cannot be written. A folder's own trouble goes to folder_errors.
         self.errors: list[str] = []
+        self.folder_errors: list[str] = []
         self.started = 0.0
 
     def stop(self) -> None:
@@ -162,7 +189,7 @@ class Scanner:
             "counts": self.counts,
             "bytes_fetched": self.bytes_fetched,
             "seconds_spent": round(time.monotonic() - self.started, 1),
-            "last_error": "; ".join(self.errors[-3:]) or None,
+            "last_error": "; ".join((self.errors + self.folder_errors)[-3:]) or None,
         }
         if cursor is not None:
             fields["cursor"] = cursor
@@ -197,9 +224,10 @@ class Scanner:
                 # One folder the server would not open or serve — renamed
                 # between LIST and EXAMINE, a virtual folder that refuses
                 # EXAMINE — must not cost the forty after it. It is named in
-                # the job, and the next walk tries it again.
+                # the job, and the next walk tries it again; the walk itself
+                # is not failed for it.
                 summary.setdefault("folder_errors", {})[folder] = str(exc)
-                self.errors.append(f"{address} {folder!r}: {exc}")
+                self.folder_errors.append(f"{address} {folder!r}: {exc}")
                 log.warning("mail scan: %s %r skipped: %s", address, folder, exc)
                 continue
             summary["folders"] += 1
@@ -239,7 +267,7 @@ class Scanner:
                 for uids in _chunks(pending, self.batch):
                     if self.stopping.is_set():
                         return written
-                    envelopes = self._fetch(session, folder, uids)
+                    envelopes = self._fetch(session, folder, uids, address)
                     with session.lock:
                         now_valid = session.examine(folder)
                     if now_valid != uidvalidity:
@@ -274,10 +302,12 @@ class Scanner:
             if grown - 1 <= highest:
                 return written
 
-    def _fetch(self, session: Session, folder: str, uids: list[int]) -> list[dict[str, Any]]:
+    def _fetch(self, session: Session, folder: str, uids: list[int], address: str) -> list[dict[str, Any]]:
         """One batch, with one retry: a connection dropped mid-FETCH is an
         ordinary event on a long walk, and the session reconnects by itself.
-        A second failure is the mailbox's to explain."""
+        A second failure that is the server refusing, not the connection, is
+        asked again one message at a time (``_fetch_each``); any other second
+        failure is the mailbox's to explain."""
         for attempt in (1, 2):
             try:
                 with session.lock:
@@ -285,7 +315,45 @@ class Scanner:
                 break
             except MailboxError as exc:
                 if attempt == 2:
-                    raise
+                    if not _refused(exc):
+                        raise
+                    envelopes = self._fetch_each(session, folder, uids, address, exc)
+                    break
                 log.warning("mail scan: fetch of %d uid(s) in %r failed, retrying once: %s", len(uids), folder, exc)
         self.bytes_fetched += sum(int(e.get("header_bytes") or 0) for e in envelopes)
+        return envelopes
+
+    def _fetch_each(
+        self, session: Session, folder: str, uids: list[int], address: str, batch_error: MailboxError
+    ) -> list[dict[str, Any]]:
+        """The batch the server refused, one message at a time. The messages
+        it still refuses are set aside — counted, named in the job up to
+        ``UNREADABLE_KEPT``, logged — and the walk goes on past them: the
+        cursor moves over them with the rest of the batch, so they are not
+        asked for again. A connection lost meanwhile raises as usual, and the
+        batch is replayed next time. When a batch of several is refused
+        message by message, every one, the trouble is not a message: the
+        batch's own error is raised, and the folder waits for the next walk."""
+        log.warning("mail scan: %r refused a batch of %d, asking one by one: %s", folder, len(uids), batch_error)
+        envelopes: list[dict[str, Any]] = []
+        unreadable: list[tuple[int, str]] = []
+        for uid in uids:
+            if self.stopping.is_set():
+                raise MailboxError(f"stopped while asking {folder!r} one message at a time") from batch_error
+            try:
+                with session.lock:
+                    envelopes.extend(session.envelopes(folder, [uid], identity=True))
+            except MailboxError as exc:
+                if not _refused(exc):
+                    raise
+                unreadable.append((uid, str(exc)))
+        if len(uids) > 1 and len(unreadable) == len(uids):
+            raise batch_error
+        if unreadable:
+            self.counts["unreadable"] += len(unreadable)
+            kept = self.counts["accounts"][address].setdefault("unreadable", [])
+            for uid, error in unreadable:
+                if len(kept) < UNREADABLE_KEPT:
+                    kept.append({"folder": folder, "uid": uid, "error": error})
+                log.warning("mail scan: %s %r uid %d set aside, the server will not serve it: %s", address, folder, uid, error)
         return envelopes

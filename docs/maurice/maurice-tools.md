@@ -1,6 +1,6 @@
 ---
 title: The MCP tool ecosystem
-date: '2026-11-29'
+date: '2026-11-30'
 flags: []
 locale: en
 description: 'The gateway that gives Maurice his capabilities: discovery, per-member
@@ -215,6 +215,20 @@ pass over years of mail outlives any request.
   resumes from the cursor, replaying exactly the interrupted batch. One
   folder the server refuses is named in the job and skipped, not the forty
   after it; an account that refuses the login ends that account's walk.
+- **A message the server will not serve is set aside, not stood on**
+  (30 November 2026). A batch refused twice on a connection that holds —
+  the server answered NO — is asked again one message at a time; the ones
+  still refused are counted, named in the job (`counts.unreadable`, the
+  first fifty with their folder and uid) and passed, the cursor moving over
+  them. When every message of a batch is refused one by one the trouble is
+  not a message, and the folder waits for the next walk. A folder's trouble
+  no longer makes the walk `failed`: only an account out of reach or a
+  store that cannot be written does, and the night goes on to the
+  reconciliation, the numbers and the reading passes, the folder named in
+  its record. Before this, one damaged message in an archive folder of a
+  mailbox at home held that folder at the same batch every night from
+  28 October to 30 November 2026, and kept the reading passes from running
+  at all: a failed walk leaves them for another night.
 - **The job row is a lease.** Its `updated_at` moves at every batch and is
   the heartbeat: a `running` job with a fresh one is another walker — this
   gateway's thread, or the CLI beside it, on the same file — and is joined,

@@ -77,6 +77,8 @@ class FakeIMAPClient:
         self.logged_out = False
         # {"drop_on_fetch": n} — the n-th FETCH from now dies with the connection.
         self.faults: dict[str, int] = {}
+        # (folder, uid) the server answers NO for, whatever else the FETCH asks.
+        self.refused: set[tuple[str, int]] = set()
         self.connections = [self]
 
     def clone(self) -> "FakeIMAPClient":
@@ -175,6 +177,10 @@ class FakeIMAPClient:
             if self.faults["drop_on_fetch"] == 0:
                 self.logged_out = True
                 raise OSError("connection reset by peer")
+        if any((self.selected, int(u)) in self.refused for u in uids):
+            import imaplib
+
+            raise imaplib.IMAP4.error("FETCH error: can't fetch that data: Error in input stream")
         out: dict[int, dict[bytes, Any]] = {}
         for uid in uids:
             raw = self.folders.get(self.selected or "", {}).get(int(uid))

@@ -215,6 +215,25 @@ test("a member's walk that fails, or outlasts the wait, is named and does not st
   expect(spoken()).toEqual(before);
 });
 
+test("a walk done with a folder the server would not serve goes on to the numbers, and the folder is named", async () => {
+  const deps = night({
+    members: () => [{ id: "m-anna" }],
+    call: gateway((_m, tool) => {
+      if (tool === "scan_mailbox") return { status: "started", job: { id: "j", state: "running" } };
+      if (tool === "scan_status") {
+        return { running: false, job: { id: "j", state: "done", counts: {}, last_error: "anna.example@icloud.com 'Archives/2023': fetch failed" }, totals: { messages: 50, locations: 50 } };
+      }
+      return undefined;
+    }),
+  });
+  expect(await scan.runMailNightly(deps)).toBe("walked");
+  const s = scan.mailNightlyStatus();
+  expect(s.last_stats).toMatchObject({ walked: 1, failed: 0, messages: 50 });
+  expect(s.last_error).toContain("Archives/2023");
+  expect(calls.some((c) => c.tool === "estimate_reading")).toBe(true);
+  expect(spoken()).toEqual(before);
+});
+
 test("a run already going is shared, not doubled", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
