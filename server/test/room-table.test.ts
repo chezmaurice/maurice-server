@@ -54,6 +54,13 @@ beforeAll(async () => {
   }
   note(ANNA, "allotment", "Allotment", SHARED);
   note(ANNA, "secret", "Secret", KEPT);
+  // A film of Anna's, with its cover.
+  const film = path.join(GARDENS, ANNA, "movies", "en");
+  fs.mkdirSync(film, { recursive: true });
+  fs.writeFileSync(path.join(film, "perfect-days-fiche.md"),
+    `---\ntitle: Perfect Days\nresource_collection: movies\nresource_id: perfect-days\nimage: /images/${ANNA}/resources/movies/perfect-days.jpg\nlocale: en\n---\n\nA man cleans toilets in Tokyo.\n`);
+  fs.mkdirSync(path.join(GARDENS, ANNA, "images", "resources", "movies"), { recursive: true });
+  fs.writeFileSync(path.join(GARDENS, ANNA, "images", "resources", "movies", "perfect-days.jpg"), "jpg");
   // Written before anything reads Ben's notes: the note scan is cached.
   note(BEN, "ben-note", "Ben's note", "ZQBEN");
   note(BEN, "ben-plan", "Ben's plan", "ZQBENPLAN");
@@ -176,12 +183,29 @@ test("an outsider cannot put anything on a room's table, and a domain's brief is
   expect(table.putOnTable(id, ANNA, { type: "domain", id: "rc-domain" })).toMatchObject({ ok: false, error: "not_for_the_table" });
 });
 
-test("only an article goes to someone's Carnet; never one's own", () => {
+test("a film on the table is a card with its cover; Ben adds it to his Carnet, Anna has it already", () => {
   const id = room();
-  expect(table.addToCarnet(id, BEN, "note:allotment")).toBe("not_an_article");
-  expect(table.articleOf("articles/fr/sols-vivants-fiche")).toEqual({ locale: "fr", slug: "sols-vivants" });
-  expect(table.articleOf("people/marc")).toBeNull();
-  expect(table.addToCarnet(id, BEN, "fiche:articles/fr/nowhere-fiche")).toBe("not_found");
+  const put = table.putOnTable(id, ANNA, { type: "fiche", id: "movies/en/perfect-days-fiche" });
+  expect(put.ok).toBe(true);
+  const entry = table.listTable(id).find((e) => e.key === "fiche:movies/en/perfect-days-fiche")!;
+  expect(entry.title).toBe("Perfect Days");
+  expect(entry.entry).toEqual({ collection: "movies", locale: "en", slug: "perfect-days", image: `/api/garden-images/${ANNA}/movies/perfect-days.jpg` });
+  // The line in the thread carries the kind and the cover too.
+  const line = listEvents(id).filter((e) => e.kind === "table_added").at(-1)!;
+  expect(line.data).toMatchObject({ item: { title: "Perfect Days", collection: "movies", image: `/api/garden-images/${ANNA}/movies/perfect-days.jpg` } });
+
+  const key = "fiche:movies/en/perfect-days-fiche";
+  expect(table.carnetState(id, ANNA, key)).toEqual({ in_carnet: { ref: "movies/en/perfect-days", web_path: expect.anything() }, can_add: false });
+  expect(table.carnetState(id, BEN, key)).toEqual({ in_carnet: null, can_add: true });
+  const added = table.addToCarnet(id, BEN, key);
+  expect(added).toEqual({ ok: true, carnet: { ref: `@${ANNA}/movies/en/perfect-days`, web_path: null } });
+  expect(table.carnetState(id, BEN, key)).toEqual({ in_carnet: { ref: `@${ANNA}/movies/en/perfect-days`, web_path: null }, can_add: false });
+  expect(table.addToCarnet(id, BEN, key)).toMatchObject({ ok: false, status: 409 });
+  // A note is not a Carnet entry.
+  expect(table.carnetState(id, BEN, "note:allotment")).toEqual({ in_carnet: null, can_add: false });
+  expect(table.addToCarnet(id, BEN, "note:allotment")).toMatchObject({ ok: false, status: 422 });
+  // Someone outside the room learns nothing.
+  expect(table.carnetState(id, CLEO, key)).toBe("not_found");
 });
 
 test("the routes: list, put, take off, and the answers they give", async () => {

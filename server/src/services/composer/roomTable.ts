@@ -10,9 +10,9 @@
 //   at all, and only ever reaches a turn alone with Maurice (claude.ts).
 // - Whoever put an item there takes it off; so does whoever opened the room.
 // - Every put and take-off is a line in the thread (conversationEvents.ts).
-// - An article on the table can be added to anyone's own Carnet: they get
-//   their own copy, as when an article is shared with them (articleSummary.ts,
-//   giveSharedArticle).
+// - A Carnet entry on the table (an article, a film, a series, a book's
+//   fiche…) is a card in the thread, with its cover; whoever taps it opens it
+//   in their own Carnet, or adds it there (tableEntries.ts).
 
 import db from "../../db";
 import { getParticipants, isParticipant } from "../conversations";
@@ -24,7 +24,7 @@ import {
   type SpecItem, type ResolvedItemText,
 } from "./specs";
 import type { FileAttachment } from "./files";
-import { giveSharedArticle } from "../../../data-api/services/articleSummary";
+import { entryFace, inCarnet, addToViewerCarnet, type EntryFace, type InCarnet } from "./tableEntries";
 
 /** The kinds of item that can be put on the table. */
 export const TABLE_TYPES = new Set(["note", "book", "fiche", "file", "folder", "conversation"]);
@@ -35,6 +35,8 @@ export interface TableEntry {
   key: string;
   item: SpecItem;
   title: string;
+  /** A Carnet entry: its kind and cover, for the card. Null for other items. */
+  entry: EntryFace | null;
   added_by: { id: string; display_name: string; avatar_color: string | null };
   added_at: string;
 }
@@ -58,6 +60,7 @@ export function listTable(conversationId: string): TableEntry[] {
       key: r.item_key,
       item,
       title: titleOf(r.added_by, item),
+      entry: entryFace(r.added_by, item),
       added_by: { id: who.member_id, display_name: who.display_name, avatar_color: who.avatar_color ?? null },
       added_at: r.added_at,
     });
@@ -106,7 +109,9 @@ export function putOnTable(conversationId: string, memberId: string, raw: any): 
   }
 
   const entry = listTable(conversationId).find((e) => e.key === key)!;
-  recordEvent(conversationId, memberId, "table_added", { item: { type: item.type, id: item.id, title: entry.title } });
+  recordEvent(conversationId, memberId, "table_added", {
+    item: { type: item.type, id: item.id, title: entry.title, ...(entry.entry ? { collection: entry.entry.collection, image: entry.entry.image } : {}) },
+  });
   publishToRoom(conversationId, { type: "table", table: listTable(conversationId) });
   return { ok: true, entry };
 }
@@ -170,29 +175,32 @@ export function tableItemsWithOwner(conversationId: string): { memberId: string;
   return listTable(conversationId).map((e) => ({ memberId: e.added_by.id, item: e.item }));
 }
 
-/** The article of a fiche id (`articles/<locale>/<slug>-fiche`), or null. */
-export function articleOf(id: string): { locale: string; slug: string } | null {
-  const m = /^articles\/([^/]+)\/(.+)-fiche$/.exec(id);
-  return m ? { locale: m[1]!, slug: m[2]! } : null;
+/** Whether the member has this item of the table in their own Carnet, and
+ *  where; whether they can add it. Only a Carnet entry can be either. */
+export function carnetState(
+  conversationId: string,
+  memberId: string,
+  key: string,
+): { in_carnet: InCarnet | null; can_add: boolean } | "not_found" {
+  if (!isParticipant(conversationId, memberId)) return "not_found";
+  const entry = listTable(conversationId).find((e) => e.key === key);
+  if (!entry) return "not_found";
+  if (!entry.entry) return { in_carnet: null, can_add: false };
+  const had = inCarnet(memberId, entry.added_by.id, entry.entry);
+  return { in_carnet: had, can_add: !had };
 }
 
-/** "Add to my Carnet" on an item of the table: the member gets their own copy
- *  of the article, made in the background as when an article is shared with
- *  them. Only articles for now: a book is already the household's, and the
- *  other kinds have no place of their own in Carnet. */
+/** "Add to my Carnet" on an entry of the table: shared with the member as
+ *  sharing it in the household does; an article is moreover given, their own
+ *  copy following in a few seconds. */
 export function addToCarnet(
   conversationId: string,
   memberId: string,
   key: string,
-): "queued" | "own" | "not_found" | "not_an_article" {
-  if (!isParticipant(conversationId, memberId)) return "not_found";
+): { ok: true; carnet: InCarnet } | { ok: false; status: 403 | 404 | 409 | 422; error: string } {
+  if (!isParticipant(conversationId, memberId)) return { ok: false, status: 404, error: "Not found" };
   const entry = listTable(conversationId).find((e) => e.key === key);
-  if (!entry) return "not_found";
-  const article = entry.item.type === "fiche" ? articleOf(String(entry.item.id)) : null;
-  if (!article) return "not_an_article";
-  if (entry.added_by.id === memberId) return "own";
-  const owner = db.query(`SELECT id, username FROM users WHERE id = ?`).get(entry.added_by.id) as { id: string; username: string } | null;
-  if (!owner) return "not_found";
-  giveSharedArticle(owner, article.locale, article.slug, memberId);
-  return "queued";
+  if (!entry) return { ok: false, status: 404, error: "Not found" };
+  if (!entry.entry) return { ok: false, status: 422, error: "not_an_entry" };
+  return addToViewerCarnet(memberId, entry.added_by.id, entry.entry, entry.title);
 }

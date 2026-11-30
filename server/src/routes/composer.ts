@@ -5,7 +5,7 @@ import { scanNotes, resolveSubtree } from "../services/composer/notes";
 import { searchBooks, bookCoverage, libraryRootFor, listChapters } from "../services/composer/calibre";
 import { weighItems, validateItems } from "../services/composer/weights";
 import { getSpec, saveSpec, refreshSpec, resolveToText, canCompose } from "../services/composer/specs";
-import { listTable, putOnTable, takeOffTable, addToCarnet } from "../services/composer/roomTable";
+import { listTable, putOnTable, takeOffTable, addToCarnet, carnetState } from "../services/composer/roomTable";
 import { offerContextEntries } from "../services/entrySuggestions";
 import { searchFiles, resolveFolderItem } from "../services/composer/files";
 import { searchConversations, SNIPPET_OPEN, SNIPPET_CLOSE } from "../services/conversationSearch";
@@ -315,8 +315,11 @@ composer.get("/context/:cid/resolve", (c) => {
 //                                       400 not_for_the_table / invalid items.
 // DELETE /context/:cid/table/:key      → { table }: for whoever put it there or opened the room;
 //                                       403 not_yours, 404 when it is not there.
-// POST   /context/:cid/table/:key/carnet → 202 { queued: true }: the caller gets their own copy of the
-//                                       article; 409 own (it is theirs already), 422 not_an_article.
+// GET    /context/:cid/table/:key/carnet → { in_carnet: { ref, web_path } | null, can_add }: whether the
+//                                       caller has this entry in their Carnet, and where (ref is Carnet's id).
+// POST   /context/:cid/table/:key/carnet → 201 { in_carnet }: added — the entry shared with the caller, an
+//                                       article moreover copied; 409 already, 422 not_an_entry.
+// Table entries carry `entry: { collection, locale, slug, image } | null` for the thread's card.
 // `key` is `<type>:<id>`, URL-encoded.
 
 composer.get("/context/:cid/table", (c) => {
@@ -346,15 +349,22 @@ composer.delete("/context/:cid/table/:key", (c) => {
   return c.json({ table: listTable(cid) });
 });
 
+composer.get("/context/:cid/table/:key/carnet", (c) => {
+  const memberId = c.get("userId") as string;
+  const cid = c.req.param("cid");
+  if (!canCompose(memberId, cid)) return c.json({ error: "Forbidden" }, 403);
+  const state = carnetState(cid, memberId, decodeURIComponent(c.req.param("key")));
+  if (state === "not_found") return c.json({ error: "Not found" }, 404);
+  return c.json(state);
+});
+
 composer.post("/context/:cid/table/:key/carnet", (c) => {
   const memberId = c.get("userId") as string;
   const cid = c.req.param("cid");
   if (!canCompose(memberId, cid)) return c.json({ error: "Forbidden" }, 403);
   const done = addToCarnet(cid, memberId, decodeURIComponent(c.req.param("key")));
-  if (done === "not_found") return c.json({ error: "Not found" }, 404);
-  if (done === "own") return c.json({ error: "own" }, 409);
-  if (done === "not_an_article") return c.json({ error: "not_an_article" }, 422);
-  return c.json({ queued: true }, 202);
+  if (!done.ok) return c.json({ error: done.error }, done.status);
+  return c.json({ in_carnet: done.carnet }, 201);
 });
 
 export default composer;
