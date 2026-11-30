@@ -18,7 +18,7 @@ covers:
   maurice-applications: '2026-11-27'
   maurice-architecture: '2026-11-30'
   maurice-carnet: '2026-11-28'
-  maurice-chat: '2026-11-27'
+  maurice-chat: '2026-11-30'
   maurice-composer: '2026-11-27'
   maurice-data-model: '2026-11-28'
   maurice-docs: '2026-11-27'
