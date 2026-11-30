@@ -1,6 +1,6 @@
 ---
 title: The context composer
-date: '2026-11-27'
+date: '2026-11-30'
 flags: []
 locale: en
 description: Loading notes, books, files, and past conversations into a chat under
@@ -137,5 +137,5 @@ The composer and its **notes / conversations / files** sources are **core and sh
 
 ## Gaps & notes
 
-- **Room context is shared, not per-participant.** The spec is stored per `(conversation, account)` — a seam for private per-participant room context — but today everyone in a [[maurice-households-rooms|room]] shares the loaded context as common ground.
+- **A room has a table** (30 November 2026, `services/composer/roomTable.ts`). In a [[maurice-households-rooms|room]] every item of context is either **put on the table** — in front of everyone, read by Maurice whoever speaks — or **kept** by whoever added it, in their own spec (`composer_specs`, per conversation and member, as before). The app asks which at every addition (*Share with the room* / *Keep for me*); a kept item can be shared later from its card's menu, and then leaves its owner's spec so it is not loaded twice. The table is `room_table` (conversation, item key `<type>:<id>`, the frozen item, who put it there, when). An item on the table is read **where it lives** — the notes, library and files of whoever put it there, not of whoever speaks — and leaves with them when they leave the room. Whoever put it there takes it off, and so does whoever opened the room. A turn in a room carries the table first, under *On the room's table*, each item marked with who put it there, then what the speaker kept, under *Kept by <name> for themselves*, with the instruction not to recite it to the others; alone with Maurice the table is empty and the section reads as it always has. A domain's notes are never an item and never on the table. *Add to my Carnet* on an article of the table gives the member their own copy (`giveSharedArticle`); other kinds have no place of their own in Carnet. Routes: `GET/POST /api/composer/context/:cid/table`, `DELETE …/table/:key`, `POST …/table/:key/carnet`. Mail cannot be put on the table yet: a message is not an item of the composer.
 - **The budget is a fixed 200k, not the model's window.** GLM-5.3 takes a million tokens, Ollama 32k; the tray's gauge doesn't know. Since September the [[maurice-server|engine]] does bound the *conversation history* by the model's real window — but the loaded context is never trimmed or summarised to fit; that's still on the person composing.

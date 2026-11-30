@@ -613,6 +613,38 @@ db.run(`
   )
 `);
 
+// A room's table (30 November 2026): what a participant put in front of
+// everyone, beside what each keeps for themselves in composer_specs. One row
+// per item: the frozen item (same SpecItem shape), who put it there — it is
+// read where it lives, in their notes and library — and when. Maurice reads
+// the table whoever speaks (services/composer/roomTable.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS room_table (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    item_key        TEXT NOT NULL,
+    item_json       TEXT NOT NULL,
+    added_by        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    added_at        TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (conversation_id, item_key)
+  )
+`);
+
+// What happened in a room besides what was said (30 November 2026): an item
+// put on the table or taken off it, someone joining or leaving. Shown in the
+// thread as a line; never sent to a model as if someone had spoken
+// (services/conversationEvents.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS conversation_events (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    actor_id        TEXT REFERENCES users(id) ON DELETE SET NULL,
+    kind            TEXT NOT NULL,
+    data            TEXT NOT NULL DEFAULT '{}',
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_events_convo ON conversation_events(conversation_id, created_at)`);
+
 // ── Specialized Maurices (personas) ─────────────────────────────
 // A "Maurice" is a named, hatted assistant with its own behaviour prompt, model
 // preference, creativity, and a baked-in context bundle. Household-shared: any

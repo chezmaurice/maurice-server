@@ -21,7 +21,9 @@ import {
   conversationToolFamiliesOverride,
   markConversationRead,
   setConversationMaurice,
+  isParticipant,
 } from "../services/conversations";
+import { recordEvent as recordRoomEvent, listEvents } from "../services/conversationEvents";
 import { getUser, getUserByUsername, guestCanReach } from "../services/users";
 import { blockedIdsFor, createAiReplyReport, createReport, isAiReplyReason, isReason, hasBlocked } from "../services/safety";
 import { streamResponse, getHouseholdConfig } from "../services/claude";
@@ -235,7 +237,11 @@ conversations.get("/:id", (c) => {
   // only the owner sees it.
   // A member it is shared with sees it too (`@<owner>/…`), the owner's alone otherwise.
   const entry = convo.entry_ref ? heldEntry(c.get("userId"), convo.id) : null;
-  return c.json({ ...convo, messages, participants, entry });
+  // What happened besides what was said — an item put on the room's table or
+  // taken off, someone joining or leaving (services/conversationEvents.ts).
+  // The app places them among the messages by date; older apps ignore the key.
+  const events = listEvents(convo.id);
+  return c.json({ ...convo, messages, participants, entry, events });
 });
 
 // ── GET /api/conversations/:id/export ───────────────────────────
@@ -318,7 +324,9 @@ conversations.post("/:id/participants", async (c) => {
     return c.json({ error: "Not allowed to add this member" }, 403);
   }
 
+  const already = isParticipant(convo.id, target.id);
   addParticipant(convo.id, target.id, "member");
+  if (!already) recordRoomEvent(convo.id, c.get("userId"), "joined", { member: { id: target.id, display_name: (target as { display_name?: string }).display_name ?? "" } });
   const participants = getParticipants(convo.id);
   publishToRoom(convo.id, { type: "participants", participants });
   // Tell the newly added member's global socket so the conversation shows up in
@@ -354,8 +362,13 @@ conversations.delete("/:id/participants/:memberId", (c) => {
       return c.json({ error: "Only whoever opened the conversation removes someone else", code: "not_owner" }, 403);
     }
   }
+  const gone = getParticipants(convo.id).find((p) => p.member_id === target);
   removeParticipant(convo.id, target);
   closeRoomSockets(convo.id, target);
+  if (gone) {
+    if (target === me) recordRoomEvent(convo.id, me, "left");
+    else recordRoomEvent(convo.id, me, "removed", { member: { id: target, display_name: gone.display_name } });
+  }
   const participants = getParticipants(convo.id);
   publishToRoom(convo.id, { type: "participants", participants });
   return c.json(participants);
@@ -368,6 +381,7 @@ conversations.post("/:id/leave", (c) => {
   if (!convo) return c.json({ error: "Not found" }, 404);
   removeParticipant(convo.id, c.get("userId"));
   closeRoomSockets(convo.id, c.get("userId"));
+  recordRoomEvent(convo.id, c.get("userId"), "left");
   publishToRoom(convo.id, { type: "participants", participants: getParticipants(convo.id) });
   return c.json({ ok: true });
 });

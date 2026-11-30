@@ -12,6 +12,7 @@ import { narrowCorpusResults } from "./corpusResults";
 import { newSearchLedger, allowSearch, recordSearch, filterMissNotice, type SearchLedger } from "./searchBudget";
 import { McpSession, type McpTool } from "./mcpClient";
 import { resolveToText, resolveAttachments, getSpec } from "./composer/specs";
+import { resolveTableToText, resolveTableAttachments, tableItemsWithOwner } from "./composer/roomTable";
 import { noteComposer, noteTool, startReview } from "./reviewFooter";
 import { attachPeople, fichesForExchanges } from "./personContext";
 import { resolveBookItem } from "./composer/weights";
@@ -211,7 +212,7 @@ function buildRoomSystemPrompt(conversationId: string, summonerName: string, ima
   let prompt = `You are Maurice, a household AI assistant, present in a shared room with: ${names.join(", ")}.`;
   prompt += ` Several people talk to each other here; each human message is prefixed with the speaker's name (e.g. "Alex: ..."). You are not the medium of their conversation — you are a participant they summon with @claude or @maurice.`;
   prompt += ` You were just summoned by ${summonerName}. Respond to the room. Address people by name when it helps; keep replies concise and warm.`;
-  prompt += ` Anything loaded into this conversation's context — notes, books, past conversations — is shared with everyone in the room; treat it as common ground and discuss it openly with whoever asks, no matter who added it. Stay grounded in what was actually said and in that shared context, and don't invent things people didn't say.`;
+  prompt += ` What the participants put on the room's table — notes, articles, books, files, past conversations — is shared with everyone; treat it as common ground and discuss it openly with whoever asks, no matter who put it there. What the person speaking loaded for themselves is theirs: use it to answer them without reciting it to the others. Stay grounded in what was actually said and in that material, and don't invent things people didn't say.`;
   prompt += FOLLOW_THE_THREAD;
   if (images) prompt += IMAGE_DIRECTIVES;
   prompt += TOOL_DATA_DIRECTIVE;
@@ -1596,19 +1597,30 @@ async function* streamTurn(
  *  of its own, and a model that does not know the id guesses one or looks the
  *  book up again every turn. Says how the calibre tools number chapters, so
  *  "chapter 3" means the same thing in the prompt, the tools and the book. */
+function contextItems(
+  memberId: string,
+  conversationId: string,
+  maurice: { context: any[] } | null,
+): { memberId: string; item: any }[] {
+  return [
+    ...(maurice?.context ?? []).map((item) => ({ memberId, item })),
+    ...tableItemsWithOwner(conversationId),
+    ...getSpec(memberId, conversationId).items.map((item) => ({ memberId, item })),
+  ];
+}
+
 function loadedBooks(
   memberId: string,
   conversationId: string,
   maurice: { context: any[] } | null,
 ): string[] {
-  const items = [...(maurice?.context ?? []), ...getSpec(memberId, conversationId).items];
   const seen = new Set<string>();
   const lines: string[] = [];
-  for (const it of items) {
+  for (const { memberId: reader, item: it } of contextItems(memberId, conversationId, maurice)) {
     if (it.type !== "book") continue;
     if (seen.has(String(it.id))) continue;
     seen.add(String(it.id));
-    const r = resolveBookItem(memberId, it);
+    const r = resolveBookItem(reader, it);
     if (r.missing) continue;
     const rep = r.representation === "full" ? "full text" : "chapter summaries";
     lines.push(`- **${r.title}** — calibre book_id ${it.id}; ${r.visibleCount} chapters; loaded as ${rep}.`);
@@ -1625,14 +1637,13 @@ function trackedBooks(
   conversationId: string,
   maurice: { context: any[] } | null,
 ): string[] {
-  const items = [...(maurice?.context ?? []), ...getSpec(memberId, conversationId).items];
   const seen = new Set<string>();
   const lines: string[] = [];
-  for (const it of items) {
+  for (const { memberId: reader, item: it } of contextItems(memberId, conversationId, maurice)) {
     if (it.type !== "book" || it.scope?.mode !== "progress") continue;
     if (seen.has(String(it.id))) continue;
     seen.add(String(it.id));
-    const r = resolveBookItem(memberId, it);
+    const r = resolveBookItem(reader, it);
     if (r.missing) continue;
     const at = r.progressChapter ?? -1;
     const held = r.progressPaused
@@ -1682,15 +1693,37 @@ function trackedBooks(
           loaded.push(i);
         }
       };
+      // A room's table first (services/composer/roomTable.ts): the same for
+      // whoever speaks, so it sits in the cached prefix; each item read in the
+      // notes of whoever put it there. Then what this speaker keeps for
+      // themselves. Alone with Maurice the table is empty and the section
+      // reads as it always has.
       if (maurice) pushItems(resolveMauriceContext(memberId, maurice).items);
+      const table = resolveTableToText(conversationId).filter((i) => !seen.has(`${i.type}:${i.id}`));
+      for (const i of table) seen.add(`${i.type}:${i.id}`);
+      const shared = blocks.splice(0);
+      const own: { type: string; id: string | number }[] = loaded.splice(0);
       pushItems(resolveToText(memberId, conversationId).items);
-      const block = blocks.join("\n\n———\n\n");
-      if (block.trim()) {
+      own.push(...loaded);
+      const sharedBlock = [...shared, ...table.map((i) => i.text)].join("\n\n———\n\n");
+      const ownBlock = blocks.join("\n\n———\n\n");
+      if (table.length) {
         systemPrompt +=
-          `\n\n## Loaded context\nThe following material has been loaded into this conversation${maurice ? ` (some baked into ${maurice.name})` : ""}. Treat it as authoritative background and draw on it when relevant.\n\n${block}`;
-        // What in a loaded person fiche the member has not confirmed yet.
-        systemPrompt += noteComposer(conversationId, memberId, loaded);
+          `\n\n## On the room's table\nWhat the participants put in front of everyone${maurice ? ` (and what is baked into ${maurice.name})` : ""}. It is common ground: draw on it for whoever asks, whoever put it there.\n\n${sharedBlock}`;
+        if (ownBlock.trim()) {
+          systemPrompt +=
+            `\n\n## Kept by ${userDisplayName} for themselves\n${userDisplayName}, who is speaking, loaded this for their own questions and did not put it on the table. Use it to answer them; everyone in the room reads your answer, so do not reproduce it at length.\n\n${ownBlock}`;
+        }
+      } else {
+        const block = [...shared, ...blocks].join("\n\n———\n\n");
+        if (block.trim()) {
+          systemPrompt +=
+            `\n\n## Loaded context\nThe following material has been loaded into this conversation${maurice ? ` (some baked into ${maurice.name})` : ""}. Treat it as authoritative background and draw on it when relevant.\n\n${block}`;
+        }
       }
+      // What in a loaded person fiche the member has not confirmed yet — of
+      // their own fiches, not of those someone else put on the table.
+      if (own.length) systemPrompt += noteComposer(conversationId, memberId, own);
 
       // Every loaded book, named with its calibre id: the chapters above are
       // bare text, and the tools want the id. Chapter numbers are the ones a
@@ -1750,6 +1783,7 @@ function trackedBooks(
         }
       };
       if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice));
+      pushAtt(resolveTableAttachments(conversationId));
       pushAtt(resolveAttachments(memberId, conversationId));
       attachBinaries(messages, attachments);
     } catch (err) {
