@@ -74,6 +74,8 @@ describe("an article shared in the conversation", () => {
     const ref = getConversation(id, ZOE)!.entry_ref as string;
     expect(ref).toMatch(/^articles\/fr\//);
     expect(kept.kept_path).toBe(ref);
+    // The card at the head of the thread can open the page it came from.
+    expect(sug.heldEntry(ZOE, id)).toMatchObject({ ref, title: "Sols vivants", url: "https://example.org/sols-2" });
     const slug = ref.split("/")[2]!;
     expect(followed).toEqual([slug]);
     const frags = path.join(root, "articles/fr", `${slug}-fiche`, "_fragments");

@@ -213,12 +213,15 @@ function sharedWithMember(ownerId: string, e: GardenEntry, memberId: string): bo
 }
 
 /** What the Maurice app shows of the entry a conversation is held from: the
- *  first row of its Carnet drawer, which opens the entry in Carnet. Shown to
+ *  card at the head of its thread, which opens the entry in Carnet — or, for
+ *  an article, its page in the browser (`url`, with the publication and the
+ *  excerpt the card shows). Shown to
  *  whoever reaches the entry: its owner (`ref` is then theirs), or a member it
  *  is shared with (`ref` is `@<owner>/…`, Carnet's id for it) — the friend in
  *  a conversation given from another household, say. Null for anyone else. */
 export function heldEntry(viewerId: string, conversationId: string): {
   ref: string; collection: string; title: string; image: string | null; web_path: string | null;
+  url: string | null; site: string | null; description: string | null;
 } | null {
   const convo = getConversation(conversationId, viewerId);
   const held = convo?.entry_ref;
@@ -237,7 +240,26 @@ export function heldEntry(viewerId: string, conversationId: string): {
     ref: mine ? refOf(entry) : `@${ownerRow.username}/${refOf(entry)}`, collection: entry.collection, title: entry.title,
     image: openImage(garden, entry.image),
     web_path: mine ? entry.card?.web_path ?? entry.fiche?.web_path ?? null : null,
+    ...sourceOf(garden, entry),
   };
+}
+
+/** Where an entry came from on the web, from its fiche's `meta`: the page an
+ *  article was saved from, its publication, its excerpt. Nulls for an entry
+ *  with no page of origin (a book, a note). */
+function sourceOf(garden: GardenRef, entry: GardenEntry): { url: string | null; site: string | null; description: string | null } {
+  const none = { url: null, site: null, description: null };
+  if (!entry.fiche) return none;
+  let meta: Record<string, unknown> = {};
+  try {
+    meta = (parseFiche(fs.readFileSync(path.join(garden.root, entry.fiche.file), "utf-8"))?.frontmatter.meta ?? {}) as Record<string, unknown>;
+  } catch {
+    return none;
+  }
+  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const url = text(meta.url);
+  if (!url || !/^https?:\/\//i.test(url)) return none;
+  return { url, site: text(meta.publication), description: text(meta.excerpt) };
 }
 
 /**
