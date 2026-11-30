@@ -48,6 +48,8 @@ import dictation from "./src/routes/dictation";
 import webAdmin from "./src/routes/web-admin";
 import webLogin from "./src/routes/web-login";
 import composer from "./src/routes/composer";
+import links from "./src/routes/links";
+import { linkImagesDir } from "./src/services/linkCards";
 import gardens from "./src/routes/gardens";
 import gardenTools from "./src/routes/gardenTools";
 import { localiseRemoteImages } from "./src/services/gardenImages";
@@ -538,6 +540,19 @@ app.get("/api/images/:filename", async (c) => {
   });
 });
 
+// ── A link card's cover (services/linkCards.ts) ──────────────
+// No session asked, like avatars, so the apps' image views load it: a cover is
+// a public page's own picture, named by a hash of its address.
+app.get("/api/link-images/:name", (c) => {
+  const name = c.req.param("name");
+  if (!/^[0-9a-f]{32}\.jpg$/.test(name)) return c.json({ error: "Not found" }, 404);
+  const path = join(linkImagesDir, name);
+  if (!existsSync(path)) return c.json({ error: "Not found" }, 404);
+  return new Response(readFileSync(path), {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff" },
+  });
+});
+
 // ── Serve member avatars (no auth, like images, so AsyncImage can load them) ──
 
 app.get("/api/avatars/:filename", (c) => {
@@ -659,6 +674,7 @@ app.get("/api/web-themes", (c) => {
 // ── Data-API routes (Calibre, articles, the media in the notes) ──
 
 app.route("/api/v1/composer", composer);
+app.route("/api/v1/links", links);
 app.route("/api/v1/calibre", calibre);
 app.route("/api/v1/articles", articlesScrape);
 app.route("/api/v1/garden/articles", gardenArticles);

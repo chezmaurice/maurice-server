@@ -1,3 +1,4 @@
+import { cardsForMessage } from "../services/linkCards";
 import { requestOrigin } from "../../lib/requestOrigin";
 import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth";
@@ -578,7 +579,10 @@ conversations.post("/:id/messages", async (c) => {
 
     // Persist the user message (authored by the sender) and fan it out live to
     // every other participant's socket.
-    const stored = addMessage(convoId, "user", messageContent, { authorId: userId });
+    // The addresses the app drew a card for: read by now (the composer asked
+    // for each while it was being written), kept with the message.
+    const links = await cardsForMessage(reqBody.links, messageContent);
+    const stored = addMessage(convoId, "user", messageContent, { authorId: userId, links });
     autoTitle(convoId);
     // An article shared from the app's share sheet is offered at once, behind
     // the Carnet mark, as an entry of the member's garden (entrySuggestions.ts).

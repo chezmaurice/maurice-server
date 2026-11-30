@@ -645,6 +645,29 @@ db.run(`
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_events_convo ON conversation_events(conversation_id, created_at)`);
 
+// A link's card (30 November 2026): what the household's server read of an
+// address a member pasted or shared — title, site, cover — once for everyone,
+// keyed by the address's canonical form (services/linkCards.ts). `html` is the
+// page as Safari rendered it, when it came from the share sheet: adding the
+// article to a Carnet from the card then keeps the text the member read, past
+// a paywall a server fetch would meet. A message carries the cards it was
+// sent with in `messages.links`.
+db.run(`
+  CREATE TABLE IF NOT EXISTS link_previews (
+    url_key     TEXT PRIMARY KEY,
+    url         TEXT NOT NULL,
+    canonical   TEXT NOT NULL DEFAULT '',
+    title       TEXT NOT NULL DEFAULT '',
+    site        TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    image       TEXT,
+    html        TEXT,
+    read        INTEGER NOT NULL DEFAULT 1,
+    fetched_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+try { db.run(`ALTER TABLE messages ADD COLUMN links TEXT`); } catch {}
+
 // ── Specialized Maurices (personas) ─────────────────────────────
 // A "Maurice" is a named, hatted assistant with its own behaviour prompt, model
 // preference, creativity, and a baked-in context bundle. Household-shared: any

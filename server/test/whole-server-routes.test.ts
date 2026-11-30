@@ -49,6 +49,7 @@ const PUBLIC: Record<string, string> = {
   // Pictures, by name: the apps load them without a header.
   "GET /api/images/:filename": "a generated picture, by its unguessable file name",
   "GET /api/avatars/:filename": "a member's avatar, by file name",
+  "GET /api/link-images/:name": "a link card's cover: a public page's picture, named by a hash of its address",
   "GET /api/garden-images/:member/*": "a picture of a garden entry, by its path",
 };
 

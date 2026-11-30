@@ -72,6 +72,11 @@ export function entryFace(ownerId: string, item: { type: string; id: string | nu
 
 const webPath = (e: GardenEntry | null) => e?.card?.web_path ?? e?.fiche?.web_path ?? null;
 
+/** An entry of the member's own, as Carnet and their garden name it. */
+export function ownEntryCarnet(memberId: string, collection: string, locale: string, slug: string): InCarnet {
+  return { ref: `${collection}/${locale}/${slug}`, web_path: webPath(entryIn(memberId, collection, locale, slug)) };
+}
+
 /** Where the viewer has this entry in their own Carnet, or null. */
 export function inCarnet(viewerId: string, ownerId: string, face: EntryFace): InCarnet | null {
   const { collection, locale, slug } = face;

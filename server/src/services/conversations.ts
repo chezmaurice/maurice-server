@@ -1,3 +1,4 @@
+import type { LinkCard } from "./linkCards";
 import db from "../db";
 import { shownUsage, type TurnUsage } from "./pricing";
 import { recordSpend } from "./budget";
@@ -64,6 +65,8 @@ export interface Message {
   /** what this turn cost — token counts + priced figure, or null. Same
    *  JSON-TEXT-column treatment as `data`. */
   usage: TurnUsage | null;
+  /** the link cards a member's message was sent with (services/linkCards.ts), or null */
+  links: LinkCard[] | null;
   created_at: string;
 }
 
@@ -71,7 +74,7 @@ export interface Message {
  *  once here so every consumer (REST detail, WS publish, the done path) gets
  *  real objects. */
 function hydrateMessage(m: any): Message {
-  for (const field of ["data", "usage"] as const) {
+  for (const field of ["data", "usage", "links"] as const) {
     if (typeof m?.[field] === "string") {
       try {
         m[field] = JSON.parse(m[field]);
@@ -395,7 +398,7 @@ export function getMessages(conversationId: string): Message[] {
   return (
     db
       .query(
-        `SELECT id, conversation_id, role, content, model, author_id, maurice_id, data, usage, created_at
+        `SELECT id, conversation_id, role, content, model, author_id, maurice_id, data, usage, links, created_at
          FROM messages WHERE conversation_id = ?
          ORDER BY created_at`
       )
@@ -438,15 +441,18 @@ export function addMessage(
     /** whose turn it was — the member the ledger charges it to. In a room,
      *  the one who sent the message Maurice answered. */
     spenderId?: string | null;
+    /** the link cards a member's message is sent with */
+    links?: LinkCard[] | null;
   } = {}
 ): Message {
   const id = crypto.randomUUID();
   const dataJson = opts.data && opts.data.length ? JSON.stringify(opts.data) : null;
   const usageJson = opts.usage ? JSON.stringify(opts.usage) : null;
+  const linksJson = opts.links && opts.links.length ? JSON.stringify(opts.links) : null;
   db.run(
-    `INSERT INTO messages (id, conversation_id, role, content, model, author_id, maurice_id, data, usage)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, conversationId, role, content, opts.model ?? null, opts.authorId ?? null, opts.mauriceId ?? null, dataJson, usageJson]
+    `INSERT INTO messages (id, conversation_id, role, content, model, author_id, maurice_id, data, usage, links)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, conversationId, role, content, opts.model ?? null, opts.authorId ?? null, opts.mauriceId ?? null, dataJson, usageJson, linksJson]
   );
 
   // Touch conversation updated_at
