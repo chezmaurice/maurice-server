@@ -29,8 +29,8 @@ covers:
   maurice-personas-hats: '2026-09-19'
   maurice-server: '2026-12-27'
   maurice-shared-gardens: '2026-11-29'
-  maurice-tools: '2026-12-30'
-  maurice-web-garden: '2026-12-23'
+  maurice-tools: '2026-11-30'
+  maurice-web-garden: '2026-11-29'
 ---
 
 # Maurice — the digest

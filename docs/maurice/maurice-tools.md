@@ -1,6 +1,6 @@
 ---
 title: The MCP tool ecosystem
-date: '2026-12-30'
+date: '2026-11-30'
 flags: []
 locale: en
 description: 'The gateway that gives Maurice his capabilities: discovery, per-member
