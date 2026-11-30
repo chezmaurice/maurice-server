@@ -19,7 +19,7 @@
     "astro": "^7.4.13",
     "d3-hierarchy": "^3.1.2",
     "lucide": "^0.577.0",
-    "marked": "^17.0.4",
+    "marked": "^18.3.0",
     "rehype-parse": "^9.0.1",
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
