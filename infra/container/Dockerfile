@@ -24,7 +24,7 @@
 FROM oven/bun:1.3-debian AS bun
 # Node from its own image, at a pinned release: the garden engine's framework
 # (Astro 7) wants 22.23.4 or later, and Ubuntu 26.04 ships 22.22.
-FROM node:22.23.5-bookworm-slim AS node
+FROM node:26.13.1-bookworm-slim AS node
 
 # ═════════════════════════════════════════════════════════════════════════════
 # base — runtimes and dependencies. No application code, no Calibre.
