@@ -347,11 +347,16 @@ function prepare(opts: ExportOptions): Prepared {
     // The gardens root is `gardens/` in the archive whatever it is called on
     // disk (a source checkout keeps it at web/gardens). Two rules, because a
     // directory entry is `name/` and its files `name/…`, and neither tar
-    // offers one anchored pattern that both dialects accept.
+    // offers one anchored pattern that both dialects accept. bsdtar's -s takes
+    // `|old|new|`; GNU tar's --transform takes a sed expression, `s|old|new|`,
+    // and refuses the first form.
     const gname = basename(gardensDir);
     if (hasGardens && gname !== "gardens") {
-      const flag = flavor === "bsd" ? "-s" : "--transform";
-      tarArgs.push(flag, `|^${gname}/|gardens/|`, flag, `|^${gname}$|gardens|`);
+      const bsd = flavor === "bsd";
+      const flag = bsd ? "-s" : "--transform";
+      const s = bsd ? "" : "s";
+      const g = gname.replace(/[.[\]\\^$*+?()|]/g, "\\$&");
+      tarArgs.push(flag, `${s}|^${g}/|gardens/|`, flag, `${s}|^${g}$|gardens|`);
     }
     tarArgs.push("-C", staging, "manifest.json", "maurice.db", ...(dataDbs.length ? ["data"] : []), ...(mailDbs.length ? ["mail"] : []));
     if (live.length) tarArgs.push("-C", appDir, ...live);
