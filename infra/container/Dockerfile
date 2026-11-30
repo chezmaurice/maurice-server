@@ -77,14 +77,13 @@ ENV VIRTUAL_ENV=/opt/venv
 RUN python3 -m venv "$VIRTUAL_ENV"
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
-# Copied with the repo layout preserved, so the relative `-r ../../tools/…`
-# lines in infra/container/requirements.txt resolve and the container's dep set
-# cannot drift from the Mac's.
-COPY tools/mcp_gateway/requirements.txt tools/mcp_gateway/requirements-tools.txt /build/tools/mcp_gateway/
-COPY tools/corpus/requirements.txt /build/tools/corpus/
-COPY infra/container/requirements.txt /build/infra/container/
+# Every package at one exact version, with the hashes of its files
+# (scripts/lock-python.sh writes the list from infra/container/requirements.txt
+# and the three files it includes): --require-hashes refuses anything the list
+# does not name, and any file that is not the one that was locked.
+COPY infra/container/requirements.lock /build/infra/container/
 RUN pip install --no-cache-dir --upgrade pip \
- && pip install --no-cache-dir -r /build/infra/container/requirements.txt
+ && pip install --no-cache-dir --require-hashes -r /build/infra/container/requirements.lock
 
 # Calibre-Web, in an environment of its own: the ceilings it puts on pypdf,
 # cryptography, tornado and certifi stay its own business and hold nothing

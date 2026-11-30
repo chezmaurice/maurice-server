@@ -2,9 +2,8 @@ name: Dependency audit
 
 # Known defects in what the project installs: once a week, and whenever a
 # lockfile or a requirements file changes on main. GitHub's own alerts read
-# lockfiles only; the Python requirements are ranges, so nothing there is seen
-# unless the set is resolved the way the image resolves it — which is what the
-# Python job does.
+# lockfiles only; the Python job reads the locked list the image is built from
+# (infra/container/requirements.lock).
 #
 # Three jobs fail the run: the server's packages, the web garden's, and the
 # tools' Python environment. One only reports, for a written reason:
@@ -21,6 +20,7 @@ on:
       - "web/package.json"
       - "web/package-lock.json"
       - "**/requirements*.txt"
+      - "infra/container/requirements.lock"
       - "infra/container/Dockerfile"
       - ".github/workflows/dependency-audit.yml"
   schedule:
@@ -61,19 +61,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install what the image installs
-        run: |
-          python3 -m venv /tmp/tools
-          /tmp/tools/bin/pip install --quiet --upgrade pip
-          /tmp/tools/bin/pip install --quiet -r infra/container/requirements.txt
-      - name: Audit
+      - name: Audit what the image installs
+        # The locked list itself (infra/container/requirements.lock), which the
+        # image installs with --require-hashes: nothing is resolved here.
         # Ignored, with the reason: oauthlib is held below 4 by tweepy, which
         # only the private social tool uses; no public or hosted build runs it.
         run: |
           python3 -m venv /tmp/audit
           /tmp/audit/bin/pip install --quiet "pip-audit==${PIP_AUDIT_VERSION}"
           /tmp/audit/bin/pip-audit --progress-spinner off \
-            --path "$(/tmp/tools/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
+            --requirement infra/container/requirements.lock --require-hashes --disable-pip \
             --ignore-vuln CVE-2026-49272 --ignore-vuln PYSEC-2026-4114
 
   web:
