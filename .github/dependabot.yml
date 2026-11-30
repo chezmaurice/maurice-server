@@ -1,0 +1,35 @@
+# Dependency updates, proposed as pull requests once a week. Nothing is
+# updated by itself: each proposal is merged, or not, by hand, and the
+# workflows run on it first.
+#
+# Not here: the Python packages of the image. Their versions are written in
+# infra/container/requirements.lock by scripts/lock-python.sh, a form
+# Dependabot does not read; the weekly dependency audit reports a known defect
+# in one of them, and the list is updated with the script.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: bun
+    directory: /server
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      server-minor: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      web-minor: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: [/infra/container, /tools/corpus]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 2
