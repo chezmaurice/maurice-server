@@ -46,7 +46,7 @@ def install():
     hook = os.path.join(hooks, 'pre-push')
     with open(hook, 'w') as f:
         f.write('#!/bin/sh\n# Installed by scripts/check-personal-data.py --install\nexec python3 "$(git rev-parse --show-toplevel)/scripts/check-personal-data.py"\n')
-    os.chmod(hook, 0o755)
+    os.chmod(hook, 0o700)  # run by git as its owner; nobody else needs it
     subprocess.run(['git', 'config', 'core.hooksPath', '.githooks'], check=True, cwd=ROOT)
     print('pre-push hook installed (.githooks/pre-push)')
 
