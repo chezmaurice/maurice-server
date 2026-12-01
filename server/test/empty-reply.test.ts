@@ -14,6 +14,10 @@ const { createConversation, getMessages } = await import("../src/services/conver
 const { _resetTurns } = await import("../src/services/turns");
 
 const MEMBER = "empty-reply-member";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(MEMBER);
 let auth = "";
 const realFetch = globalThis.fetch;
 let saved: Record<string, unknown> | null = null;

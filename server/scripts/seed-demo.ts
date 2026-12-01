@@ -47,6 +47,7 @@ if (!process.env.MAURICE_GARDENS_DIR) {
 // Importing db runs the schema migrations against MAURICE_DATA_DIR.
 import db from "../src/db";
 import { createUser } from "../src/services/users";
+import { setConsent } from "../src/services/aiConsent";
 import { saveAvatar } from "../src/services/avatars";
 import { updateHousehold } from "../src/services/users";
 import { createMaurice } from "../src/services/maurices";
@@ -93,6 +94,13 @@ wireAvatar(theo.id, "theo.png");
 wireAvatar(mei.id, "mei.png");
 wireAvatar(kenji.id, "kenji.png");
 const everyone = [hana.id, theo.id, mei.id, kenji.id];
+// The fictional members have said yes to the household's providers: the server
+// sends nothing of a member to one without it (services/aiConsent.ts), and the
+// night's work above runs on DeepSeek at Scaleway.
+{
+  const named = (db.query(`SELECT DISTINCT provider FROM models WHERE provider IS NOT NULL`).all() as { provider: string }[]).map((r) => r.provider);
+  for (const id of everyone) setConsent(id, "accepted", [...new Set(["scaleway", ...named])]);
+}
 console.log("✓ 4 members + avatars");
 
 // ── Théo's garden notes (the prior context) ─────────────────────────────────

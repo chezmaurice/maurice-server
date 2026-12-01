@@ -27,6 +27,10 @@ const KID = "opened-kid";
 const GUEST = "opened-guest";
 const BOSS = "opened-admin";
 
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(ANNA, KID, GUEST, BOSS);
+
 let events: Array<{ topic: string; event: any }> = [];
 let sockets = new Set<string>();
 

@@ -18,6 +18,10 @@ const { setPinnedModel } = await import("../src/services/ancillary");
 const { setRoomPublisher, setSubscriberCount } = await import("../src/services/roomBus");
 
 const THEO = "demo-theo-test";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(THEO);
 const NIGHT = "deepseek-v4-flash-0731";
 const TODAY = new Date("2026-09-19T12:00:00Z");
 

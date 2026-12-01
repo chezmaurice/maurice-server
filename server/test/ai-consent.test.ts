@@ -30,8 +30,11 @@ afterAll(() => {
   db.run(`DELETE FROM models WHERE id = 'consent-test-model'`);
 });
 
-test("a member with no answer on file is let through, so apps that do not ask yet keep working", () => {
-  expect(aiAllowed(MEMBER.id, "scaleway")).toBe(true);
+test("a member with no answer on file is refused: silence is not a yes", () => {
+  expect(aiAllowed(MEMBER.id, "scaleway")).toBe(false);
+  expect(aiAllowed(MEMBER.id, "anthropic")).toBe(false);
+  expect(aiAllowed(MEMBER.id, "ollama")).toBe(true);
+  expect(uncovered(MEMBER.id, ["scaleway", "ollama"])).toEqual(["scaleway"]);
 });
 
 test("a no stops every provider outside the house, and never a local model", () => {
@@ -119,7 +122,7 @@ test("a no is held by the server: background work for the member is refused befo
   expect((err as InstanceType<typeof AncillaryError>).status).toBe(403);
 });
 
-// ── A yes is to named providers: one that appears later asks again (INV-IA-02) ──
+// ── Silence is not a yes, and a yes is to named providers (INV-IA-01, INV-IA-02) ──
 
 /** Runs `work` with the network replaced by a counter: what would have left the house. */
 async function sent(work: () => Promise<unknown>): Promise<{ calls: number; error: unknown }> {
@@ -133,6 +136,28 @@ async function sent(work: () => Promise<unknown>): Promise<{ calls: number; erro
 
 const background = (model: string) => () => ancillaryComplete({
   invocation: "conversation_summary", memberId: MEMBER.id, model, prompt: "hi", maxTokens: 16,
+});
+
+test("a member who never answered: no dictation clip and no background work leave the house", async () => {
+  db.run(`UPDATE households SET scaleway_api_key = 'sk-test' WHERE id = 'default'`);
+  process.env.MAURICE_DICTATION_ENGINE = "scaleway";
+
+  const info = await (await dictation.request("/", { headers: auth })).json() as any;
+  expect(info.allowed).toBe(false);
+
+  const clip = await sent(async () => {
+    const res = await dictation.request("/?duration=2", {
+      method: "POST", headers: { ...auth, "Content-Type": "audio/mp4" }, body: new Uint8Array(16),
+    });
+    expect(res.status).toBe(403);
+  });
+  expect(clip.error).toBe(null);
+  expect(clip.calls).toBe(0);
+
+  const work = await sent(background("consent-test-model"));
+  expect(work.error).toBeInstanceOf(AncillaryError);
+  expect((work.error as InstanceType<typeof AncillaryError>).status).toBe(403);
+  expect(work.calls).toBe(0);
 });
 
 test("a provider that appears after the yes is not covered by it: refused until the member is asked again", async () => {

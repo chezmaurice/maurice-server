@@ -28,6 +28,10 @@ const { setRoomPublisher, setSubscriberCount } = await import("../src/services/r
 
 const MAILY = "mail-maily";
 const FOLLOW = "mail-follow";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(MAILY, FOLLOW);
 const NIGHT = "deepseek-v4-flash-0731";
 const TODAY = new Date("2026-09-27T12:00:00Z");
 const GARDENS = mkdtempSync(join(tmpdir(), "maurice-domain-mail-"));

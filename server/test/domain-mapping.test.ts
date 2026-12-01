@@ -33,6 +33,10 @@ const ANNA = "map-anna";
 const KID = "map-kid";
 const GUEST = "map-guest";
 const BEN = "map-ben";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(ANNA, KID, GUEST, BEN);
 const NIGHT = "deepseek-v4-flash-0731";
 const TODAY = new Date("2026-09-19T12:00:00Z");
 

@@ -9,6 +9,10 @@ const db = (await import("../src/db")).default;
 const route = (await import("../src/routes/ancillary")).default;
 const { ancillaryModel, isAncillaryInvocation, setPinnedModel, recommendedModel } = await import("../src/services/ancillary");
 
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree("av-lea");
+
 const LOCAL = { Host: "localhost", "Content-Type": "application/json" };
 const PIXEL = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQ==";
 const realFetch = globalThis.fetch;

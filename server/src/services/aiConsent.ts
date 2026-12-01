@@ -12,9 +12,9 @@
  * facts) and no server dictation on a provider outside the house. A local
  * model needs no consent — nothing leaves the machine.
  *
- * A member with no answer on file is let through: the apps that do not ask
- * yet (Android, the web) must keep working, and the iOS and macOS apps never
- * send before they have asked.
+ * A member with no answer on file is refused like one who said no: silence
+ * is not a yes. The rule does not rest on a client asking first — a client
+ * that never asks gets no outside provider for its member until one does.
  */
 import db from "../db";
 
@@ -102,8 +102,7 @@ export function setConsent(userId: string, status: ConsentStatus, providers: str
 export function aiAllowed(userId: string | null | undefined, provider: string | null | undefined): boolean {
   if (!userId || isLocalProvider(provider)) return true;
   const rec = getConsent(userId);
-  if (!rec) return true;
-  if (rec.status === "declined") return false;
+  if (!rec || rec.status === "declined") return false;
   return rec.providers.includes(provider!);
 }
 

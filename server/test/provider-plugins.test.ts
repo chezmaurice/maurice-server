@@ -20,6 +20,10 @@ const webAdmin = (await import("../src/routes/web-admin")).default;
 
 const ADMIN = "pp-admin";
 const ANNA = "pp-anna";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(ADMIN, ANNA);
 const MODEL = "fake-plugin-model";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-plugin-"));
 const realFetch = globalThis.fetch;

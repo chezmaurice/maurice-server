@@ -13,6 +13,10 @@ const { createConversation, getMessages } = await import("../src/services/conver
 const { currentTurn, _resetTurns } = await import("../src/services/turns");
 
 const MEMBER = "turn-member";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(MEMBER, "turn-other");
 let auth = "";
 
 beforeAll(() => {

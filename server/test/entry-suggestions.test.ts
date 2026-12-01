@@ -23,6 +23,10 @@ const { createConversation, addParticipant, listConversations, deleteConversatio
 
 const ANNA = "es-anna";
 const BEN = "es-ben";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(ANNA, BEN);
 const root = path.join(TMP, ANNA);
 let annaAuth = "";
 let benAuth = "";
@@ -899,8 +903,15 @@ describe("what the member typed", () => {
         expect(res.status).toBe(403);
         expect(((await res.json()) as any).code).toBe("ai_consent_required");
       }
-    } finally {
+      // No answer on file is no yes either.
       db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [ANNA]);
+      const silent = await typed("Hannah Arendt");
+      if (!local) {
+        expect(silent.status).toBe(403);
+        expect(((await silent.json()) as any).code).toBe("ai_consent_required");
+      }
+    } finally {
+      (await import("./_consent")).agree(ANNA);
     }
     try {
       setHouseholdMonthlyBudget(0);

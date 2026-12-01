@@ -33,6 +33,10 @@ const { setRoomPublisher, setSubscriberCount } = await import("../src/services/r
 const { getMaurice } = await import("../src/services/maurices");
 
 const ANNA = "seed-anna";
+
+// These members said yes to the providers: consent is not this suite's subject.
+const { membersAgree } = await import("./_consent");
+membersAgree(ANNA);
 const NIGHT = "deepseek-v4-flash-0731";
 const TODAY = new Date("2026-09-19T12:00:00Z");
 
