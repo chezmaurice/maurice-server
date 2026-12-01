@@ -19,14 +19,16 @@
 # to install on the host, nothing that could write to a household by mistake.
 # The repository is one per host (backup.env names it) and the snapshots are
 # tagged by household, so `restic snapshots --host maurice-example` is one
-# household's history. Retention is 14 daily, 8 weekly, 12 monthly.
+# household's history. This host's key cannot delete there (the bucket's
+# policy, ops/backup-bucket.sh) but for restic's locks: retention — 14 daily,
+# 8 weekly, 12 monthly — and a household's erasure run from the operator's
+# Mac (`ops/backup.sh prune`, `forget-household`).
 set -uo pipefail
 
 DIR="${MAURICE_REMOTE_DIR:-/opt/maurice}"
 ENV_FILE="$DIR/backup.env"
 STATE="$DIR/backups"
 RESTIC_IMAGE="${RESTIC_IMAGE:-restic/restic:0.18.1}"
-KEEP=(--keep-daily 14 --keep-weekly 8 --keep-monthly 12)
 
 say() { printf '%s [backup] %s\n' "$(date -Is)" "$*"; }
 [ -r "$ENV_FILE" ] || { say "✗ $ENV_FILE is missing (ops/backup.sh install <host>)"; exit 2; }
@@ -113,8 +115,6 @@ backup_one() { # <name>
   else
     say "$name: ✗ restic backup failed"; return 1
   fi
-  restic "$RESTIC_IMAGE" forget --host "$container" "${KEEP[@]}" --quiet \
-    || say "$name: ! forget failed (snapshots kept; prune next time)"
 }
 
 names=("$@")
@@ -132,10 +132,7 @@ restic "$RESTIC_IMAGE" cat config >/dev/null 2>&1 || restic "$RESTIC_IMAGE" init
 failed=0
 for n in "${names[@]}"; do backup_one "$n" || failed=$((failed + 1)); done
 
-# Space is reclaimed once a run, for every household at once — pruning per
-# household would rewrite the same pack files several times. Sundays add a
-# structural check of the repository.
-restic "$RESTIC_IMAGE" prune --quiet || say "! prune failed"
+# Sundays add a structural check of the repository (it reads; it deletes nothing).
 if [ "$(date +%u)" = 7 ]; then
   restic "$RESTIC_IMAGE" check --quiet && say "weekly check ✓" || say "! weekly check failed"
 fi
