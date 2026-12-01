@@ -82,6 +82,12 @@ snapshot_dbs() { # <container>
 
 backup_one() { # <name>
   local name="$1" container="maurice-$1" volume="maurice-$1_home"
+  # A throwaway instance (the App Review ones) says so in its env file
+  # (MAURICE_NO_BACKUP=1): it is left out, and a night's count of failures
+  # stays about the households that matter.
+  if [ "$(sed -n 's/^MAURICE_NO_BACKUP=//p' "$DIR/households/$name.env" 2>/dev/null | tail -1)" = 1 ]; then
+    say "$name: not backed up (MAURICE_NO_BACKUP)"; return 0
+  fi
   # Paused from outside (MAURICE_SUSPENDED=1 as the env file's last word on
   # it, MULTI-HOUSEHOLD.md) *and* stopped: nothing in it can change, so its
   # last snapshot stands and nothing is owed. Marked but running — a stop that
