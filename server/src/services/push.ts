@@ -27,12 +27,18 @@ export interface PushKeys { p256dh: string; auth: string }
  * signed out here or from another device, the PIN changed, left unused — the
  * device is taken off the list with it (auth.ts, `sessionsEnded`). A device
  * that signs in again registers again, under its new session.
+ *
+ * Keys already on file are kept when a registration comes without any: the
+ * Apple apps register again without keys whenever the first request fails,
+ * and that must not turn the device's pushes back to clear text. New keys
+ * replace old ones.
  */
 export function registerDeviceToken(userId: string, token: string, platform: string, householdTag?: string, keys?: PushKeys, session?: string | null): void {
   db.run(
     `INSERT INTO device_tokens (token, user_id, platform, household_tag, p256dh, auth, session) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform,
-       household_tag = excluded.household_tag, p256dh = excluded.p256dh, auth = excluded.auth,
+       household_tag = excluded.household_tag,
+       p256dh = COALESCE(excluded.p256dh, device_tokens.p256dh), auth = COALESCE(excluded.auth, device_tokens.auth),
        session = excluded.session, updated_at = datetime('now')`,
     [token, userId, platform, householdTag ?? null, keys?.p256dh ?? null, keys?.auth ?? null, session ?? null],
   );
