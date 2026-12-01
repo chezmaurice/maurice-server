@@ -72,11 +72,16 @@ export function listTable(conversationId: string): TableEntry[] {
   return out;
 }
 
-/** Whether everyone in a conversation is in the room. */
+/** Whether everyone in a conversation is in the room: its participants, who
+ *  opened it, and whoever wrote in it, even if they have since left it. */
 function everyoneIn(heldId: string, room: Map<string, unknown>): boolean {
   const members = new Set(getParticipants(heldId).map((p) => p.member_id));
   const owner = db.query(`SELECT user_id FROM conversations WHERE id = ?`).get(heldId) as { user_id: string } | null;
   if (owner?.user_id) members.add(owner.user_id);
+  const authors = db
+    .query(`SELECT DISTINCT author_id FROM messages WHERE conversation_id = ? AND author_id IS NOT NULL`)
+    .all(heldId) as { author_id: string }[];
+  for (const a of authors) members.add(a.author_id);
   if (members.size === 0) return false;
   for (const m of members) if (!room.has(m)) return false;
   return true;

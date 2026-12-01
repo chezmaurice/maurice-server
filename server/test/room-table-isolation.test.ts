@@ -196,3 +196,19 @@ test("INV-ISO-01: a conversation everyone in it put before the room is read ther
   expect((await turn(id, BEN)).system).not.toContain(CLAIRE_SAID);
   expect(table.listTable(id).map((e) => e.key)).not.toContain(`conversation:${theirs}`);
 });
+
+test("INV-ISO-01: what Claire said in Anna's conversation does not reach Ben through Anna's table after Claire has left it", async () => {
+  const LEFT_SAID = "ZQCLAIRELEFT what Claire said before leaving";
+  const annas = createConversation(ANNA).id;
+  addParticipant(annas, CLAIRE);
+  addMessage(annas, "user", LEFT_SAID, { authorId: CLAIRE });
+  removeParticipant(annas, CLAIRE);
+
+  const id = annaAndBen();
+  const put = table.putOnTable(id, ANNA, { type: "conversation", id: annas, representation: "full" });
+  if (put.ok) {
+    expect((await turn(id, BEN)).system).not.toContain(LEFT_SAID);
+  } else {
+    expect(put.status).toBe(403);
+  }
+});
