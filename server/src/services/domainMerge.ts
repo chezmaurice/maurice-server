@@ -179,10 +179,10 @@ export function mergeDomains(memberId: string, dropId: string, keepId: string): 
 
   moved.notes = renameSeededNotes(memberId, dropId, keepId);
   const into = getMaurice(keepId)!;
-  console.log(`[domains] "${drop.name}" ${dropId} merged into ${keepId}: ${moved.conversations} conversation(s), ${moved.briefs} brief(s), ${moved.mail} mail, ${moved.notes} note(s)`);
+  console.log(`[domains] ${dropId} merged into ${keepId}: ${moved.conversations} conversation(s), ${moved.briefs} brief(s), ${moved.mail} mail, ${moved.notes} note(s)`);
   // One brief from two: the next rewrite reads the moved conversations whole.
   for (const m of new Set(briefOwners)) {
-    refreshBrief(into, m).catch((e) => console.warn(`[domains] brief of "${into.name}" after merge: ${(e as Error).message}`));
+    refreshBrief(into, m).catch((e) => console.warn(`[domains] brief of ${into.id} after merge: ${(e as Error).message}`));
   }
   return { into, moved };
 }

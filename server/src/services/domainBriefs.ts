@@ -462,14 +462,14 @@ export async function findMaterial(
       offer(hit.conversation_id, { how: "semantic", score: hit.score });
     }
   } catch (err) {
-    console.warn(`[briefs] corpus search failed for "${domain.name}": ${(err as Error).message}`);
+    console.warn(`[briefs] corpus search failed for ${domain.id}: ${(err as Error).message}`);
   }
   try {
     for (const hit of searchConversations(memberId, domain.name, { limit: 15 })) {
       offer(hit.conversation.id, { how: "search", score: hit.hits });
     }
   } catch (err) {
-    console.warn(`[briefs] text search failed for "${domain.name}": ${(err as Error).message}`);
+    console.warn(`[briefs] text search failed for ${domain.id}: ${(err as Error).message}`);
   }
 
   const out: Material[] = [];
@@ -684,7 +684,7 @@ async function doRefresh(domain: Maurice, memberId: string): Promise<RefreshResu
     material = await findMaterial(memberId, domain, since, name, previous?.updated_at ?? null);
   } catch (err) {
     const error = (err as Error).message;
-    console.warn(`[briefs] "${domain.name}": could not gather material: ${error}`);
+    console.warn(`[briefs] ${domain.id}: could not gather material: ${error}`);
     return { outcome: "failed", brief: previous, sources: 0, cost_usd: null, error };
   }
   // The mail's digests attached since the last brief (all of them for a
@@ -709,7 +709,7 @@ async function doRefresh(domain: Maurice, memberId: string): Promise<RefreshResu
   const provider = getModel(modelId)?.provider ?? null;
   const v = verdict(provider, modelId, 0, SYSTEM_SPENDER);
   if (!v.ok) {
-    console.warn(`[briefs] "${domain.name}": ${v.reason}`);
+    console.warn(`[briefs] ${domain.id}: ${v.reason}`);
     return { outcome: "capped", brief: previous, sources: material.length, cost_usd: null, error: v.reason };
   }
 
@@ -736,7 +736,7 @@ async function doRefresh(domain: Maurice, memberId: string): Promise<RefreshResu
     });
   } catch (err) {
     const error = (err as Error).message;
-    console.warn(`[briefs] "${domain.name}": model call failed: ${error}`);
+    console.warn(`[briefs] ${domain.id}: model call failed: ${error}`);
     return { outcome: "failed", brief: previous, sources: material.length, cost_usd: null, error };
   }
   // What it cost is the household's, on nobody's turn.
@@ -745,7 +745,7 @@ async function doRefresh(domain: Maurice, memberId: string): Promise<RefreshResu
 
   if (result.stop === "refusal" || result.stop === "max_tokens" || !result.text.trim()) {
     const error = result.stop === "max_tokens" ? "the brief hit the token ceiling" : `the model returned nothing usable (${result.stop})`;
-    console.warn(`[briefs] "${domain.name}": ${error}`);
+    console.warn(`[briefs] ${domain.id}: ${error}`);
     return { outcome: "failed", brief: previous, sources: material.length, cost_usd: cost, error };
   }
 
@@ -773,7 +773,7 @@ async function doRefresh(domain: Maurice, memberId: string): Promise<RefreshResu
   // softly — no summary means the index shows the brief's opening instead.
   await writeSummary(domain, memberId, text, language);
   console.log(
-    `[briefs] "${domain.name}" for ${name}: ${previous?.text.trim() ? "rewritten" : "written"} from ${material.length} conversation(s)${mail.length ? ` and ${mail.length} mail thread(s)` : ""}${articles.length ? ` and ${articles.length} article(s)` : ""}` +
+    `[briefs] ${domain.id} for ${memberId}: ${previous?.text.trim() ? "rewritten" : "written"} from ${material.length} conversation(s)${mail.length ? ` and ${mail.length} mail thread(s)` : ""}${articles.length ? ` and ${articles.length} article(s)` : ""}` +
       (cost != null ? ` for $${cost.toFixed(4)}` : ""),
   );
   return { outcome: "written", brief: getBrief(domain.id, memberId), sources: material.length + mail.length + articles.length, cost_usd: cost };
@@ -820,7 +820,7 @@ export async function writeSummary(domain: Maurice, memberId: string, brief: str
     if (!line) return;
     storeSummary(domain.id, memberId, line.length > SUMMARY_CHARS ? line.slice(0, SUMMARY_CHARS).trimEnd() + "…" : line);
   } catch (err) {
-    console.warn(`[briefs] "${domain.name}": no summary written (${(err as Error).message})`);
+    console.warn(`[briefs] ${domain.id}: no summary written (${(err as Error).message})`);
   }
 }
 
@@ -868,7 +868,7 @@ export async function ensureDomainIcon(domain: Maurice, memberId: string): Promi
       icon = parseIconAnswer(result.text);
     }
   } catch (err) {
-    console.warn(`[briefs] "${domain.name}": no icon chosen (${(err as Error).message})`);
+    console.warn(`[briefs] ${domain.id}: no icon chosen (${(err as Error).message})`);
   }
   icon ??= keywordIcon(domain.name, about, taken);
   if (icon) setMauriceIcon(domain.id, icon);

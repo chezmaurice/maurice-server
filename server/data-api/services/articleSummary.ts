@@ -407,7 +407,7 @@ export function scheduleArticleSummary(
 ): void {
   const before = opts.first
     ? opts.first().catch((err) => {
-        console.warn(`[articles] could not clean ${ref.slug}:`, (err as Error).message);
+        console.warn(`[articles] could not clean an article:`, (err as Error).message);
       })
     : Promise.resolve();
   // Registered as the fiche's pass from the start, cleanup included: a summary
@@ -416,10 +416,10 @@ export function scheduleArticleSummary(
     before.then(() => (opts.summarise === false ? { summary: "" } : summarize(memberId, ref, {}))));
   const task = pass
     .then((r) => {
-      if (r.summary) console.log(`[articles] summarised ${ref.slug}`);
+      if (r.summary) console.log(`[articles] summarised an article`);
     })
     .catch((err) => {
-      console.warn(`[articles] could not summarise ${ref.slug}:`, (err as Error).message);
+      console.warn(`[articles] could not summarise an article:`, (err as Error).message);
     })
     .finally(() => inFlight.delete(task));
   inFlight.add(task);
@@ -447,13 +447,13 @@ export function giveSharedArticle(
     const ref = findArticleBySlug(owner.id, slug, locale);
     if (readFullText(ref.file)) {
       await summarizeAndStore(owner.id, ref).catch((err) => {
-        console.warn(`[articles] could not summarise ${slug} before sharing it:`, (err as Error).message);
+        console.warn(`[articles] could not summarise an article before sharing it:`, (err as Error).message);
       });
     }
     const done = copyArticleTo(owner, ref, readerId);
-    console.log(`[articles] shared ${locale}/${slug} with ${readerId}: ${done}`);
+    console.log(`[articles] shared an article with ${readerId}: ${done}`);
   })()
-    .catch((err) => console.warn(`[articles] could not give ${slug}:`, (err as Error).message))
+    .catch((err) => console.warn(`[articles] could not give an article:`, (err as Error).message))
     .finally(() => inFlight.delete(task));
   inFlight.add(task);
 }

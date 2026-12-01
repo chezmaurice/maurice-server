@@ -833,9 +833,9 @@ export function adoptProposal(p: Proposal, opts: { name?: string; summary?: stri
   // Its mail threads become the domain's, for the brief to read.
   const mail = attachMail(domain.id, p.member_id, p.mail);
   updateProposal(p.id, { state: "adopted", maurice_id: domain.id, name, summary });
-  console.log(`[proposals] "${name}" adopted by ${p.member_id}: ${existing ? "joined existing" : ""} domain ${domain.id}, ${bound} conversation(s) bound${mail ? `, ${mail} mail thread(s)` : ""}`);
+  console.log(`[proposals] ${p.id} adopted by ${p.member_id}: ${existing ? "joined existing" : ""} domain ${domain.id}, ${bound} conversation(s) bound${mail ? `, ${mail} mail thread(s)` : ""}`);
   const brief = refreshBrief(getMaurice(domain.id) ?? domain, p.member_id).catch((err) => {
-    console.warn(`[proposals] first brief of "${name}" failed: ${(err as Error).message}`);
+    console.warn(`[proposals] first brief of ${domain.id} failed: ${(err as Error).message}`);
     return { outcome: "failed", brief: null, sources: 0, cost_usd: null, error: String(err) } as RefreshResult;
   });
   return { domain, bound, brief };
@@ -852,7 +852,7 @@ export async function seedProposal(p: Proposal, domain: Maurice, memberId: strin
   const r = await seedDomain(domain, memberId);
   if (r.outcome === "written") {
     updateProposal(p.id, { stats: { ...p.stats, seed: { state: "written", at: new Date().toISOString(), notes: r.notes.map((n) => n.slug) } } });
-    console.log(`[proposals] "${domain.name}": garden seeded for ${memberId} — ${r.notes.map((n) => n.slug).join(", ")}`);
+    console.log(`[proposals] ${domain.id}: garden seeded for ${memberId} — ${r.notes.length} note(s)`);
   }
   return r;
 }
@@ -922,9 +922,9 @@ export async function applyProposals(memberId: string, items: ApplyItem[]): Prom
       for (const { p, domain } of seeds) {
         try {
           const r = await seedProposal(p, domain, memberId);
-          if (r.outcome !== "written") console.warn(`[proposals] notes on "${domain.name}" for ${memberId}: ${describeSeeding(r)}`);
+          if (r.outcome !== "written") console.warn(`[proposals] notes on ${domain.id} for ${memberId}: ${describeSeeding(r)}`);
         } catch (err) {
-          console.warn(`[proposals] notes on "${domain.name}" for ${memberId}: ${(err as Error).message}`);
+          console.warn(`[proposals] notes on ${domain.id} for ${memberId}: ${(err as Error).message}`);
         }
       }
     });

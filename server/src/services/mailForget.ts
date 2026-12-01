@@ -284,6 +284,6 @@ export async function forgetMailbox(memberId: string, address: string, opts: { h
   }
   let history: ForgetResult["history"] = "kept";
   if (opts.history && gone.size) history = pruneHistory(garden, gone) ?? "rewritten";
-  console.log(`[mail] forget ${address} for ${memberId}: ${gone.size} message(s) gone, ${r.kept ?? 0} kept, ${pruned.changed.length} file(s) pruned, ${pruned.removed.length} removed; history ${history}`);
+  console.log(`[mail] forget an address for ${memberId}: ${gone.size} message(s) gone, ${r.kept ?? 0} kept, ${pruned.changed.length} file(s) pruned, ${pruned.removed.length} removed; history ${history}`);
   return { address: address.toLowerCase(), gone: gone.size, kept: Number(r.kept ?? 0), changed: pruned.changed.length, removed: pruned.removed.length, history };
 }

@@ -781,7 +781,7 @@ async function documentsPass(memberId: string, d: MailDocumentsDeps): Promise<Do
           }
           files.push(old);
         } catch (err) {
-          console.warn(`[mail] documents for ${memberId}: could not move ${renamedFrom} to ${slug}: ${(err as Error).message}`);
+          console.warn(`[mail] documents for ${memberId}: could not move a document: ${(err as Error).message}`);
         }
       }
       const body = `${rendered.body}\n\n${provenance(tw, msgs, r.model, lang, now, labels)}`;

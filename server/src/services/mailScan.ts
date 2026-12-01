@@ -245,7 +245,7 @@ export function analyseMailboxInBackground(memberId: string, accountId: string |
       const walked = new Set(view.mailboxes.map((b) => b.address.toLowerCase()));
       const missing = listMailAccounts(memberId).filter((a) => a.state === "ok" && !walked.has(a.address.toLowerCase()));
       if (!missing.length) break;
-      console.log(`[mail] ${missing.map((a) => a.address).join(", ")} added during the walk for ${memberId}: walking again`);
+      console.log(`[mail] ${missing.length} mailbox(es) added during the walk for ${memberId}: walking again`);
     }
     const est = await measure(memberId, deps);
     if (logEstimateOnce(memberId, est, new Date())) saveState(loadState());
@@ -258,7 +258,7 @@ export function analyseMailboxInBackground(memberId: string, accountId: string |
     // its card under Settings → Mail asks for.
     const added = accountId ? getMailAccount(memberId, accountId) : null;
     if (added && !added.reading_approved_at && readingWanted(memberId)) {
-      console.log(`[mail] ${added.address} added after the yes for ${memberId}: waiting for its own, on its card`);
+      console.log(`[mail] mailbox ${added.id} added after the yes for ${memberId}: waiting for its own, on its card`);
     }
   })().catch((err) => console.warn(`[mail] analysis after adding a mailbox for ${memberId}: ${(err as Error).message}`));
 }

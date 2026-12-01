@@ -470,7 +470,7 @@ async function nameGroups(
   for (const g of toName) {
     const r = await call("domain_mapping", namingSystem(ctx.name, ctx.language), namingPrompt(g, ctx.name, ctx.existing ?? []), 0.3);
     if ("capped" in r) return { ...run, capped: r.capped };
-    if ("failed" in r) { run.cost += r.cost; console.warn(`[mapping] naming failed for ${ctx.name}: ${r.failed}`); continue; }
+    if ("failed" in r) { run.cost += r.cost; console.warn(`[mapping] naming failed: ${r.failed}`); continue; }
     run.cost += r.cost;
     run.named++;
     const named = parseNaming(r.text);
@@ -483,12 +483,12 @@ async function nameGroups(
     }
     // A grab-bag. Small enough for the model to see every title: let it cut.
     if (g.members.length > MODEL_SPLIT_MAX || g.stats.verdict !== "alive") {
-      console.log(`[mapping] "${named.name}" (${g.members.length}) is not a domain for the model; left aside${named.split_hint ? `: ${named.split_hint}` : ""}`);
+      console.log(`[mapping] a group of ${g.members.length} is not a domain for the model; left aside`);
       continue;
     }
     const sp = await call("domain_mapping", namingSystem(ctx.name, ctx.language), splitPrompt(g, ctx.name, named.split_hint || named.summary), 0.3, SPLIT_MAX_TOKENS);
     if ("capped" in sp) return { ...run, capped: sp.capped };
-    if ("failed" in sp) { run.cost += sp.cost; console.warn(`[mapping] split failed for ${ctx.name}: ${sp.failed}`); continue; }
+    if ("failed" in sp) { run.cost += sp.cost; console.warn(`[mapping] split failed: ${sp.failed}`); continue; }
     run.cost += sp.cost;
     for (const part of parseSplit(sp.text, g.members.length)) {
       const ids = part.indexes.map((i) => g.members[i - 1]!.id);
@@ -666,7 +666,7 @@ async function fileRecognised(memberId: string, candidates: Candidate[], existin
     // store an open proposal called "Explorations et découvertes" took 277
     // conversations in one night that way, and stood at 752.
     if (c.kind === "conversation" && c.named.is_domain === false) {
-      console.log(`[mapping] "${c.named.name}" (${c.ids.length}) is not a domain for the model; not filed under "${hit.name}"`);
+      console.log(`[mapping] a ${c.kind} group of ${c.ids.length} is not a domain for the model; not filed under ${hit.domainId ?? "a proposal"}`);
       continue;
     }
     let bound = 0;
@@ -692,7 +692,7 @@ async function fileRecognised(memberId: string, candidates: Candidate[], existin
         add(hit.name, 0, (next?.conversation_ids.length ?? cur.conversation_ids.length) - cur.conversation_ids.length);
       }
     }
-    console.log(`[mapping] ${c.kind} group "${c.named.name}" (${c.ids.length}) recognised as "${hit.name}"${hit.domainId && c.kind === "conversation" ? ` — a domain: ${bound} attached, the rest left alone` : ""}`);
+    console.log(`[mapping] a ${c.kind} group of ${c.ids.length} recognised as ${hit.domainId ?? "a proposal"}${hit.domainId && c.kind === "conversation" ? ` — a domain: ${bound} attached, the rest left alone` : ""}`);
   }
   refreshTouched(memberId, touched);
   return { rest, attached: [...attached.values()].filter((a) => a.threads + a.conversations > 0) };
@@ -703,7 +703,7 @@ async function fileRecognised(memberId: string, candidates: Candidate[], existin
 function refreshTouched(memberId: string, touched: Iterable<string>): void {
   for (const id of touched) {
     const d = getMaurice(id);
-    if (d) refreshBrief(d, memberId).catch((err) => console.warn(`[mapping] brief of "${d.name}" after filing: ${(err as Error).message}`));
+    if (d) refreshBrief(d, memberId).catch((err) => console.warn(`[mapping] brief of ${d.id} after filing: ${(err as Error).message}`));
   }
 }
 
@@ -821,7 +821,7 @@ export async function mapMember(memberId: string, opts: { dryRun?: boolean } = {
     convRead = groups.map((g) => readGroup(g, byId, today, th)).filter((g) => worthNaming(g, seen, th));
   }
   const mail = await mailReads(memberId, threads, today);
-  if ("failed" in mail) console.warn(`[mapping] ${name}: ${mail.failed}`);
+  if ("failed" in mail) console.warn(`[mapping] ${memberId}: ${mail.failed}`);
   const seenMail = seenItems(memberId, "mail");
   const mailRead = "failed" in mail ? [] : mail.read.filter((g) => worthNaming(g, seenMail, MAIL_THRESHOLDS));
   res.groups += "failed" in mail ? 0 : mail.groups;
@@ -862,7 +862,7 @@ export async function mapMember(memberId: string, opts: { dryRun?: boolean } = {
   res.attached = attached.reduce((n, a) => n + a.conversations + a.threads, 0);
   if (proposals.length || attached.length) {
     console.log(
-      `[mapping] ${name}: ${proposals.length} proposal(s) from ${res.groups} group(s) of ${convos.length} conversations and ${threads.length} mail threads (${res.named} named, $${res.cost_usd.toFixed(4)}); ` +
+      `[mapping] ${memberId}: ${proposals.length} proposal(s) from ${res.groups} group(s) of ${convos.length} conversations and ${threads.length} mail threads (${res.named} named, $${res.cost_usd.toFixed(4)}); ` +
         `${attached.map((a) => `"${a.name}" +${a.conversations} conversation(s) +${a.threads} thread(s)`).join(", ") || "nothing added to what exists"}`,
     );
   }

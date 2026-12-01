@@ -149,7 +149,7 @@ export async function openConversation(req: OpenRequest): Promise<OpenResult> {
   if (!userHasSocket(req.memberId)) {
     void pushToUser(req.memberId, { title, body: `Maurice: ${body}`, conversationId: conversation.id });
   }
-  console.log(`[opened] Maurice opened ${conversation.id} for ${req.memberId} ("${title}")`);
+  console.log(`[opened] Maurice opened ${conversation.id} for ${req.memberId}`);
   return { ok: true, conversation, message };
 }
 

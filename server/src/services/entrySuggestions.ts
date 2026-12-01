@@ -698,7 +698,7 @@ async function resolve(
     candidates = await searchProvider(memberId, named, locale);
   } catch (err) {
     // No key, a provider down: the suggestion stands on its title alone.
-    console.warn(`[suggest] ${named.kind} lookup failed for "${named.title}" (${(err as Error).message})`);
+    console.warn(`[suggest] ${named.kind} lookup failed (${(err as Error).message})`);
     return plain;
   }
   if (!candidates.length) return plain;

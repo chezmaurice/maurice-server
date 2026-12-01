@@ -380,7 +380,7 @@ export async function seedDomain(domain: Maurice, memberId: string): Promise<See
   const provider = getModel(modelId)?.provider ?? null;
   const fuse = verdict(provider, modelId, 0, memberId);
   if (!fuse.ok) {
-    console.warn(`[seeding] "${domain.name}" for ${name}: ${fuse.reason}`);
+    console.warn(`[seeding] ${domain.id} for ${memberId}: ${fuse.reason}`);
     return { outcome: "capped", notes: [], sources: sources.length, cost_usd: null, error: fuse.reason };
   }
 
@@ -397,7 +397,7 @@ export async function seedDomain(domain: Maurice, memberId: string): Promise<See
     });
   } catch (err) {
     const error = (err as Error).message;
-    console.warn(`[seeding] "${domain.name}": model call failed: ${error}`);
+    console.warn(`[seeding] ${domain.id}: model call failed: ${error}`);
     return { outcome: "failed", notes: [], sources: sources.length, cost_usd: null, error };
   }
   recordSpend(r.usage, memberId, null, "domains");
@@ -406,7 +406,7 @@ export async function seedDomain(domain: Maurice, memberId: string): Promise<See
   const seed = r.stop === "refusal" ? null : parseSeed(r.text, sources.length);
   if (!seed) {
     const error = r.stop === "max_tokens" ? "the notes hit the token ceiling" : `the model returned nothing usable (${r.stop})`;
-    console.warn(`[seeding] "${domain.name}": ${error}`);
+    console.warn(`[seeding] ${domain.id}: ${error}`);
     return { outcome: "failed", notes: [], sources: sources.length, cost_usd: cost, model: r.model, error };
   }
 
@@ -415,11 +415,11 @@ export async function seedDomain(domain: Maurice, memberId: string): Promise<See
     notes = writeSeedNotes(memberId, domain, seed, sources, r.model, deps.now?.() ?? new Date());
   } catch (err) {
     const error = (err as Error).message;
-    console.warn(`[seeding] "${domain.name}": could not write the notes: ${error}`);
+    console.warn(`[seeding] ${domain.id}: could not write the notes: ${error}`);
     return { outcome: "failed", notes: [], sources: sources.length, cost_usd: cost, model: r.model, error };
   }
   console.log(
-    `[seeding] "${domain.name}" for ${name}: ${notes.length} note(s) written from ${sources.length} conversation(s)` +
+    `[seeding] ${domain.id} for ${memberId}: ${notes.length} note(s) written from ${sources.length} conversation(s)` +
       (cost != null ? ` for $${cost.toFixed(4)}` : ""),
   );
   return { outcome: "written", notes, sources: sources.length, cost_usd: cost, model: r.model };
