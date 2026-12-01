@@ -19,7 +19,7 @@ covers:
   maurice-architecture: '2026-11-30'
   maurice-carnet: '2026-11-28'
   maurice-chat: '2026-12-01'
-  maurice-composer: '2026-11-30'
+  maurice-composer: '2026-12-01'
   maurice-data-model: '2026-11-30'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
@@ -195,7 +195,7 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 
 ## 11. Rooms and safety
 
-- A **room** is a conversation with more than one person. Humans talk freely; **Maurice answers only when summoned** (`@maurice`, or the ➤ button; 💬 posts to humans only). Each item of context added in a room is either **put on the table** — everyone sees it, and Maurice reads it whoever speaks — or **kept for oneself**, read only on one's own turns; the app asks at every addition, and a domain's notes always stay private. A line in the thread says who put what on the table, who joined and who left; an article, a film, a series or any other Carnet entry put there shows as a card with its cover, which opens it in one's own Carnet or offers to add it there. No one's briefs, memory search, mail or suggestions are used there. Maurice opens someone's own data in a room — calendar, contacts, notes, mail — only if that person switched the tool on themselves in that conversation, and then only when they are the one asking; the web and the household's library are there for everyone. Anyone leaves a room; only whoever opened it, or an administrator who is in it, removes someone else, and a member who left or was removed stops receiving it at once.
+- A **room** is a conversation with more than one person. Humans talk freely; **Maurice answers only when summoned** (`@maurice`, or the ➤ button; 💬 posts to humans only). Each item of context added in a room is either **put on the table** — everyone sees it, and Maurice reads it whoever speaks — or **kept for oneself**, read only on one's own turns; the app asks at every addition, and a domain's notes always stay private. A conversation goes on the table only when everyone in it is in the room, and stops being read there if one of them leaves. A line in the thread says who put what on the table, who joined and who left; an article, a film, a series or any other Carnet entry put there shows as a card with its cover, which opens it in one's own Carnet or offers to add it there. No one's briefs, memory search, mail or suggestions are used there. Maurice opens someone's own data in a room — calendar, contacts, notes, mail — only if that person switched the tool on themselves in that conversation, and then only when they are the one asking; the web and the household's library are there for everyone. Anyone leaves a room; only whoever opened it, or an administrator who is in it, removes someone else, and a member who left or was removed stops receiving it at once.
 - Live updates over WebSocket, push when no socket is connected.
 - **Moderation:** in shared rooms, long-press a message to **Report** (child safety first) or **Block** a participant; reports reach the household's operator. **Any reply of Maurice's**, private conversations included, has a flag to report it: the operator receives a copy of that reply and of the message before it — the member is told so before sending — never the conversation, and the sheet gives the publisher's address. Before connecting to a household as a non-admin, the app shows a notice about who runs the server; the settings link to Apple and to child-protection authorities, and the terms of use forbid objectionable content.
 
