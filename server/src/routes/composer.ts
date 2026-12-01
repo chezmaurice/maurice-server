@@ -312,7 +312,8 @@ composer.get("/context/:cid/resolve", (c) => {
 // GET    /context/:cid/table           { table: [{ key, item, title, added_by: { id, display_name, avatar_color }, added_at }] }
 // POST   /context/:cid/table           { item } → 201 { entry, table }: put on the table, read in the caller's
 //                                       notes; moved out of the caller's own context if it was there.
-//                                       400 not_for_the_table / invalid items.
+//                                       400 not_for_the_table / invalid items; 403
+//                                       not_everyone_here: a conversation someone in it is not in the room.
 // DELETE /context/:cid/table/:key      → { table }: for whoever put it there or opened the room;
 //                                       403 not_yours, 404 when it is not there.
 // GET    /context/:cid/table/:key/carnet → { in_carnet: { ref, web_path } | null, can_add }: whether the

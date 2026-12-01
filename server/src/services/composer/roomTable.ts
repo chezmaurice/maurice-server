@@ -6,6 +6,9 @@
 // - An item on the table is read where it lives: in the notes, library and
 //   files of the participant who put it there, not of whoever is speaking.
 //   Once that participant leaves the room, what they put there goes with them.
+// - A conversation goes on the table only when everyone in it is in the room,
+//   and is read there only while they all are: what someone said in it is
+//   never read to a person they did not say it to.
 // - A domain's brief is never on the table: it is not an item of the composer
 //   at all, and only ever reaches a turn alone with Maurice (claude.ts).
 // - Whoever put an item there takes it off; so does whoever opened the room.
@@ -56,6 +59,7 @@ export function listTable(conversationId: string): TableEntry[] {
     if (!who) continue;
     let item: SpecItem;
     try { item = JSON.parse(r.item_json); } catch { continue; }
+    if (item.type === "conversation" && !everyoneIn(String(item.id), people)) continue;
     out.push({
       key: r.item_key,
       item,
@@ -66,6 +70,16 @@ export function listTable(conversationId: string): TableEntry[] {
     });
   }
   return out;
+}
+
+/** Whether everyone in a conversation is in the room. */
+function everyoneIn(heldId: string, room: Map<string, unknown>): boolean {
+  const members = new Set(getParticipants(heldId).map((p) => p.member_id));
+  const owner = db.query(`SELECT user_id FROM conversations WHERE id = ?`).get(heldId) as { user_id: string } | null;
+  if (owner?.user_id) members.add(owner.user_id);
+  if (members.size === 0) return false;
+  for (const m of members) if (!room.has(m)) return false;
+  return true;
 }
 
 function titleOf(ownerId: string, item: any): string {
@@ -88,6 +102,11 @@ export function putOnTable(conversationId: string, memberId: string, raw: any): 
     return { ok: false, status: 400, error: "not_for_the_table" };
   }
   const { snapshot: _ignored, ...bare } = raw;
+  // A conversation only in front of everyone who was in it.
+  if (bare.type === "conversation") {
+    const room = new Map(getParticipants(conversationId).map((p) => [p.member_id, p]));
+    if (!everyoneIn(String(bare.id), room)) return { ok: false, status: 403, error: "not_everyone_here" };
+  }
   const errors = validateItems([bare]);
   if (errors.length) return { ok: false, status: 400, error: "invalid items", details: errors };
   const frozen = freezeItems(memberId, [bare]);
