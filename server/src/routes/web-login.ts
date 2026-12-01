@@ -1,7 +1,9 @@
 import { Hono } from "hono";
-import { setCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import { sessionCookie } from "../middleware/transport";
 import { validateApiTokenRaw } from "../middleware/auth";
+import { createBrowserSession, revokeSession, sessionKey, validateSession } from "../services/auth";
+import db from "../db";
 import { getUser } from "../services/users";
 import { userLocale } from "../services/i18n";
 
@@ -10,9 +12,10 @@ const webLogin = new Hono();
 /**
  * GET /login?token=maur_xxx
  *
- * Validates a member's maur_* API token and sets it as the maurice_session
- * cookie so the browser can access member-scoped web pages.
- * proxyAuth already handles maur_* tokens read from cookies.
+ * Validates a member's maur_* API token and opens a browser session with it
+ * (services/auth.createBrowserSession): the maurice_session cookie holds that
+ * session, never the token. The session reaches what the token reaches, ends
+ * with it, and is closed from the member's list of sessions like any other.
  */
 webLogin.get("/", async (c) => {
   const token = c.req.query("token") ?? "";
@@ -26,9 +29,19 @@ webLogin.get("/", async (c) => {
     return c.html(errorPage("This link is invalid or has expired. Please generate a new one from the Maurice app."), 401);
   }
 
-  // Store the raw maur_* token as the session cookie.
-  // proxyAuth reads this cookie and validates it the same way as a Bearer token.
-  setCookie(c, "maurice_session", token, sessionCookie(c, "/"));
+  // The browser keeps the session it already has from this same token; any
+  // other session it holds (another member, another token) ends here.
+  const held = getCookie(c, "maurice_session");
+  if (held && !held.startsWith("maur_")) {
+    const prev = validateSession(held);
+    const same = prev && prev.userId === result.userId && sessionTokenId(held) === result.id;
+    if (!same) {
+      if (prev && prev.scope) revokeSession(held);
+      setCookie(c, "maurice_session", createBrowserSession(result.userId, result.id), sessionCookie(c, "/"));
+    }
+  } else {
+    setCookie(c, "maurice_session", createBrowserSession(result.userId, result.id), sessionCookie(c, "/"));
+  }
 
   // Land the member in their own garden (carrying the app's chosen web theme),
   // or wherever `to` points — a server-local path only (no open redirect), so
@@ -47,6 +60,12 @@ webLogin.get("/", async (c) => {
   const home = userLocale(user.id) === "fr" ? "fr/" : "";
   return c.redirect(`/g/${user.username}/${home}${q}`);
 });
+
+/** The API token a browser session was opened with, if it is one. */
+function sessionTokenId(token: string): string | null {
+  const row = db.query(`SELECT api_token_id FROM sessions WHERE id = ?`).get(sessionKey(token)) as { api_token_id: string | null } | null;
+  return row?.api_token_id ?? null;
+}
 
 function errorPage(message: string): string {
   return `<!DOCTYPE html>

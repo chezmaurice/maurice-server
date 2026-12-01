@@ -72,6 +72,9 @@ test("a stale cookie does not stand in the way of a fresh link", async () => {
     const res = await app.request(`/login?token=${token}`, { headers: { Cookie: `maurice_session=${stale}` } });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/g/wl-lea/");
-    expect(res.headers.get("set-cookie")).toContain(`maurice_session=${token}`);
+    // A fresh browser session, not the token itself (web-session.test.ts).
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(/maurice_session=[0-9a-f]{64};/);
+    expect(cookie).not.toContain(token);
   }
 });

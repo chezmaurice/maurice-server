@@ -51,7 +51,7 @@ describe("INV-AUTH-02: the database holds no session token", () => {
     expect(rows).toHaveLength(1);
     for (const value of Object.values(rows[0]!)) expect(String(value)).not.toContain(token);
     expect(rows[0]!.id).toBe(sessionKey(token));
-    expect(validateSession(token)).toEqual({ userId: ADA, deviceId: "device-1" });
+    expect(validateSession(token)).toEqual({ userId: ADA, deviceId: "device-1", scope: null });
     // The key is not a credential: presenting it opens nothing.
     expect(validateSession(String(rows[0]!.id))).toBeNull();
     revokeSession(token);
@@ -64,7 +64,7 @@ describe("INV-AUTH-02: the database holds no session token", () => {
     expect(rekeySessions()).toBe(1);
     expect(rekeySessions()).toBe(0);
     expect(db.query(`SELECT 1 FROM sessions WHERE id = ?`).get(old)).toBeNull();
-    expect(validateSession(old)).toEqual({ userId: ADA, deviceId: "old-device" });
+    expect(validateSession(old)).toEqual({ userId: ADA, deviceId: "old-device", scope: null });
   });
 });
 

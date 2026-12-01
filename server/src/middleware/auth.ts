@@ -1,7 +1,8 @@
 import { createMiddleware } from "hono/factory";
 import { sweepLiveSockets } from "../services/roomBus";
-import { getCookie } from "hono/cookie";
-import { validateSession, touchUserActivityThrottled } from "../services/auth";
+import { getCookie, setCookie } from "hono/cookie";
+import { validateSession, touchUserActivityThrottled, createBrowserSession, closeBrowserSessionsOf } from "../services/auth";
+import { sessionCookie } from "./transport";
 import { getUser, adminExists } from "../services/users";
 import db from "../db";
 
@@ -11,7 +12,8 @@ declare module "hono" {
     userId: string;
     userRole: "admin" | "standard" | "guest";
     deviceId: string | null;
-    /** The scope of the maur_* API token the request came with; null for a session. */
+    /** The scope of the maur_* API token the request came with, or that opened
+     *  the browser session it came with; null for a device's own session. */
     apiTokenScope: ApiTokenScope | null;
   }
 }
@@ -73,7 +75,7 @@ export const requireAuth = createMiddleware(async (c, next) => {
   c.set("userId", session.userId);
   c.set("userRole", user.role as "admin" | "standard" | "guest");
   c.set("deviceId", session.deviceId);
-  c.set("apiTokenScope", null);
+  c.set("apiTokenScope", session.scope);
 
   touchUserActivityThrottled(session.userId);
 
@@ -106,15 +108,15 @@ export type ApiTokenScope = "mcp" | "health" | "full" | "git";
  *  member's credential: it never authenticates as the user, so it is refused
  *  here and only honoured by validateHealthToken. A `git` token opens the
  *  member's garden clone and nothing else (validateGitToken). */
-function validateApiToken(tokenHash: string): { userId: string; scope: ApiTokenScope } | null {
+function validateApiToken(tokenHash: string): { id: string; userId: string; scope: ApiTokenScope } | null {
   const row = db
-    .query(`SELECT user_id, scope FROM api_tokens WHERE token_hash = ?`)
-    .get(tokenHash) as { user_id: string; scope: ApiTokenScope } | undefined;
+    .query(`SELECT id, user_id, scope FROM api_tokens WHERE token_hash = ?`)
+    .get(tokenHash) as { id: string; user_id: string; scope: ApiTokenScope } | undefined;
   if (!row) return null;
   if (row.scope === "health" || row.scope === "git") return null;
   // Touch last_used_at (fire-and-forget)
   db.run(`UPDATE api_tokens SET last_used_at = datetime('now') WHERE token_hash = ?`, [tokenHash]);
-  return { userId: row.user_id, scope: row.scope };
+  return { id: row.id, userId: row.user_id, scope: row.scope };
 }
 
 /** True when a raw maur_* token may read the full /healthz: scope `health` or
@@ -147,7 +149,7 @@ export async function validateGitToken(raw: string): Promise<string | null> {
  * Validate a raw maur_* token (hashes it, looks up in DB).
  * Returns the userId on success, null on failure.
  */
-export async function validateApiTokenRaw(raw: string): Promise<{ userId: string; scope: ApiTokenScope } | null> {
+export async function validateApiTokenRaw(raw: string): Promise<{ id: string; userId: string; scope: ApiTokenScope } | null> {
   const hash = await hashToken(raw);
   return validateApiToken(hash);
 }
@@ -211,7 +213,10 @@ export function revokeApiToken(id: string, userId: string): boolean {
     `DELETE FROM api_tokens WHERE id = ? AND user_id = ?`,
     [id, userId]
   );
-  if (result.changes > 0) sweepLiveSockets();
+  if (result.changes > 0) {
+    closeBrowserSessionsOf(id);
+    sweepLiveSockets();
+  }
   return result.changes > 0;
 }
 
@@ -257,12 +262,15 @@ export const proxyAuth = createMiddleware(async (c, next) => {
 
   const authHeader = c.req.header("Authorization");
   let token: string | undefined;
+  let fromWebCookie = false;
 
   if (authHeader?.startsWith("Bearer ")) {
     token = authHeader.slice(7);
   } else {
     // Fall back to session cookie (browser-based pages of the household)
-    token = getCookie(c, "maurice_session") || getCookie(c, "maurice_admin");
+    const web = getCookie(c, "maurice_session");
+    fromWebCookie = !!web;
+    token = web || getCookie(c, "maurice_admin");
   }
 
   if (!token) {
@@ -287,6 +295,9 @@ export const proxyAuth = createMiddleware(async (c, next) => {
     c.set("deviceId", null);
     c.set("apiTokenScope", result.scope);
     touchUserActivityThrottled(result.userId);
+    // A browser still holding the token itself, from a link opened before
+    // browser sessions (1 December 2026): it gets a session in its place.
+    if (fromWebCookie) setCookie(c, "maurice_session", createBrowserSession(result.userId, result.id), sessionCookie(c, "/"));
   } else {
     // Session token authentication
     const session = validateSession(token);
@@ -300,7 +311,7 @@ export const proxyAuth = createMiddleware(async (c, next) => {
     c.set("userId", session.userId);
     c.set("userRole", user.role as "admin" | "standard" | "guest");
     c.set("deviceId", session.deviceId);
-    c.set("apiTokenScope", null);
+    c.set("apiTokenScope", session.scope);
     touchUserActivityThrottled(session.userId);
   }
 

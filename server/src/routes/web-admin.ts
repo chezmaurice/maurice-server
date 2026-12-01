@@ -290,7 +290,9 @@ function getAdminSession(c: any): { userId: string } | null {
   const token = getCookie(c, "maurice_admin");
   if (!token) return null;
   const session = validateSession(token);
-  if (!session) return null;
+  // A browser session opened by an API token is that token's reach, which is
+  // never the console's.
+  if (!session || session.scope) return null;
   const user = getUser(session.userId);
   if (!user || user.role !== "admin") return null;
   return { userId: session.userId };

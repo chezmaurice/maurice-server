@@ -74,6 +74,10 @@ db.run(`
     expires_at TEXT
   )
 `);
+// A session opened in a browser by the app's link (routes/web-login.ts) names
+// the API token that opened it: it reaches what that token reaches, no more,
+// and ends with it. Null for a session a device signed in to.
+try { db.run(`ALTER TABLE sessions ADD COLUMN api_token_id TEXT`); } catch {}
 
 db.run(`
   CREATE TABLE IF NOT EXISTS conversations (

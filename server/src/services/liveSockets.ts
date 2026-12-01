@@ -31,7 +31,9 @@ export function credentialStands(c: SocketCredential): boolean {
     return !!db
       .query(
         `SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.id = ? AND NOT (${IDLE}) AND (s.expires_at IS NULL OR s.expires_at > datetime('now'))`,
+         WHERE s.id = ? AND NOT (${IDLE}) AND (s.expires_at IS NULL OR s.expires_at > datetime('now'))
+           AND (s.api_token_id IS NULL OR EXISTS (
+             SELECT 1 FROM api_tokens t WHERE t.id = s.api_token_id AND t.user_id = s.user_id AND t.scope IN ('mcp', 'full')))`,
       )
       .get(c.key);
   }

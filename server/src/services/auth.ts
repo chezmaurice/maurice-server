@@ -1,5 +1,6 @@
 import db from "../db";
 import { sweepLiveSockets } from "./roomBus";
+import type { ApiTokenScope } from "../middleware/auth";
 
 /**
  * Said by whoever just ended sessions. What stood on them goes with them: the
@@ -266,6 +267,32 @@ export function createSession(
  */
 export const SESSION_IDLE_DAYS = 90;
 const IDLE = `COALESCE(last_used_at, created_at) < datetime('now', '-${SESSION_IDLE_DAYS} days')`;
+const IDLE_S = `COALESCE(s.last_used_at, s.created_at) < datetime('now', '-${SESSION_IDLE_DAYS} days')`;
+
+/**
+ * A session for a browser, opened by the app's link with the member's API
+ * token (routes/web-login.ts). The browser keeps this session, never the
+ * token: the token stays in the app and in the tools it was made for. The
+ * session carries the token's scope — it reaches what the token reaches, no
+ * more — ends when the token is revoked or replaced, and is listed and closed
+ * with the member's other sessions.
+ */
+export function createBrowserSession(userId: string, apiTokenId: string): string {
+  const token = generateToken();
+  db.run(
+    `INSERT INTO sessions (id, user_id, device_id, last_used_at, api_token_id)
+     VALUES (?, ?, NULL, datetime('now'), ?)`,
+    [sessionKey(token), userId, apiTokenId],
+  );
+  return token;
+}
+
+/** End the browser sessions an API token opened (the token was revoked). */
+export function closeBrowserSessionsOf(apiTokenId: string): number {
+  const n = db.run(`DELETE FROM sessions WHERE api_token_id = ?`, [apiTokenId]).changes;
+  if (n) sessionsEnded();
+  return n;
+}
 
 /** Delete the sessions idle past the limit. Returns how many. */
 export function closeIdleSessions(): number {
@@ -276,17 +303,25 @@ export function closeIdleSessions(): number {
 
 export function validateSession(
   token: string
-): { userId: string; deviceId: string | null } | null {
+): { userId: string; deviceId: string | null; scope: ApiTokenScope | null } | null {
   const row = db
     .query(
-      `SELECT user_id, device_id, expires_at, ${IDLE} AS idle FROM sessions WHERE id = ?`
+      `SELECT s.user_id, s.device_id, s.expires_at, s.api_token_id, t.scope AS token_scope, t.user_id AS token_user,
+              ${IDLE_S} AS idle
+       FROM sessions s LEFT JOIN api_tokens t ON t.id = s.api_token_id
+       WHERE s.id = ?`
     )
     .get(sessionKey(token)) as any;
 
   if (!row) return null;
 
+  // A browser session stands on the token that opened it: that token gone,
+  // or one that never opened anything for a member, and it is gone too.
+  const orphan = row.api_token_id != null &&
+    (row.token_user !== row.user_id || (row.token_scope !== "mcp" && row.token_scope !== "full"));
+
   // Past its date, or left unused too long: gone.
-  if (row.idle || (row.expires_at && new Date(row.expires_at) < new Date())) {
+  if (orphan || row.idle || (row.expires_at && new Date(row.expires_at) < new Date())) {
     db.run(`DELETE FROM sessions WHERE id = ?`, [sessionKey(token)]);
     sessionsEnded();
     return null;
@@ -295,7 +330,7 @@ export function validateSession(
   // Touch last_used_at (throttled to once per 5 minutes)
   touchSessionActivity(token);
 
-  return { userId: row.user_id, deviceId: row.device_id };
+  return { userId: row.user_id, deviceId: row.device_id, scope: row.api_token_id != null ? row.token_scope : null };
 }
 
 export function revokeSession(token: string): void {
@@ -311,6 +346,8 @@ export type OwnSession = {
   /** Names the session to close it; not a credential. */
   id: string;
   device_id: string | null;
+  /** Opened in a browser by the app's link (createBrowserSession). */
+  browser: boolean;
   created_at: string;
   last_used_at: string | null;
   current: boolean;
@@ -323,9 +360,9 @@ export function listOwnSessions(userId: string, currentToken: string | null): Ow
   const current = currentToken ? sessionKey(currentToken) : null;
   closeIdleSessions();
   const rows = db
-    .query(`SELECT id, device_id, created_at, last_used_at FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC`)
-    .all(userId) as { id: string; device_id: string | null; created_at: string; last_used_at: string | null }[];
-  return rows.map((r) => ({ id: publicId(r.id), device_id: r.device_id, created_at: r.created_at, last_used_at: r.last_used_at, current: r.id === current }));
+    .query(`SELECT id, device_id, created_at, last_used_at, api_token_id FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC`)
+    .all(userId) as { id: string; device_id: string | null; created_at: string; last_used_at: string | null; api_token_id: string | null }[];
+  return rows.map((r) => ({ id: publicId(r.id), device_id: r.device_id, browser: r.api_token_id != null, created_at: r.created_at, last_used_at: r.last_used_at, current: r.id === current }));
 }
 
 /** Close one of the member's sessions by the id listOwnSessions gave. */
