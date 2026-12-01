@@ -96,7 +96,9 @@ const cspNonce = Astro.locals.cspNonce;
         // every query then answered "no results". BASE_URL is '/' for the
         // public build, so this is the same URL there.
         var [mod, resp1, resp2] = await Promise.all([
-          import('https://esm.sh/fuse.js@7.1.0'),
+          // Served by this site (public/vendor), not a CDN: a script from
+          // elsewhere would run with the reader's session.
+          import(base + 'vendor/fuse-7.1.0.min.js'),
           fetch(base + 'search-index.json'),
           fetch(base + 'fr/search-index.json')
         ]);
