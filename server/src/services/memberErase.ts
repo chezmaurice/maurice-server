@@ -115,6 +115,8 @@ const OWNED: [table: string, column: string][] = [
   ["blocks", "member_id"],
   ["blocks", "blocked_member_id"],
   ["reports", "reporter_member_id"],
+  // The pages their browser rendered (link cards shared from Safari).
+  ["link_pages", "member_id"],
   // So that the member may take their own archive back in afterwards.
   ["member_imports", "member_id"],
 ];

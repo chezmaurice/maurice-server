@@ -142,6 +142,22 @@ test("the same address reached otherwise gets the server's own reading, never th
   db.run(`DELETE FROM users WHERE id = ?`, [CAROL]);
 });
 
+test("a member's pages go when the conversation does, and when the member does", async () => {
+  const DORA = "lc-dora";
+  db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, 'standard')`, [DORA, DORA, "Dora"]);
+  const ADDRESS = `${SITE}/2026/12/dora-only`;
+  await cards.linkCard(ADDRESS, page("Dora only", words(50, "dora")), DORA);
+  const convo = createConversation(DORA).id;
+  await cards.cardsForMessage([ADDRESS], `see ${ADDRESS}`, { memberId: DORA, conversationId: convo });
+  const count = (sql: string, ...args: string[]) => (db.query(`SELECT COUNT(*) AS n FROM link_pages WHERE ${sql}`).get(...args) as { n: number }).n;
+  expect(count("conversation_id = ?", convo)).toBe(1);
+  db.run(`DELETE FROM conversations WHERE id = ?`, [convo]);
+  expect(count("conversation_id = ?", convo)).toBe(0);
+  expect(count("member_id = ?", DORA)).toBeGreaterThan(0);
+  db.run(`DELETE FROM users WHERE id = ?`, [DORA]);
+  expect(count("member_id = ?", DORA)).toBe(0);
+});
+
 test("the routes", async () => {
   const call = (who: string, method: string, url: string, body?: unknown) => {
     const app = new (require("hono").Hono)();

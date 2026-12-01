@@ -673,8 +673,8 @@ db.run(`DELETE FROM link_previews WHERE html IS NOT NULL`);
 db.run(`
   CREATE TABLE IF NOT EXISTS link_pages (
     url_key         TEXT NOT NULL,
-    member_id       TEXT NOT NULL,
-    conversation_id TEXT,
+    member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
     url             TEXT NOT NULL,
     html            TEXT NOT NULL,
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
@@ -682,6 +682,8 @@ db.run(`
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_link_pages_key ON link_pages (url_key, member_id)`);
 db.run(`CREATE INDEX IF NOT EXISTS idx_link_pages_conv ON link_pages (conversation_id, url_key)`);
+// A member's own page not sent anywhere is kept a week (services/linkCards.ts).
+db.run(`DELETE FROM link_pages WHERE conversation_id IS NULL AND created_at < datetime('now', '-7 days')`);
 
 // ── Specialized Maurices (personas) ─────────────────────────────
 // A "Maurice" is a named, hatted assistant with its own behaviour prompt, model
