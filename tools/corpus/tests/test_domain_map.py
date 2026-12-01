@@ -438,6 +438,11 @@ def test_match_domains_does_not_embed_the_words_of_a_member_who_said_no(tmp_path
     assert embedded == [], embedded
     assert out["matches"] == [], out
 
+    # Silence is not a yes: a member with no answer on file is kept back too.
+    out = ask("never-answered", remote)
+    assert embedded == [], embedded
+    assert out["matches"] == [], out
+
     ask("said-yes", remote)
     assert embedded == [["what I just wrote"]], embedded
 

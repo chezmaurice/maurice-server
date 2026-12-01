@@ -4,7 +4,8 @@ The server keeps it (server/src/services/aiConsent.ts, table `ai_consent`):
 a member who said no, or whose yes does not name a provider, has nothing of
 theirs sent to that provider. The corpus asks before it embeds a member's
 notes and conversations with a provider outside the house. A member with no
-answer on file is let through, as the server does.
+answer on file is refused like one who said no, as the server does: silence is
+not a yes. So is any member when the answers cannot be read.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ def allowed(member_id: Optional[str], provider: Optional[str]) -> bool:
         return True
     db = _maurice_db()
     if not db.exists():
-        return True
+        return False
     try:
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
         try:
@@ -36,10 +37,10 @@ def allowed(member_id: Optional[str], provider: Optional[str]) -> bool:
         finally:
             con.close()
     except sqlite3.Error:
-        # A database that predates the table has no answers in it.
-        return True
+        # Answers that cannot be read vouch for nobody.
+        return False
     if not row:
-        return True
+        return False
     status, providers = row
     if status != "accepted":
         return False
