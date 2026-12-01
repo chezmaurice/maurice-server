@@ -9,13 +9,16 @@
 // same later and the members' phones never contact the site. The cover is
 // fetched too and kept here, shrunk (`/api/link-images/<name>`).
 //
-// A page Safari rendered comes with its HTML: kept beside the card, it is what
-// an addition to Carnet from the card saves, so an article read past a paywall
-// keeps its text. Whoever adds it gets that text — as a member given an
-// article in the household does.
+// A page Safari rendered comes with its HTML, as the member's browser showed it
+// — signed in, past a paywall. It is the member's own (`link_pages`): their
+// card is drawn from it and their Carnet saves from it, and once they send it
+// in a conversation, that conversation's members may save it too — they were
+// given the article. Nobody else ever gets it: the household's shared card
+// (`link_previews`) holds only what the server read itself, and another member
+// adding the same address saves the server's own reading of it.
 
-import { createHash } from "crypto";
-import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { createHash, randomBytes } from "crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import sharp from "sharp";
 import db, { dataDir } from "../db";
@@ -26,6 +29,7 @@ import { gardenFor } from "../../data-api/services/gardenFiche";
 import { findArticleFiche, saveArticleFiche, ArticleSaveError } from "../../data-api/services/gardenArticles";
 import { scheduleArticleSummary } from "../../data-api/services/articleSummary";
 import { ownEntryCarnet, type InCarnet } from "./composer/tableEntries";
+import { isParticipant } from "./conversations";
 
 /** What the card shows. `image` is served by this household, or null. */
 export interface LinkCard {
@@ -49,6 +53,21 @@ const IMAGE_WIDTH = 720;
 
 export const linkImagesDir = join(dataDir, "link-images");
 mkdirSync(linkImagesDir, { recursive: true });
+
+/** This household's own salt for the covers' names: a name says nothing to
+ *  someone who only knows the picture's address. */
+const imageSalt: string = (() => {
+  const file = join(linkImagesDir, ".salt");
+  try {
+    const s = readFileSync(file, "utf8").trim();
+    if (s) return s;
+  } catch {}
+  const s = randomBytes(16).toString("hex");
+  writeFileSync(file, s, { mode: 0o600 });
+  return s;
+})();
+/** A member's own page, not sent anywhere yet, is kept this long. */
+const OWN_PAGE_MS = 7 * 24 * 3600 * 1000;
 
 type Row = {
   url_key: string; url: string; canonical: string; title: string; site: string; description: string;
@@ -123,7 +142,7 @@ async function keepImage(raw: string, base: string): Promise<string | null> {
   let src: string;
   try { src = new URL(raw, base).toString(); } catch { return null; }
   if (!/^https?:/.test(src)) return null;
-  const name = createHash("sha256").update(src).digest("hex").slice(0, 32) + ".jpg";
+  const name = createHash("sha256").update(imageSalt).update(src).digest("hex").slice(0, 32) + ".jpg";
   if (existsSync(join(linkImagesDir, name))) return name;
   try {
     const resp = await safeFetch(src, {
@@ -147,36 +166,67 @@ async function keepImage(raw: string, base: string): Promise<string | null> {
   }
 }
 
-async function read(url: string, key: string, html: string | null): Promise<Row> {
-  let page: { url: string; html: string } | null = html ? { url, html } : null;
+/** A card's fields from a page's HTML; its cover kept here. */
+async function rowOf(url: string, key: string, page: { url: string; html: string } | null): Promise<Row> {
   if (!page) {
-    try { page = await fetchPage(url); } catch { page = null; }
+    return { url_key: key, url, canonical: "", title: "", site: host(url), description: "", image: null, html: null, read: 0, fetched_at: "" };
   }
-  let row: Row;
-  if (page) {
-    let meta: ReturnType<typeof extractArticleFromHtml> | null = null;
-    try { meta = extractArticleFromHtml(page.url, page.html); } catch { meta = null; }
-    const image = meta?.image ? await keepImage(meta.image, page.url) : null;
-    row = {
-      url_key: key, url, canonical: meta?.canonical_url ? canonicalizeUrl(new URL(meta.canonical_url, page.url).toString()) : "",
-      title: (meta?.title ?? "").slice(0, 300), site: (meta?.site_name || host(page.url)).slice(0, 120),
-      description: (meta?.description ?? "").slice(0, 400), image,
-      html, read: meta ? 1 : 0, fetched_at: "",
-    };
-  } else {
-    row = { url_key: key, url, canonical: "", title: "", site: host(url), description: "", image: null, html: null, read: 0, fetched_at: "" };
-  }
-  // A Safari page already kept is not lost to a later plain fetch.
+  let meta: ReturnType<typeof extractArticleFromHtml> | null = null;
+  try { meta = extractArticleFromHtml(page.url, page.html); } catch { meta = null; }
+  const image = meta?.image ? await keepImage(meta.image, page.url) : null;
+  return {
+    url_key: key, url, canonical: meta?.canonical_url ? canonicalizeUrl(new URL(meta.canonical_url, page.url).toString()) : "",
+    title: (meta?.title ?? "").slice(0, 300), site: (meta?.site_name || host(page.url)).slice(0, 120),
+    description: (meta?.description ?? "").slice(0, 400), image,
+    html: null, read: meta ? 1 : 0, fetched_at: "",
+  };
+}
+
+/** The household's shared card: what the server itself reads at the address. */
+async function read(url: string, key: string): Promise<Row> {
+  let page: { url: string; html: string } | null;
+  try { page = await fetchPage(url); } catch { page = null; }
+  const row = await rowOf(url, key, page);
   db.run(
     `INSERT INTO link_previews (url_key, url, canonical, title, site, description, image, html, read, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, datetime('now'))
      ON CONFLICT(url_key) DO UPDATE SET
        url = excluded.url, canonical = excluded.canonical, title = excluded.title, site = excluded.site,
-       description = excluded.description, image = excluded.image,
-       html = COALESCE(excluded.html, link_previews.html), read = excluded.read, fetched_at = excluded.fetched_at`,
-    [row.url_key, row.url, row.canonical, row.title, row.site, row.description, row.image, row.html, row.read],
+       description = excluded.description, image = excluded.image, html = NULL,
+       read = excluded.read, fetched_at = excluded.fetched_at`,
+    [row.url_key, row.url, row.canonical, row.title, row.site, row.description, row.image, row.read],
   );
   return rowFor(key)!;
+}
+
+// ── A member's own pages (`link_pages`) ──
+
+type Page = { url: string; html: string };
+
+/** Keep the page a member's browser rendered, under its address and the
+ *  canonical one it names (a message may carry either). */
+function keepOwnPage(memberId: string, url: string, html: string, canonical: string): void {
+  db.run(`DELETE FROM link_pages WHERE conversation_id IS NULL AND created_at < datetime('now', ?)`,
+    [`-${Math.round(OWN_PAGE_MS / 1000)} seconds`]);
+  for (const key of new Set([canonicalizeUrl(url), canonical].filter(Boolean))) {
+    db.run(`DELETE FROM link_pages WHERE url_key = ? AND member_id = ? AND conversation_id IS NULL`, [key, memberId]);
+    db.run(`INSERT INTO link_pages (url_key, member_id, conversation_id, url, html) VALUES (?, ?, NULL, ?, ?)`,
+      [key, memberId, url, html]);
+  }
+}
+
+/** The page this member shared for this address, the latest. */
+function ownPage(memberId: string, key: string): Page | null {
+  return db.query(
+    `SELECT url, html FROM link_pages WHERE url_key = ? AND member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+  ).get(key, memberId) as Page | null;
+}
+
+/** A page a member sent in this conversation, for its members to save. */
+function pageSentIn(conversationId: string, key: string): Page | null {
+  return db.query(
+    `SELECT url, html FROM link_pages WHERE url_key = ? AND conversation_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+  ).get(key, conversationId) as Page | null;
 }
 
 const pending = new Map<string, Promise<Row>>();
@@ -184,21 +234,25 @@ const pending = new Map<string, Promise<Row>>();
 /**
  * The card for an address: from what this household already read, or read
  * now. Never throws for a page that cannot be read — its card is then the
- * site's name alone, as Messages does. `html` is the page Safari rendered.
+ * site's name alone, as Messages does. `html` is the page Safari rendered for
+ * `memberId`: their card is drawn from it, and it is kept as theirs alone.
  */
-export async function linkCard(raw: string, html?: string | null): Promise<LinkCard> {
+export async function linkCard(raw: string, html?: string | null, memberId?: string): Promise<LinkCard> {
   const url = linkAddress(raw);
   if (!url) throw new LinkError("not a web address", 400);
   if (html && html.length > MAX_HTML_BYTES) throw new LinkError("page too large", 400);
   const key = canonicalizeUrl(url);
-  const known = rowFor(key);
-  if (known && fresh(known) && (!html || known.html)) return cardOf(known);
-  if (!html) {
-    const running = pending.get(key);
-    if (running) return cardOf(await running);
+  if (html && memberId) {
+    const row = await rowOf(url, key, { url, html });
+    keepOwnPage(memberId, url, html, row.canonical);
+    return cardOf(row);
   }
-  const job = read(url, key, html || null);
-  if (!html) pending.set(key, job);
+  const known = rowFor(key);
+  if (known && fresh(known)) return cardOf(known);
+  const running = pending.get(key);
+  if (running) return cardOf(await running);
+  const job = read(url, key);
+  pending.set(key, job);
   try {
     return cardOf(await job);
   } finally {
@@ -211,17 +265,30 @@ export async function linkCard(raw: string, html?: string | null): Promise<LinkC
  * the message's own text, read in a few seconds at most — a card that takes
  * longer is left out rather than hold the message back.
  */
-export async function cardsForMessage(asked: unknown, content: string): Promise<LinkCard[]> {
+export async function cardsForMessage(
+  asked: unknown, content: string, sent?: { memberId: string; conversationId: string },
+): Promise<LinkCard[]> {
   if (!Array.isArray(asked)) return [];
   const urls = [...new Set(asked.map(linkAddress).filter((u): u is string => !!u))]
     .filter((u) => content.includes(u) || content.includes(u.replace(/\/$/, "")))
     .slice(0, MAX_LINKS_PER_MESSAGE);
   const cards = await Promise.all(urls.map((u) =>
     Promise.race([
-      linkCard(u).catch(() => null),
+      cardSent(u, sent).catch(() => null),
       new Promise<null>((done) => setTimeout(() => done(null), 6000)),
     ])));
   return cards.filter((c): c is LinkCard => !!c);
+}
+
+/** A page the sender shared from Safari goes with the message: its card is
+ *  theirs, and the conversation's members may save it from there. */
+async function cardSent(url: string, sent?: { memberId: string; conversationId: string }): Promise<LinkCard> {
+  const key = canonicalizeUrl(url);
+  const own = sent ? ownPage(sent.memberId, key) : null;
+  if (!sent || !own) return linkCard(url);
+  db.run(`INSERT INTO link_pages (url_key, member_id, conversation_id, url, html) VALUES (?, ?, ?, ?, ?)`,
+    [key, sent.memberId, sent.conversationId, own.url, own.html]);
+  return { ...cardOf(await rowOf(own.url, key, own)), url };
 }
 
 /** Where the member has this article in their own Carnet, or null. */
@@ -235,17 +302,24 @@ export function linkInCarnet(memberId: string, raw: string): InCarnet | null {
   return found ? ownEntryCarnet(memberId, "articles", found.locale, found.slug) : null;
 }
 
-/** Save the article to the member's Carnet — from the page Safari rendered, when one was shared. */
-export async function addLinkToCarnet(memberId: string, raw: string): Promise<InCarnet> {
+/**
+ * Save the article to the member's Carnet: from the page their own browser
+ * rendered, or one a member sent in `conversationId` when they are in it;
+ * otherwise from the server's own reading of the address.
+ */
+export async function addLinkToCarnet(memberId: string, raw: string, conversationId?: string | null): Promise<InCarnet> {
   const url = linkAddress(raw);
   if (!url) throw new LinkError("not a web address", 400);
   if (linkInCarnet(memberId, url)) throw new LinkError("already", 409);
-  const known = rowFor(canonicalizeUrl(url));
+  const key = canonicalizeUrl(url);
+  const given = ownPage(memberId, key)
+    ?? (conversationId && isParticipant(conversationId, memberId) ? pageSentIn(conversationId, key) : null);
+  const title = given ? (await rowOf(url, key, given)).title : rowFor(key)?.title;
   try {
     const saved = await saveArticleFiche(memberId, {
       url,
-      html: known?.html ?? undefined,
-      title: known?.title || undefined,
+      html: given?.html,
+      title: title || undefined,
       source_client: "maurice-link",
     });
     if (!saved.duplicate && !saved.needs_capture) scheduleArticleSummary(memberId, saved);

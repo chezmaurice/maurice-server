@@ -647,11 +647,9 @@ db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_events_convo ON conversation
 
 // A link's card (30 November 2026): what the household's server read of an
 // address a member pasted or shared — title, site, cover — once for everyone,
-// keyed by the address's canonical form (services/linkCards.ts). `html` is the
-// page as Safari rendered it, when it came from the share sheet: adding the
-// article to a Carnet from the card then keeps the text the member read, past
-// a paywall a server fetch would meet. A message carries the cards it was
-// sent with in `messages.links`.
+// keyed by the address's canonical form (services/linkCards.ts): what the
+// server read itself (`html` is no longer used). A message carries the cards it
+// was sent with in `messages.links`.
 db.run(`
   CREATE TABLE IF NOT EXISTS link_previews (
     url_key     TEXT PRIMARY KEY,
@@ -667,6 +665,23 @@ db.run(`
   )
 `);
 try { db.run(`ALTER TABLE messages ADD COLUMN links TEXT`); } catch {}
+// The shared card holds only what the server read itself: a card once read
+// from a member's Safari page is read again.
+db.run(`DELETE FROM link_previews WHERE html IS NOT NULL`);
+// A page as one member's browser rendered it (Safari's share sheet): theirs
+// (`conversation_id` NULL), and once sent, given to that conversation's members.
+db.run(`
+  CREATE TABLE IF NOT EXISTS link_pages (
+    url_key         TEXT NOT NULL,
+    member_id       TEXT NOT NULL,
+    conversation_id TEXT,
+    url             TEXT NOT NULL,
+    html            TEXT NOT NULL,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_link_pages_key ON link_pages (url_key, member_id)`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_link_pages_conv ON link_pages (conversation_id, url_key)`);
 
 // ── Specialized Maurices (personas) ─────────────────────────────
 // A "Maurice" is a named, hatted assistant with its own behaviour prompt, model

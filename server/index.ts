@@ -541,8 +541,8 @@ app.get("/api/images/:filename", async (c) => {
 });
 
 // ── A link card's cover (services/linkCards.ts) ──────────────
-// No session asked, like avatars, so the apps' image views load it: a cover is
-// a public page's own picture, named by a hash of its address.
+// No session asked, like avatars, so the apps' image views load it: named by a
+// hash of its address salted with this household's own secret, unguessable.
 app.get("/api/link-images/:name", (c) => {
   const name = c.req.param("name");
   if (!/^[0-9a-f]{32}\.jpg$/.test(name)) return c.json({ error: "Not found" }, 404);

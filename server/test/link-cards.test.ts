@@ -2,8 +2,9 @@
  * A link's card (30 November 2026): an address in a message, or a page shared
  * from Safari, is read once by the household's server — title, site, cover
  * kept here — and drawn under the message. Tapped, it opens the article in the
- * member's own Carnet, or offers to add it there, from the page Safari
- * rendered when there was one.
+ * member's own Carnet, or offers to add it there: from the page Safari
+ * rendered for the member who shared it, for the members of the conversation
+ * it was sent in, and from the server's own reading for anyone else.
  *
  * The web is a stub: addresses are public IP literals (the SSRF guard asks no
  * DNS for those) and fetch answers from a table.
@@ -100,13 +101,19 @@ test("a message keeps the cards of the addresses it holds, and only those", asyn
   expect(addMessage(id, "user", "no link", { authorId: ANNA }).links).toBeNull();
 });
 
-test("tapped: added to the member's Carnet, then found there — by the Safari page past the wall", async () => {
-  // Safari rendered the whole article for Anna; the server alone would meet the wall.
-  const shared = await cards.linkCard(PAYWALLED, page("Behind the wall", words(200, "kale")));
+test("a page shared from Safari is the sharer's: the members of the conversation it is sent in save it whole", async () => {
+  // Safari rendered the whole article for Anna; the server alone meets the wall.
+  const shared = await cards.linkCard(PAYWALLED, page("Behind the wall", words(200, "kale")), ANNA);
   expect(shared.title).toBe("Behind the wall");
 
+  // Sent in a conversation with Ben: the page goes with the message.
+  const room = createConversation(ANNA).id;
+  db.run(`INSERT OR IGNORE INTO conversation_participants (conversation_id, member_id) VALUES (?, ?)`, [room, BEN]);
+  const sent = await cards.cardsForMessage([PAYWALLED], `Read this ${PAYWALLED}`, { memberId: ANNA, conversationId: room });
+  expect(sent[0]).toMatchObject({ url: PAYWALLED, title: "Behind the wall" });
+
   expect(cards.linkInCarnet(BEN, PAYWALLED)).toBeNull();
-  const added = await cards.addLinkToCarnet(BEN, PAYWALLED);
+  const added = await cards.addLinkToCarnet(BEN, PAYWALLED, room);
   expect(added.ref).toMatch(/^articles\/[a-z]{2}\/behind-the-wall/);
   const [locale, slug] = added.ref.split("/").slice(1);
   const fiche = fs.readFileSync(path.join(GARDENS, BEN, "articles", locale, `${slug}-fiche.md`), "utf8");
@@ -114,9 +121,25 @@ test("tapped: added to the member's Carnet, then found there — by the Safari p
   expect(fiche).toContain("source_client: maurice-link");
 
   expect(cards.linkInCarnet(BEN, PAYWALLED)?.ref).toBe(added.ref);
-  expect(cards.addLinkToCarnet(BEN, PAYWALLED)).rejects.toMatchObject({ status: 409 });
+  expect(cards.addLinkToCarnet(BEN, PAYWALLED, room)).rejects.toMatchObject({ status: 409 });
   // Anna never added it: not in hers.
   expect(cards.linkInCarnet(ANNA, PAYWALLED)).toBeNull();
+});
+
+test("the same address reached otherwise gets the server's own reading, never the sharer's page", async () => {
+  const CAROL = "lc-carol";
+  db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, 'standard')`, [CAROL, CAROL, "Carol"]);
+  fs.mkdirSync(path.join(GARDENS, CAROL, "notes", "en"), { recursive: true });
+  // Carol pasted the address herself, and names a conversation she is not in.
+  const other = createConversation(ANNA).id;
+  await cards.addLinkToCarnet(CAROL, PAYWALLED, other).catch(() => null);
+  const walk = (d: string): string => fs.readdirSync(d, { withFileTypes: true })
+    .map((e) => e.isDirectory() ? walk(path.join(d, e.name)) : fs.readFileSync(path.join(d, e.name), "utf8")).join("\n");
+  expect(walk(path.join(GARDENS, CAROL))).not.toContain("kale");
+  // The household's card is the server's reading.
+  expect((await cards.linkCard(PAYWALLED)).description).toBe("What grows where.");
+  // The test database is shared by every file: leave no extra member behind.
+  db.run(`DELETE FROM users WHERE id = ?`, [CAROL]);
 });
 
 test("the routes", async () => {

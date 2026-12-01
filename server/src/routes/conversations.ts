@@ -581,7 +581,7 @@ conversations.post("/:id/messages", async (c) => {
     // every other participant's socket.
     // The addresses the app drew a card for: read by now (the composer asked
     // for each while it was being written), kept with the message.
-    const links = await cardsForMessage(reqBody.links, messageContent);
+    const links = await cardsForMessage(reqBody.links, messageContent, { memberId: userId, conversationId: convoId });
     const stored = addMessage(convoId, "user", messageContent, { authorId: userId, links });
     autoTitle(convoId);
     // An article shared from the app's share sheet is offered at once, behind
