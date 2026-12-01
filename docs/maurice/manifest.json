@@ -1,7 +1,7 @@
 {
   "format": "maurice-docs",
   "version": 1,
-  "generated_at": "2026-12-01T15:21:46Z",
+  "generated_at": "2026-12-01T15:26:58Z",
   "notes": [
     { "file": "maurice-applications.md", "slug": "maurice-applications", "date": "2026-11-27", "bytes": 13968, "sha256": "0ab65d77300a00c15eb09099a806cc89750aeebdd80f420ddb8ea9e990c27feb" },
     { "file": "maurice-architecture.md", "slug": "maurice-architecture", "date": "2026-11-30", "bytes": 49625, "sha256": "e2a8ecd988eff87c285d5ab5f1b3012fb82d4a3af0b5cd25ed7aa7c71464bd46" },
@@ -16,7 +16,7 @@
     { "file": "maurice-households-rooms.md", "slug": "maurice-households-rooms", "date": "2026-11-28", "bytes": 43144, "sha256": "ac6f477b3e25efa886f421e1d96080c56acdbef5d81d3895ba13e101fb811d42" },
     { "file": "maurice-knowledge.md", "slug": "maurice-knowledge", "date": "2026-11-27", "bytes": 48272, "sha256": "b5a7ba37d9ca44f2280b815999ae03f0d4336718b11c0a7254a0444c52cbe8a1" },
     { "file": "maurice-personas-hats.md", "slug": "maurice-personas-hats", "date": "2026-09-19", "bytes": 10367, "sha256": "614e09adfab99ff0457eb9f2eb9937e6a3e38838a981e1867dd5eebfebe1a9a0" },
-    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2026-12-01", "bytes": 157775, "sha256": "128cb09091b612b89e9708845443ded9b753bb4b800a6f0fa3eb08455f695c14" },
+    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2026-12-01", "bytes": 157745, "sha256": "e709d2fbfd84c8b61869710bddedb3d6351632faa859451d4bab9ae6f6749777" },
     { "file": "maurice-shared-gardens.md", "slug": "maurice-shared-gardens", "date": "2026-11-29", "bytes": 5754, "sha256": "508ff4581335d6ba8e92252ea8e1be95d76652b7729344451504f59071d57886" },
     { "file": "maurice-tools.md", "slug": "maurice-tools", "date": "2026-11-30", "bytes": 120004, "sha256": "4b4b7e2d073251ef9e20cbd4115fa19a0df7bc9edd2d4ed00e636b80bb43b5e4" },
     { "file": "maurice-web-garden.md", "slug": "maurice-web-garden", "date": "2026-11-29", "bytes": 51098, "sha256": "2e793d1a4031dd454519d385f05d49c611969b3744c0bce25a05c84d5b9f57ad" }
