@@ -47,3 +47,19 @@ test("INV-IA-03: a registration without keys after one with keys leaves the devi
   expect(JSON.stringify(carried[0])).not.toContain("ZQPREVIEW");
   expect(carried[0]!.sealed).toBeString();
 });
+
+test("INV-IA-03: a device that never gave keys is told only that there is a new message", async () => {
+  const OLD = "d0d0d0d0d0d0oldapp";
+  try {
+    expect((await register({ token: OLD, platform: "carnet-ios", household_tag: "h1" })).status).toBe(200);
+    const carried: Record<string, unknown>[] = [];
+    await pushToUser(MEMBER.id, { title: "ZQTITLE Anna", body: "ZQPREVIEW the text", entry: "articles/fr/zqslug" }, async (token, p) => {
+      if (token === OLD) carried.push(applePayload(p));
+      return { ok: true, status: 200 };
+    });
+    expect(carried).toHaveLength(1);
+    expect(JSON.stringify(carried[0])).not.toMatch(/ZQTITLE|ZQPREVIEW|zqslug/);
+  } finally {
+    db.run(`DELETE FROM device_tokens WHERE token = ?`, [OLD]);
+  }
+});
