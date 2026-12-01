@@ -213,6 +213,10 @@ def _is_conversations_member(name: str) -> bool:
     return base == "conversations.json" or bool(re.fullmatch(r"conversations-\d+\.json", base))
 
 
+# The most the conversation files of one export may inflate to.
+MAX_CONVERSATIONS_BYTES = 2 * 1024 ** 3
+
+
 def load_conversations(export_path: Path) -> List[Dict[str, Any]]:
     """Read the conversation list from a .zip export, a bare .json, or an export dir.
     Both the Anthropic and OpenAI exports ship a `conversations.json`; large ChatGPT
@@ -226,6 +230,10 @@ def load_conversations(export_path: Path) -> List[Dict[str, Any]]:
             names = sorted(n for n in zf.namelist() if _is_conversations_member(n))
             if not names:
                 raise ValueError("No conversations.json in the export — is this the right data export?")
+            # Said before reading: a small zip can inflate past the memory the
+            # household has. zipfile stops each member at its declared size.
+            if sum(zf.getinfo(n).file_size for n in names) > MAX_CONVERSATIONS_BYTES:
+                raise ValueError("The conversations in this export are larger than this server reads in one import.")
             convos: List[Dict[str, Any]] = []
             for name in names:
                 with zf.open(name) as fh:

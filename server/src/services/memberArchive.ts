@@ -38,7 +38,7 @@
 import { Database } from "bun:sqlite";
 import {
   copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync,
-  readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  readdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -418,11 +418,39 @@ const IMAGE_NAME = /\.(png|jpe?g)$/i;
 
 /** An archive holds folders and plain files, nothing else: an entry that is a
  *  link (or a device, a pipe) names a place the archive does not contain. */
-function assertPlainEntries(archivePath: string): void {
+/** What an archive unpacks to, from tar's listing, without unpacking it.
+ *  Refuses anything but files and folders. */
+export function archiveListing(archivePath: string): { bytes: number; entries: number } {
+  // The size column: GNU tar lists `mode owner/group size date time name`,
+  // bsdtar `mode links owner group size month day time name`.
+  const at = tarFlavor() === "gnu" ? 2 : 4;
+  let bytes = 0;
+  let entries = 0;
   for (const line of tarOut(["-tvzf", archivePath]).split("\n")) {
-    if (line && line[0] !== "-" && line[0] !== "d") throw new ArchiveError("unsafe entry in archive: only files and folders are read");
+    if (!line) continue;
+    if (line[0] !== "-" && line[0] !== "d") throw new ArchiveError("unsafe entry in archive: only files and folders are read");
+    bytes += Number(line.trim().split(/\s+/)[at]) || 0;
+    entries++;
   }
+  return { bytes, entries };
 }
+
+function assertPlainEntries(archivePath: string, into = getAppDir()): void {
+  const { bytes, entries } = archiveListing(archivePath);
+  // What the archive unpacks to is said before it is unpacked: a few
+  // megabytes of gzip can stand for more than the disk holds, and the disk is
+  // shared with the rest of the household (and, hosted, with other households).
+  if (entries > MAX_IMPORT_ENTRIES) throw new ArchiveError(`the archive holds more than ${MAX_IMPORT_ENTRIES} entries`);
+  if (bytes > MAX_IMPORT_BYTES) throw new ArchiveError("the archive unpacks to more than this server takes in one import");
+  const fs = statfsSync(into);
+  if (bytes > fs.bavail * fs.bsize - IMPORT_DISK_MARGIN) throw new ArchiveError("the archive unpacks to more than this server has room for");
+}
+
+/** The most a member archive may unpack to, in bytes and in entries. */
+export const MAX_IMPORT_BYTES = 8 * 1024 ** 3;
+export const MAX_IMPORT_ENTRIES = 500_000;
+/** Room left on the disk after an import. */
+const IMPORT_DISK_MARGIN = 2 * 1024 ** 3;
 
 /** The same, on what was actually extracted: every entry under `root` is a
  *  folder or a file of its own (one name, one inode). The listing above is

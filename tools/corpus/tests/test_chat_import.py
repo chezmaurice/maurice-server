@@ -107,6 +107,25 @@ def test_writes_without_the_column_on_an_older_database() -> None:
     conn.close()
 
 
+def test_an_export_whose_conversations_inflate_past_the_cap_is_refused_before_reading() -> None:
+    from src import chat_import
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "export.zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("conversations.json", "[" + "0," * 50_000 + "0]")
+        saved = chat_import.MAX_CONVERSATIONS_BYTES
+        chat_import.MAX_CONVERSATIONS_BYTES = 1000
+        try:
+            chat_import.load_conversations(path)
+        except ValueError as e:
+            assert "larger" in str(e), e
+        else:
+            raise AssertionError("an export past the cap was read")
+        finally:
+            chat_import.MAX_CONVERSATIONS_BYTES = saved
+        assert len(chat_import.load_conversations(path)) == 50_001
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

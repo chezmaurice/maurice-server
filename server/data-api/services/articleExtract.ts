@@ -26,6 +26,30 @@ export const BROWSER_UA =
 /** Refuse to parse a caller-supplied DOM larger than this (memory guard). */
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
 
+/**
+ * A response's text, read no further than `max` bytes: a site that sends
+ * more, with or without a Content-Length, is refused once it has, rather than
+ * held in memory whole first.
+ */
+export async function readTextCapped(resp: Response, max: number): Promise<string> {
+  if (Number(resp.headers.get("content-length") ?? 0) > max) throw new Error("the page is too large to read");
+  if (!resp.body) return "";
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      throw new Error("the page is too large to read");
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 // ── SSRF guard ──
 // These routes fetch a caller-supplied URL (and its image), so without a guard
 // an authenticated member — or the model via MCP — could reach loopback
@@ -219,7 +243,7 @@ export async function extractArticleFromUrl(url: string): Promise<ArticleMeta> {
       throw new Error(`not a web page (${contentType.split(";")[0]})`);
     }
 
-    html = await resp.text();
+    html = await readTextCapped(resp, MAX_HTML_BYTES);
     const refresh = hop < 2 ? metaRefreshTarget(html, current) : "";
     if (!refresh || refresh === current) break;
     current = refresh;

@@ -9,7 +9,7 @@
 // the household's own network stays out of reach.
 
 import {
-  BROWSER_UA, safeFetch, extractArticleFromHtml, htmlToStyledBlocks, metaRefreshTarget, looksLikeInterstitial,
+  BROWSER_UA, safeFetch, extractArticleFromHtml, htmlToStyledBlocks, metaRefreshTarget, looksLikeInterstitial, readTextCapped,
   type StyledBlock,
 } from "../../data-api/services/articleExtract";
 import type { SourceCard } from "./sourceCards";
@@ -88,9 +88,7 @@ export async function readWebPage(raw: string): Promise<WebPage> {
       throw new Error(`not a web page (${type.split(";")[0]})`);
     }
     plain = type.startsWith("text/plain");
-    if (Number(resp.headers.get("content-length") ?? 0) > MAX_HTML_BYTES) throw new Error("the page is too large to read");
-    html = await resp.text();
-    if (html.length > MAX_HTML_BYTES) throw new Error("the page is too large to read");
+    html = await readTextCapped(resp, MAX_HTML_BYTES);
     const refresh = !plain && hop < 2 ? metaRefreshTarget(html, current) : "";
     if (!refresh || refresh === current) break;
     current = refresh;

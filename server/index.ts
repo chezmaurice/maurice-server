@@ -87,6 +87,7 @@ import { inertHeaders, mayReadPicture, picturesForMembersOnly, servableImage } f
 import { corsOrigin, socketOriginIsOurs } from "./src/services/corsOrigin";
 import { redactRequestLine } from "./src/services/requestLog";
 import { avatarsDir } from "./src/services/avatars";
+import { bodyCap } from "./src/middleware/bodyCap";
 import { requireAuth, proxyAuth, validateApiTokenRaw, validateHealthToken } from "./src/middleware/auth";
 import { transportHeaders } from "./src/middleware/transport";
 import { carriesStaticKey, gatewayHeaders, staticKeys, withoutServerHeaders } from "./src/services/gatewayProxy";
@@ -131,6 +132,11 @@ hookConsoleErrors();
 // Routes, statuses and timings — never the query string or a secret in the
 // path (services/requestLog.ts).
 app.use("/*", logger((msg, ...rest) => console.log(new Date().toISOString(), redactRequestLine(msg), ...rest)));
+
+// No body larger than its route needs, before anything reads it
+// (middleware/bodyCap.ts): small before sign-in, ordinary after, large only
+// where an archive, a book or a repository arrives.
+app.use("/*", bodyCap);
 
 // Errors that escape a route: log the tag, count it, answer 500. Without this
 // Hono answers 500 silently and the operator never learns the rate.

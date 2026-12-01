@@ -11,6 +11,9 @@
 
 import { inflateRawSync } from "node:zlib";
 
+/** The most one entry may inflate to. */
+export const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
@@ -81,7 +84,18 @@ export class ZipReader {
     const start = at + 30 + this.buf.readUInt16LE(at + 26) + this.buf.readUInt16LE(at + 28);
     const raw = this.buf.subarray(start, start + e.compressedSize);
     if (e.method === 0) return Buffer.from(raw);
-    if (e.method === 8) return inflateRawSync(raw);
+    if (e.method === 8) {
+      // Bounded: inflation runs on the server's one thread, and a few kilobytes
+      // can claim gigabytes. An entry larger than this is not a book's page.
+      try {
+        return inflateRawSync(raw, { maxOutputLength: MAX_ENTRY_BYTES });
+      } catch (err) {
+        if (err instanceof RangeError || (err as { code?: string })?.code === "ERR_BUFFER_TOO_LARGE") {
+          throw new ZipError(`${name} is larger than ${MAX_ENTRY_BYTES} bytes once inflated`);
+        }
+        throw err;
+      }
+    }
     throw new ZipError(`${name}: unsupported compression method ${e.method}`);
   }
 
