@@ -1,6 +1,6 @@
 ---
 title: The data model
-date: '2026-11-30'
+date: '2026-12-01'
 flags: []
 locale: en
 description: 'The SQLite schema behind the chat engine: identity, conversations, files,
@@ -62,7 +62,7 @@ Anthropic's key stays in `households.api_key`; the other providers got their own
 | `conversation_participants` | `conversation_id` + `member_id` (PK), `role ∈ {owner,member}`, `last_read_at`, `tool_families` | Membership for rooms; `last_read_at` drives the per-foyer unread roll-up; `tool_families` (26 November 2026) is what a participant who did not open the room switched on for themselves there, and goes with the participation. A 1:1 chat is just a room with one human. |
 | `reports` | a report filed on a shared-room message: target, reporter, status, category | Operator-only moderation; never on a private 1:1. |
 | `ai_reply_reports` | a reply of Maurice's reported from any conversation (29 October 2026): reporter, conversation and message ids, reason, note, and a **copy** of the reply and of the question before it | What the operator reads instead of the conversation; handling it removes nothing. |
-| `ai_consent` | one row per member (29 October 2026): `accepted` or `declined`, the providers a yes covers (JSON), when | The member's answer about AI providers; read by the server and the Python tools before sending their data out (`services/aiConsent.ts`). No row = not asked yet, let through. |
+| `ai_consent` | one row per member (29 October 2026): `accepted` or `declined`, the providers a yes covers (JSON), when | The member's answer about AI providers; read by the server and the Python tools before sending their data out (`services/aiConsent.ts`). No row = not asked yet, refused like a no (since 1 December 2026). |
 
 Index: `messages(conversation_id, created_at)` and `conversations(user_id, updated_at DESC)`.
 
