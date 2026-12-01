@@ -15,7 +15,10 @@
  * The owner adds and removes; a member may only take themselves off.
  */
 
+import { existsSync } from "node:fs";
+import path from "node:path";
 import db from "../../src/db";
+import { fichePath, gardenFor, type ResourceCollection } from "./gardenFiche";
 import { guestCanReach } from "../../src/services/users";
 import { hasBlocked } from "../../src/services/safety";
 import { pushToUser } from "../../src/services/push";
@@ -102,12 +105,33 @@ export function sharedWith(memberId: string): SharedRef[] {
 }
 
 export function isSharedWith(memberId: string, ref: SharedRef): boolean {
-  return !!db
+  const shared = !!db
     .query(
       `SELECT 1 FROM entry_shares
         WHERE owner_id = ? AND collection = ? AND locale = ? AND slug = ? AND member_id = ?`,
     )
     .get(ref.owner_id, ref.collection, ref.locale, ref.slug, memberId);
+  if (!shared) return false;
+  // A share is of an entry, not of a name: once the entry is gone, so is its
+  // audience, however it went (the app, a git push, Obsidian) — or an entry
+  // later filed under the same name would be born shared with the old one's.
+  if (entryExists(ref)) return true;
+  // Gone — unless the owner's collection could not be read at all just now:
+  // then the answer is still no, but nothing is forgotten on its strength.
+  const garden = gardenFor(ref.owner_id);
+  if (garden && existsSync(path.join(garden.root, ref.collection))) dropShares(ref.owner_id, [`${ref.collection}/${ref.locale}/${ref.slug}`]);
+  return false;
+}
+
+/** Whether the owner still has this entry on disk. */
+function entryExists(ref: SharedRef): boolean {
+  const garden = gardenFor(ref.owner_id);
+  if (!garden) return false;
+  try {
+    return existsSync(fichePath(garden, ref.collection as ResourceCollection, ref.locale, ref.slug));
+  } catch {
+    return false; // a name that is not an entry's
+  }
 }
 
 /**

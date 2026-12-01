@@ -19,6 +19,7 @@ import { shareEntry, EntryShareError } from "../../../data-api/services/entrySha
 import { findArticleFiche } from "../../../data-api/services/gardenArticles";
 import { findArticleBySlug, giveSharedArticle } from "../../../data-api/services/articleSummary";
 import { parseFicheId } from "./fiches";
+import { isSharedWith } from "../../../data-api/services/entryShares";
 
 /** What the thread's card shows of an entry, as its owner has it. */
 export interface EntryFace {
@@ -85,9 +86,7 @@ export function inCarnet(viewerId: string, ownerId: string, face: EntryFace): In
   }
   const owner = ownerOf(ownerId);
   if (!owner) return null;
-  const shared = db
-    .query(`SELECT 1 FROM entry_shares WHERE owner_id = ? AND collection = ? AND locale = ? AND slug = ? AND member_id = ?`)
-    .get(ownerId, collection, locale, slug, viewerId);
+  const shared = isSharedWith(viewerId, { owner_id: ownerId, collection, locale, slug });
   if (shared) return { ref: `@${owner.username}/${collection}/${locale}/${slug}`, web_path: null };
   const mine = gardenFor(viewerId);
   if (!mine) return null;

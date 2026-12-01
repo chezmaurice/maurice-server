@@ -23,6 +23,7 @@ import { gardensRoot } from "../gardensRoot";
 import { estimateTokens } from "./notes";
 import { listHighlights } from "../../../data-api/services/highlights";
 import { listArticleHighlights } from "../../../data-api/services/articleHighlights";
+import { isSharedWith } from "../../../data-api/services/entryShares";
 
 /** Mirrors data-api's RESOURCE_COLLECTIONS: every collection that has fiches. */
 const COLLECTIONS = [
@@ -167,9 +168,7 @@ export function getFiche(memberId: string, id: string): FicheMeta | null {
     const [collection, locale, stem] = rest.split("/");
     if (!owner || !collection || !locale || !stem) return null;
     const slug = stem.replace(/-fiche$/, "");
-    const reached = db
-      .query(`SELECT 1 FROM entry_shares WHERE owner_id = ? AND collection = ? AND locale = ? AND slug = ? AND member_id = ?`)
-      .get(owner.id, collection, locale, slug, memberId);
+    const reached = isSharedWith(memberId, { owner_id: owner.id, collection, locale, slug });
     return reached ? scanFiches(owner.id).get(rest) ?? null : null;
   }
   return scanFiches(memberId).get(id) ?? null;

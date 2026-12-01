@@ -41,6 +41,7 @@ import { appendResonance } from "../../data-api/services/gardenLinks";
 import { t, userLocale } from "./i18n";
 import { entriesOf, linkConversation } from "../../data-api/services/entryConversations";
 import { bookKey } from "../../data-api/services/bookTitles";
+import { isSharedWith } from "../../data-api/services/entryShares";
 // The articles pipeline (gardenArticles, articleSummary, articleCleanup) is
 // loaded where it is used, not here: through the cleanup it reaches
 // highlights.ts, which fixes life.db's path when first loaded — and this file
@@ -207,9 +208,7 @@ function entryIn(memberId: string, ref: string): GardenEntry | null {
 }
 
 function sharedWithMember(ownerId: string, e: GardenEntry, memberId: string): boolean {
-  return !!db
-    .query(`SELECT 1 FROM entry_shares WHERE owner_id = ? AND collection = ? AND locale = ? AND slug = ? AND member_id = ?`)
-    .get(ownerId, e.collection, e.locale, e.slug, memberId);
+  return isSharedWith(memberId, { owner_id: ownerId, collection: e.collection, locale: e.locale, slug: e.slug });
 }
 
 /** What the Maurice app shows of the entry a conversation is held from: the
