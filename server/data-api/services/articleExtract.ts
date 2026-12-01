@@ -18,6 +18,7 @@ import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import { checkServerIdentity } from "node:tls";
 
 export const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
@@ -29,55 +30,121 @@ const MAX_HTML_BYTES = 8 * 1024 * 1024;
 // These routes fetch a caller-supplied URL (and its image), so without a guard
 // an authenticated member — or the model via MCP — could reach loopback
 // (Ollama :11434, /admin), LAN hosts, the tailnet, or cloud metadata
-// (169.254.169.254). We reject non-http(s) URLs and any host that resolves to a
-// loopback/private/link-local/CGNAT/reserved address, and re-validate every
-// redirect hop (fetch's "follow" would otherwise hop straight past the check).
-// Residual: a DNS-rebind between check and connect is still theoretically
-// possible; acceptable for this authenticated, low-frequency path.
-function ipIsBlocked(ip: string): boolean {
-  let addr = ip;
-  if (addr.startsWith("::ffff:")) addr = addr.slice(7); // unwrap IPv4-mapped IPv6
-  if (net.isIPv4(addr)) {
-    const p = addr.split(".").map(Number);
-    if (p.length !== 4 || p.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
-    const a = p[0] ?? -1;
-    const b = p[1] ?? -1;
-    if (a === 0 || a === 127) return true;               // this-host / loopback
-    if (a === 10) return true;                            // private
-    if (a === 172 && b >= 16 && b <= 31) return true;     // private
-    if (a === 192 && b === 168) return true;              // private
-    if (a === 169 && b === 254) return true;              // link-local + metadata
-    if (a === 100 && b >= 64 && b <= 127) return true;    // CGNAT (tailnet)
-    if (a >= 224) return true;                            // multicast / reserved
-    return false;
+// (169.254.169.254, 169.254.42.42). We reject non-http(s) URLs and any host
+// that resolves to a loopback/private/link-local/CGNAT/reserved address, and
+// re-validate every redirect hop (fetch's "follow" would otherwise hop straight
+// past the check).
+//
+// The connection goes to the address that was checked, not to the name: fetch
+// resolves on its own (its cache is not node:dns's), so a name answering a
+// public address to the check and a private one to the connection would
+// otherwise get through. The request carries the name in `Host`, and for https
+// the certificate is still verified against the name.
+
+/** An IPv6 address as eight 16-bit groups, or null. */
+function ipv6Groups(addr: string): number[] | null {
+  let a = addr;
+  const v4 = a.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4) {
+    const p = v4[2]!.split(".").map(Number);
+    a = `${v4[1]}${((p[0]! << 8) | p[1]!).toString(16)}:${((p[2]! << 8) | p[3]!).toString(16)}`;
   }
+  const halves = a.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  if (fill < 0) return null;
+  const groups = [...head, ...Array(fill).fill("0"), ...tail].map((g) => parseInt(g, 16));
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null;
+}
+
+function ipv4IsBlocked(addr: string): boolean {
+  const p = addr.split(".").map(Number);
+  if (p.length !== 4 || p.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+  const a = p[0] ?? -1;
+  const b = p[1] ?? -1;
+  if (a === 0 || a === 127) return true;               // this-host / loopback
+  if (a === 10) return true;                            // private
+  if (a === 172 && b >= 16 && b <= 31) return true;     // private
+  if (a === 192 && b === 168) return true;              // private
+  if (a === 192 && b === 0 && p[2] === 0) return true;  // IETF protocol assignments
+  if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a === 169 && b === 254) return true;              // link-local + metadata
+  if (a === 100 && b >= 64 && b <= 127) return true;    // CGNAT (tailnet)
+  if (a >= 224) return true;                            // multicast / reserved
+  return false;
+}
+
+export function ipIsBlocked(ip: string): boolean {
+  const addr = ip.replace(/^\[|\]$/g, "");
+  if (net.isIPv4(addr)) return ipv4IsBlocked(addr);
   if (net.isIPv6(addr)) {
-    const low = addr.toLowerCase();
-    return low === "::1" || low === "::" || low.startsWith("fe80") ||
-      low.startsWith("fc") || low.startsWith("fd");        // loopback / link-local / ULA
+    const g = ipv6Groups(addr.toLowerCase().replace(/%.*$/, ""));
+    if (!g) return true;
+    const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    if (g.slice(0, 7).every((x) => x === 0) && g[7]! <= 1) return true;                 // :: and ::1
+    if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return ipv4IsBlocked(v4(g[6]!, g[7]!)); // IPv4-mapped
+    if (g.slice(0, 6).every((x) => x === 0)) return true;                               // IPv4-compatible (deprecated)
+    if (g[0] === 0x64 && g[1] === 0xff9b) return ipv4IsBlocked(v4(g[6]!, g[7]!));        // NAT64
+    if (g[0] === 0x2002) return ipv4IsBlocked(v4(g[1]!, g[2]!));                         // 6to4
+    if ((g[0]! & 0xffc0) === 0xfe80) return true;                                       // link-local fe80::/10
+    if ((g[0]! & 0xfe00) === 0xfc00) return true;                                       // unique local fc00::/7
+    if ((g[0]! & 0xff00) === 0xff00) return true;                                       // multicast
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return true;                                // documentation
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;         // discard
+    return false;
   }
   return true; // unrecognized → block
 }
 
-export async function assertPublicHttpUrl(raw: string): Promise<void> {
+/** The checked address a URL's request may connect to; throws when there is none. */
+async function publicAddressOf(raw: string): Promise<{ url: URL; address: string | null }> {
   let u: URL;
   try { u = new URL(raw); } catch { throw new Error("invalid URL"); }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("only http(s) URLs are allowed");
-  if (net.isIP(u.hostname)) {
-    if (ipIsBlocked(u.hostname)) throw new Error("URL points at a non-public address");
-    return;
+  const bare = u.hostname.replace(/^\[|\]$/g, "");
+  if (net.isIP(bare)) {
+    if (ipIsBlocked(bare)) throw new Error("URL points at a non-public address");
+    return { url: u, address: null };
   }
-  const addrs = await lookup(u.hostname, { all: true });
+  const addrs = await lookup(bare, { all: true });
   if (!addrs.length) throw new Error("URL host did not resolve");
   for (const a of addrs) if (ipIsBlocked(a.address)) throw new Error("URL resolves to a non-public address");
+  return { url: u, address: addrs[0]!.address };
 }
 
-/** fetch() that validates the URL and every redirect hop against the SSRF guard. */
-export async function safeFetch(raw: string, init: RequestInit = {}, maxRedirects = 5): Promise<Response> {
-  let current = raw;
+export async function assertPublicHttpUrl(raw: string): Promise<void> {
+  await publicAddressOf(raw);
+}
+
+/** One request to the address that was checked, the name kept for `Host` and TLS. */
+async function fetchPinned(raw: string, init: RequestInit): Promise<Response> {
+  const { url, address } = await publicAddressOf(raw);
+  if (!address) return fetch(raw, { ...init, redirect: "manual" });
+  const name = url.hostname;
+  const target = new URL(url.toString());
+  target.hostname = net.isIPv6(address) ? `[${address}]` : address;
+  const headers = new Headers(init.headers);
+  headers.set("host", url.host);
+  const resp = await fetch(target.toString(), {
+    ...init,
+    headers,
+    redirect: "manual",
+    ...(url.protocol === "https:"
+      ? { tls: { serverName: name, checkServerIdentity: (_h: string, cert: any) => checkServerIdentity(name, cert) } }
+      : {}),
+  } as RequestInit);
+  Object.defineProperty(resp, "url", { value: url.toString() });
+  return resp;
+}
+
+/** fetch() that validates the URL and every redirect hop against the SSRF guard,
+ *  and connects to the address it validated. */
+export async function safeFetch(raw: string | URL, init: RequestInit = {}, maxRedirects = 5): Promise<Response> {
+  let current = String(raw);
   for (let i = 0; i <= maxRedirects; i++) {
-    await assertPublicHttpUrl(current);
-    const resp = await fetch(current, { ...init, redirect: "manual" });
+    const resp = await fetchPinned(current, init);
     const loc = resp.status >= 300 && resp.status < 400 ? resp.headers.get("location") : null;
     if (!loc) return resp;
     current = new URL(loc, current).toString();
