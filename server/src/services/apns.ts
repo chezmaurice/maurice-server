@@ -154,17 +154,18 @@ export function appFor(platform: string | null | undefined): "maurice" | "carnet
  * translated by the app's own strings) and wakes the app's notification
  * service extension (`mutable-content`), which decrypts `sealed` and shows the
  * real title and text; if it cannot, the generic line is what shows. Without
- * a seal the content goes in clear: an app too old to have sent keys. The push
- * relay builds the sealed shape itself (chezmaurice-tower, push-relay.ts).
+ * a seal — an app too old to have sent keys — Apple is given the same generic
+ * line and nothing of the content: only the opaque ids the tap needs to open
+ * the conversation in the right household. The push relay builds the sealed
+ * shape itself (chezmaurice-tower, push-relay.ts).
  */
 export function applePayload(p: ApplePush): Record<string, unknown> {
   if (p.sealed) {
     return { aps: { alert: { "loc-key": "New message" }, sound: "default", "mutable-content": 1 }, sealed: p.sealed };
   }
   return {
-    aps: { alert: { title: p.title, body: p.body }, sound: "default" },
+    aps: { alert: { "loc-key": "New message" }, sound: "default" },
     ...(p.conversationId ? { conversationId: p.conversationId } : {}),
-    ...(p.entry ? { entry: p.entry } : {}),
     ...(p.householdTag ? { householdTag: p.householdTag } : {}),
   };
 }

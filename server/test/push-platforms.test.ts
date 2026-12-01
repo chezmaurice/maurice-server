@@ -81,7 +81,9 @@ test("an entry shared is pushed to Carnet alone, with the entry to open", async 
   expect(sent.map((s) => s.token)).toEqual(["tok-carnet"]);
   expect(sent[0].p).toMatchObject({ title: "Microrobots", entry: "articles/fr/microrobots", platform: "carnet-ios" });
   expect(sent[0].p).not.toHaveProperty("app");
-  // Unsealed, the entry rides beside `aps` for the tap.
+  // Unsealed, Apple is given nothing of the content — not even the entry's slug.
   const { applePayload } = await import("../src/services/apns");
-  expect(applePayload(sent[0].p as any)).toMatchObject({ entry: "articles/fr/microrobots" });
+  const carried = JSON.stringify(applePayload(sent[0].p as any));
+  expect(carried).not.toContain("microrobots");
+  expect(carried).not.toContain("Microrobots");
 });

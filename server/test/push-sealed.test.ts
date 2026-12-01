@@ -58,7 +58,7 @@ test("an Apple app registers its token with keys; bad keys are refused", async (
   db.run(`DELETE FROM device_tokens WHERE token = 'a1b2c3d4e5f6'`);
 });
 
-test("a device with keys gets a sealed push it can open; one without, the clear payload", async () => {
+test("a device with keys gets a sealed push it can open; one without, the generic line and nothing of the content", async () => {
   const d = await device();
   registerDeviceToken(MEMBER.id, "sealed-tok", "ios", "h1", d.keys);
   registerDeviceToken(MEMBER.id, "clear-tok", "ios", "h1");
@@ -76,7 +76,9 @@ test("a device with keys gets a sealed push it can open; one without, the clear 
   });
 
   expect(sent["clear-tok"].sealed).toBeUndefined();
-  expect(applePayload(sent["clear-tok"])).toMatchObject({ aps: { alert: { title: "Candide", body: "On part à 8 h ?" } }, conversationId: "c9" });
+  expect(applePayload(sent["clear-tok"])).toEqual({
+    aps: { alert: { "loc-key": "New message" }, sound: "default" }, conversationId: "c9", householdTag: "h1",
+  });
   db.run(`DELETE FROM device_tokens WHERE user_id = ?`, [MEMBER.id]);
 });
 
