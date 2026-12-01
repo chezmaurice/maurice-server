@@ -17,7 +17,10 @@ Three things this layer guarantees, whatever the caller asks:
 
 from __future__ import annotations
 
+import ipaddress
+import os
 import re
+import socket
 
 import logging
 import ssl
@@ -89,10 +92,95 @@ def _ssl_context(account: Account) -> ssl.SSLContext:
     return context
 
 
-def default_client_factory(account: Account) -> Any:
-    from imapclient import IMAPClient  # late, so tests need no network stack
+class PrivatePeerError(OSError):
+    """The mailbox's host answered from an address this household may not call."""
 
-    client = IMAPClient(
+
+def _private_hosts_allowed() -> set[str]:
+    """The hosts the operator allowed to be private (``MAURICE_PRIVATE_ACCOUNT_HOSTS``,
+    as the server reads it in services/accountHosts.ts)."""
+    raw = os.environ.get("MAURICE_PRIVATE_ACCOUNT_HOSTS", "")
+    return {h.strip().strip("[]").lower() for h in raw.split(",") if h.strip()}
+
+
+def check_peer(host: str, sock: Any) -> None:
+    """Refuse a connection that landed on a non-public address.
+
+    The server checks an account's host when it is given and when it is tested;
+    this checks the socket actually connected, after DNS, at every connection —
+    so a name that answers otherwise later is caught too. A host the operator
+    listed in ``MAURICE_PRIVATE_ACCOUNT_HOSTS`` (a bridge on the machine, a
+    server on the home network) may be private.
+    """
+    if host.strip("[]").lower() in _private_hosts_allowed():
+        return
+    addr = ipaddress.ip_address(sock.getpeername()[0].split("%")[0])
+    if getattr(addr, "ipv4_mapped", None):
+        addr = addr.ipv4_mapped
+    if not addr.is_global:
+        try:
+            sock.close()
+        finally:
+            raise PrivatePeerError("the mailbox's host is not one this household may call")
+
+
+def guarded_connection(host: str, port: int, timeout: float | None) -> socket.socket:
+    """A TCP connection to ``host:port`` that only reaches a public address.
+
+    The name is resolved once, every address it gives is checked, and the
+    connection goes to the address that was checked — not to whatever a second
+    resolution would answer. Nothing is sent before that. A host the operator
+    allowed to be private is connected to as it is.
+    """
+    if host.strip("[]").lower() in _private_hosts_allowed():
+        return socket.create_connection((host, port), timeout)
+    infos = socket.getaddrinfo(host.strip("[]"), port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise PrivatePeerError("the mailbox's host is not one this household may call")
+    for info in infos:
+        addr = ipaddress.ip_address(info[4][0].split("%")[0])
+        if getattr(addr, "ipv4_mapped", None):
+            addr = addr.ipv4_mapped
+        if not addr.is_global:
+            raise PrivatePeerError("the mailbox's host is not one this household may call")
+    family, kind, proto, _, sockaddr = infos[0]
+    sock = socket.socket(family, kind, proto)
+    try:
+        sock.settimeout(timeout)
+        sock.connect(sockaddr)
+        check_peer(host, sock)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+def _client_class() -> Any:
+    """IMAPClient, connecting through guarded_connection. The TLS layer still
+    names the host, so the certificate is checked against the name."""
+    from imapclient import IMAPClient, imap4, tls
+
+    class _Plain(imap4.IMAP4WithTimeout):
+        def _create_socket(self, timeout: float | None = None) -> socket.socket:
+            return guarded_connection(self.host, self.port, timeout if timeout is not None else self._timeout)
+
+    class _TLS(tls.IMAP4_TLS):
+        def _create_socket(self, timeout: float | None = None) -> socket.socket:
+            sock = guarded_connection(self.host, self.port, timeout if timeout is not None else self._timeout)
+            return tls.wrap_socket(sock, self.ssl_context, self.host)
+
+    class _Guarded(IMAPClient):
+        def _create_IMAP4(self) -> Any:
+            connect_timeout = getattr(self._timeout, "connect", None)
+            if self.ssl:
+                return _TLS(self.host, self.port, self.ssl_context, connect_timeout)
+            return _Plain(self.host, self.port, connect_timeout)
+
+    return _Guarded
+
+
+def default_client_factory(account: Account) -> Any:
+    client = _client_class()(  # late, so tests need no network stack
         host=account.host,
         port=account.port,
         ssl=account.security == "tls",
@@ -292,10 +380,12 @@ class Session:
             if type(exc).__name__ == "LoginError":
                 self.state, self.error = "refused", f"the mailbox refused the login: {exc}"
                 raise AccountUnavailable(f"{self.account.address}: {self.error}") from exc
-            self.state, self.error = "unreachable", f"{type(exc).__name__}: {exc}"
-            raise AccountUnavailable(
-                f"{self.account.address} could not be reached: {type(exc).__name__}: {exc}"
-            ) from exc
+            # What failed and how stays in the operator's log: the member's
+            # page is told the mailbox could not be reached, not which address
+            # answered, which port was closed or what the certificate said.
+            log.warning("mailbox %s of %s unreachable: %s: %s", self.account.name, self.account.member, type(exc).__name__, exc)
+            self.state, self.error = "unreachable", "the mailbox could not be reached"
+            raise AccountUnavailable(f"{self.account.address} could not be reached") from exc
         self.state, self.error = "ok", None
         self._selected, self._uidvalidity, self._capabilities = None, None, None
         return self._client

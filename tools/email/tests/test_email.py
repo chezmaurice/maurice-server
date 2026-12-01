@@ -314,7 +314,7 @@ def test_one_account_down_does_not_hide_the_other(tmp_path):
 
     svc = EmailService(load_config(write_config(tmp_path, CONFIG)), client_factory=factory)
     out = svc.search(svc.accounts(member_id="id-alex"))
-    assert out["messages"] and "refused" in out["errors"]["gmail"]
+    assert out["messages"] and "could not be reached" in out["errors"]["gmail"]
 
 
 def test_criteria_are_built_not_passed_through():
@@ -428,6 +428,81 @@ def test_a_refused_login_is_not_called_unreachable(tmp_path):
     entry = svc.list_accounts(svc.accounts(member_id="id-sam"))["accounts"][0]
     assert entry["state"] == "refused"
     assert "refused the login" in entry["error"] and "reached" not in entry["error"]
+
+
+def test_an_unreachable_mailbox_tells_the_member_nothing_of_what_answered(tmp_path):
+    """Which address answered, which port was closed, what a certificate said:
+    the operator's log keeps it, the member's page does not."""
+    def factory(acc):
+        raise ConnectionRefusedError("[Errno 61] Connection refused by 10.0.0.7:2525")
+
+    svc = EmailService(load_config(write_config(tmp_path, CONFIG)), client_factory=factory)
+    entry = svc.list_accounts(svc.accounts(member_id="id-sam"))["accounts"][0]
+    assert entry["state"] == "unreachable"
+    assert "10.0.0.7" not in entry["error"] and "Errno" not in entry["error"] and "2525" not in entry["error"]
+
+
+class _Sock:
+    def __init__(self, peer):
+        self.peer, self.closed = peer, False
+
+    def getpeername(self):
+        return (self.peer, 993)
+
+    def close(self):
+        self.closed = True
+
+
+def test_a_mailbox_connection_that_lands_on_a_private_address_is_refused(monkeypatch):
+    """Checked on the socket actually connected, before the password is sent:
+    a host name that answers a private address at connection time is refused,
+    whatever it answered when the account was saved."""
+    from tools.email.imap import PrivatePeerError, check_peer
+    monkeypatch.delenv("MAURICE_PRIVATE_ACCOUNT_HOSTS", raising=False)
+    for peer in ["127.0.0.1", "10.1.2.3", "192.168.1.10", "169.254.169.254", "::1", "::ffff:127.0.0.1", "fd00::1", "100.64.0.1"]:
+        sock = _Sock(peer)
+        with pytest.raises(PrivatePeerError):
+            check_peer("imap.example.org", sock)
+        assert sock.closed, peer
+    check_peer("imap.example.org", _Sock("93.184.216.34"))
+
+
+def test_a_mailbox_on_a_private_address_receives_nothing(monkeypatch):
+    """Resolved once, checked, then connected to: a listener on loopback is
+    not even connected to, let alone sent a command or a password."""
+    import socket
+    import threading
+    from tools.email.imap import PrivatePeerError, guarded_connection
+    monkeypatch.delenv("MAURICE_PRIVATE_ACCOUNT_HOSTS", raising=False)
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(0.5)
+    port = srv.getsockname()[1]
+    seen = []
+
+    def serve():
+        try:
+            conn, _ = srv.accept()
+            seen.append(conn.recv(100))
+        except OSError:
+            pass
+
+    th = threading.Thread(target=serve)
+    th.start()
+    for host in ("127.0.0.1", "localhost"):
+        with pytest.raises(PrivatePeerError):
+            guarded_connection(host, port, 2)
+    th.join()
+    srv.close()
+    assert seen == []
+
+
+def test_a_host_the_operator_allowed_may_be_private(monkeypatch):
+    from tools.email.imap import check_peer
+    monkeypatch.setenv("MAURICE_PRIVATE_ACCOUNT_HOSTS", "bridge.local, 127.0.0.1")
+    check_peer("bridge.local", _Sock("192.168.1.10"))
+    check_peer("127.0.0.1", _Sock("127.0.0.1"))
 
 
 def test_a_non_ascii_address_in_a_header_is_reported_not_refused():
