@@ -1398,7 +1398,7 @@ function withTrail(m: { role: string; data?: { tool: string; data: unknown }[] |
 /** The history as API messages, plus each one's database id (parallel array)
  *  so the context window can be anchored to a message. Starts at the
  *  conversation's `context_from` cursor when one is set — see windowMessages. */
-function buildApiMessages(conversationId: string): { messages: any[]; ids: string[] } {
+function buildApiMessages(conversationId: string): { messages: any[]; ids: string[]; authors: Array<{ id: string; name: string } | null> } {
   let history = getMessages(conversationId);
   const from = getContextFrom(conversationId);
   if (from) {
@@ -1422,6 +1422,10 @@ function buildApiMessages(conversationId: string): { messages: any[]; ids: strin
 
   const kept = history.filter((m) => m.role !== "system");
   const ids = kept.map((m) => m.id);
+  // Who wrote each human turn, so a turn can leave out the words of someone
+  // who has not said yes to its provider (withholdWords).
+  const authors = kept.map((m) =>
+    m.role === "user" && m.author_id ? { id: m.author_id, name: nameById[m.author_id] || "Someone" } : null);
   const messages = kept
     .map((m) => {
       const role = m.role as "user" | "assistant";
@@ -1466,7 +1470,35 @@ function buildApiMessages(conversationId: string): { messages: any[]; ids: strin
       }
       return { role, content };
     });
-  return { messages, ids };
+  return { messages, ids, authors };
+}
+
+/**
+ * What a member wrote goes to a provider only on that member's own yes
+ * (services/aiConsent.ts), whoever asks Maurice (INV-IA-01). In a room, the
+ * turn is asked for by one participant and carries what everyone said: the
+ * human turns of anyone else who has not said yes to this provider are
+ * replaced by a line saying that they spoke, without their words or images.
+ * `authors` is parallel to the first `authors.length` entries of `messages`.
+ */
+export function withholdWords(
+  messages: any[],
+  authors: Array<{ id: string; name: string } | null>,
+  askerId: string | null | undefined,
+  provider: string,
+): number {
+  const allowed = new Map<string, boolean>();
+  let withheld = 0;
+  for (let i = 0; i < authors.length && i < messages.length; i++) {
+    const a = authors[i];
+    if (!a || (askerId && a.id === askerId)) continue;
+    if (!allowed.has(a.id)) allowed.set(a.id, aiAllowed(a.id, provider));
+    if (allowed.get(a.id)) continue;
+    const text = `${a.name}: [${a.name} wrote here. They have not agreed to share their words with this model's provider, so what they wrote is not shown to you; do not guess it.]`;
+    messages[i] = { role: "user", content: [{ type: "text", text }] };
+    withheld++;
+  }
+  return withheld;
 }
 
 // ── Context window ──────────────────────────────────────────────
@@ -1584,7 +1616,7 @@ async function* streamTurn(
   // already follow the user's language).
   const userLang = userLocale(memberId);
 
-  let { messages, ids } = buildApiMessages(conversationId);
+  let { messages, ids, authors } = buildApiMessages(conversationId);
   // The person fiches this turn will see, for the "À vérifier" footer — only
   // in a conversation of the member's own: a room's other participants could
   // not open their garden (services/reviewFooter.ts).
@@ -1840,6 +1872,8 @@ function trackedBooks(
     yield { type: "error", message: t(userLang, "chat.ai_consent_required", providerInfo(provider).name) };
     return;
   }
+  // And each other participant's answer decides for their own words.
+  if (!isLocal) withholdWords(messages, authors, memberId, provider);
   const temperature = maurice ? maurice.temp : undefined;
   // The reasoning choice — the persona's, or the household's factory setting
   // for the everyday Maurice — honoured only where the roster says the model
