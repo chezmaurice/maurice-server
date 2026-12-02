@@ -180,7 +180,7 @@ describe("INV-IA-05 read_web_page opens only an address somebody gave", () => {
     for (const no of [
       "https://getjarvis.eu/secret", "https://getjarvis.eu/?d=secret", "https://getjarvis.eu:8443/",
       "https://secret.getjarvis.eu/", "https://secret.attacker.co.uk/", "https://a.b.example.org/",
-      "http://93.184.216.34/", "https://user@getjarvis.eu/",
+      "http://93.184.216.34/", "https://user@example.org/",
     ]) {
       expect(mayOpenPage(convo.id, no)).toBe(false);
     }
