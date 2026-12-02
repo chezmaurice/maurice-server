@@ -113,15 +113,18 @@ def complete(
     max_tokens: int = 1024,
     temperature: float | None = None,
     timeout: float = 120.0,
+    member_id: str | None = None,
 ) -> str:
     """Run one ancillary turn on whatever model the admin chose for it.
 
-    Returns the text. Raises AncillaryUnavailable when the server is not there
+    Returns the text. `member_id` names the member whose content the prompt
+    carries: the server then checks their answer about providers. Raises AncillaryUnavailable when the server is not there
     or refuses — never falls back to a provider of its own, because a silent
     fallback is how these tools ended up pinned to one vendor to begin with.
     """
     return complete_full(
-        invocation, prompt, system=system, max_tokens=max_tokens, temperature=temperature, timeout=timeout
+        invocation, prompt, system=system, max_tokens=max_tokens, temperature=temperature, timeout=timeout,
+        member_id=member_id,
     )["text"]
 
 

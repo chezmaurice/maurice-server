@@ -301,6 +301,14 @@ def _check_path_arguments(args: dict[str, Any]) -> None:
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from shared.model_config import complete as _complete  # noqa: E402
+
+
+def _calling_member() -> str | None:
+    """The member whose content a model call carries, so the server checks
+    their answer about providers; None outside a member's request."""
+    from tools.shared.context import get_member_id
+
+    return get_member_id() or None
 from shared.config_loader import get_config, get_gardens_dir, get_secret  # noqa: E402
 
 
@@ -2667,7 +2675,7 @@ Respond with ONLY the JSON array, no preamble.
 Dream text:
 {text[:3000]}"""
 
-    raw = _complete("dream_analysis", prompt, max_tokens=500)
+    raw = _complete("dream_analysis", prompt, max_tokens=500, member_id=_calling_member())
     # Strip markdown code fences if present
     if raw.startswith("```"):
         raw = re.sub(r"^```(?:json)?\s*\n?", "", raw)
@@ -6295,7 +6303,7 @@ Content preview:
 
 Respond with ONLY the evocation text, no preamble or quotes."""
 
-    return _complete("moc_evocations", prompt, max_tokens=300)
+    return _complete("moc_evocations", prompt, max_tokens=300, member_id=_calling_member())
 
 
 def _handle_generate_evocation(args: dict[str, Any]) -> dict[str, Any]:
