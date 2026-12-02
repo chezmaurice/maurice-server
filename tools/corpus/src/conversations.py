@@ -128,7 +128,22 @@ class MauriceConversations:
             if not participants:
                 return 0
             title = self._title(conn, conversation_id)
-            rows = [r for r in self._messages(conn, conversation_id) if (r["content"] or "").strip()]
+            # Each author decides for their own words: in a room, a message by
+            # someone who has not said yes to the embedding provider is not
+            # embedded, for anyone (INV-IA-01). Maurice's replies have no author.
+            said_yes: Dict[str, bool] = {}
+
+            def may_embed(author: Optional[str]) -> bool:
+                if not author:
+                    return True
+                if author not in said_yes:
+                    said_yes[author] = ai_allowed(author, provider)
+                return said_yes[author]
+
+            rows = [
+                r for r in self._messages(conn, conversation_id)
+                if (r["content"] or "").strip() and may_embed(r["author_id"])
+            ]
 
         current = {r["id"]: r for r in rows}
         hashes = {r["id"]: _hash(r["content"]) for r in rows}
