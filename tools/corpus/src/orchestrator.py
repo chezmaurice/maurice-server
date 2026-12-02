@@ -236,6 +236,9 @@ class CorpusOrchestrator:
         up to date, out of scope or failed."""
         if self._should_ignore(path) or not self._matches_source(source_config, path):
             return False
+        if not self._no_link_on_the_way(source_config, path):
+            self.logger.warning("Skipping a file reached through a link in source %s", source_name)
+            return False
         member_id = self._member_for(source_config, path)
         if source_config.member_from_path and not member_id:
             self.logger.warning("Skipping %s: could not resolve owning member", path)
@@ -429,6 +432,21 @@ class CorpusOrchestrator:
             return rel.match(pattern[3:])
         return False
 
+    @staticmethod
+    def _no_link_on_the_way(cfg: SourceConfig, path: Path) -> bool:
+        """True when the file is where its path says, under the source's root.
+
+        A link placed in a member's garden reads as inside it and leads out —
+        to another member's notes, or to any file the process can read — and
+        what is indexed under a member is what their searches return. The
+        root itself may be a link (it is resolved); nothing below it may be.
+        """
+        try:
+            rel = path.absolute().relative_to(cfg.path.absolute())
+            return path.resolve(strict=True) == cfg.path.resolve(strict=True).joinpath(rel)
+        except (OSError, ValueError, RuntimeError):
+            return False
+
     def _iter_source_files(self, cfg: SourceConfig) -> Iterable[Path]:
         iterator: Iterable[Path]
         pattern = cfg.pattern or "**/*"
@@ -437,5 +455,7 @@ class CorpusOrchestrator:
             if not path.is_file():
                 continue
             if self._should_ignore(path) or not self._matches_source(cfg, path):
+                continue
+            if not self._no_link_on_the_way(cfg, path):
                 continue
             yield path
