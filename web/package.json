@@ -32,5 +32,8 @@
     "@playwright/test": "^1.65.1",
     "@types/d3-hierarchy": "^3.1.7",
     "wrangler": "^4.168.0"
+  },
+  "overrides": {
+    "ws": "^8.23.0"
   }
 }
