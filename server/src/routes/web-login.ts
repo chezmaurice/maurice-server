@@ -9,25 +9,98 @@ import { userLocale } from "../services/i18n";
 
 const webLogin = new Hono();
 
+// ── One-time codes ──────────────────────────────────────────────────────────
+//
+// An app opens the garden in the system browser. Putting its maur_* token in
+// that address left a lasting credential in the browser's history and in any
+// log of the request (INV-AUTH-12). Instead the app asks, with the token in its
+// Authorization header, for a code that opens one browser session: it works
+// once, within a minute, and is worth nothing after. Kept in memory: a restart
+// only costs a member a second tap.
+
+const CODE_TTL_MS = 60_000;
+const codes = new Map<string, { userId: string; tokenId: string; expires: number }>();
+
+async function codeKey(code: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  return Buffer.from(digest).toString("hex");
+}
+
+function newCode(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Buffer.from(bytes).toString("base64url");
+}
+
+/** Test seam: forget every code. */
+export function _clearWebCodes(): void {
+  codes.clear();
+}
+
 /**
- * GET /login?token=maur_xxx
+ * POST /login/code — Authorization: Bearer maur_xxx
  *
- * Validates a member's maur_* API token and opens a browser session with it
- * (services/auth.createBrowserSession): the maurice_session cookie holds that
- * session, never the token. The session reaches what the token reaches, ends
- * with it, and is closed from the member's list of sessions like any other.
+ * Returns `{ code, expires_in }`. The app then opens `/login?code=…` (with
+ * `to` and `theme` as before) in the system browser.
+ */
+webLogin.post("/code", async (c) => {
+  const auth = c.req.header("Authorization") ?? "";
+  const raw = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  if (!raw.startsWith("maur_")) return c.json({ error: "A member's API token is required" }, 401);
+  const result = await validateApiTokenRaw(raw);
+  if (!result) return c.json({ error: "Invalid API token" }, 401);
+  const now = Date.now();
+  for (const [k, v] of codes) if (v.expires <= now) codes.delete(k);
+  const code = newCode();
+  codes.set(await codeKey(code), { userId: result.userId, tokenId: result.id, expires: now + CODE_TTL_MS });
+  c.header("Cache-Control", "no-store");
+  return c.json({ code, expires_in: CODE_TTL_MS / 1000 });
+});
+
+/** The token a code stands for, once: the code is spent whether it is still good or not. */
+async function spendCode(code: string): Promise<{ id: string; userId: string } | null> {
+  const key = await codeKey(code);
+  const entry = codes.get(key);
+  if (!entry) return null;
+  codes.delete(key);
+  if (entry.expires <= Date.now()) return null;
+  // The token may have been revoked within the minute.
+  const live = db
+    .query(`SELECT 1 FROM api_tokens WHERE id = ? AND user_id = ? AND scope NOT IN ('health', 'git')`)
+    .get(entry.tokenId, entry.userId);
+  return live ? { id: entry.tokenId, userId: entry.userId } : null;
+}
+
+/**
+ * GET /login?code=xxx  (and, for apps not yet updated, GET /login?token=maur_xxx)
+ *
+ * Opens a browser session (services/auth.createBrowserSession) for the token
+ * the code stands for: the maurice_session cookie holds that session, never
+ * the token. The session reaches what the token reaches, ends with it, and is
+ * closed from the member's list of sessions like any other.
  */
 webLogin.get("/", async (c) => {
+  const code = c.req.query("code") ?? "";
   const token = c.req.query("token") ?? "";
 
-  if (!token.startsWith("maur_")) {
-    return c.html(errorPage("Invalid link. Please generate a new one from the Maurice app."), 400);
+  let result: { id: string; userId: string } | null;
+  if (code) {
+    result = await spendCode(code);
+    if (!result) {
+      return c.html(errorPage("This link has expired. Please open it again from the Maurice app."), 401);
+    }
+  } else {
+    if (!token.startsWith("maur_")) {
+      return c.html(errorPage("Invalid link. Please generate a new one from the Maurice app."), 400);
+    }
+    result = await validateApiTokenRaw(token);
+    if (!result) {
+      return c.html(errorPage("This link is invalid or has expired. Please generate a new one from the Maurice app."), 401);
+    }
   }
-
-  const result = await validateApiTokenRaw(token);
-  if (!result) {
-    return c.html(errorPage("This link is invalid or has expired. Please generate a new one from the Maurice app."), 401);
-  }
+  // Nothing of this address is worth keeping: not in a cache, not as a referrer.
+  c.header("Cache-Control", "no-store");
+  c.header("Referrer-Policy", "no-referrer");
 
   // The browser keeps the session it already has from this same token; any
   // other session it holds (another member, another token) ends here.
