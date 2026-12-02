@@ -147,14 +147,28 @@ export function mayOpenPage(conversationId: string, url: string): boolean {
   return fromConversation(conversationId).has(key);
 }
 
+/** The card the app draws under the reply when an address was refused: the
+ *  address in full, and a button that sends it as the member's own message
+ *  ("Open <address>"). The tap is the member's word — the rule above then
+ *  opens it — and since they see every character, nothing rides along
+ *  unseen. Stored with the reply like any card, it gives no right by itself:
+ *  only `sources` cards are read back by fromConversation. Null for anything
+ *  that is not a web address worth showing. */
+export const MAX_OFFER_CHARS = 500;
+export function pageOfferCard(url: string): { card: "page_offer"; url: string } | null {
+  const s = (url ?? "").trim();
+  if (!addressKey(s) || s.length > MAX_OFFER_CHARS) return null;
+  return { card: "page_offer", url: /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s.replace(/^\/+/, "")}` };
+}
+
 /** What the model is told instead of the page. */
 export function pageRefusal(url: string): string {
   return (
     `Not opened: ${url} is neither an address the member wrote, nor one a web search returned in this conversation, ` +
     "nor a link on a page already opened here. You cannot open a deeper address you composed yourself or found in a " +
     "mail, a note or a document. You may open the site's home page (the domain alone, e.g. https://example.org) and " +
-    "follow its links from there. If that page still matters, give the member the address as it was written: once " +
-    "they write it to you, you can open it."
+    "follow its links from there. If that page still matters, say so in one sentence: the member is shown the " +
+    "address under your reply with a button to open it, and once they tap it (or write the address), you can."
   );
 }
 

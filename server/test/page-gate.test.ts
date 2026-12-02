@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 const db = (await import("../src/db")).default;
 const { createConversation, addMessage } = await import("../src/services/conversations");
 const { streamResponse } = await import("../src/services/claude");
-const { addressKey, addressesIn, mayOpenPage, notePages, forgetPages, pageLinks, MAX_PAGE_LINKS } = await import("../src/services/pageGate");
+const { addressKey, addressesIn, mayOpenPage, notePages, forgetPages, pageLinks, pageOfferCard, MAX_PAGE_LINKS } = await import("../src/services/pageGate");
 const { wrapThirdParty } = await import("../src/services/thirdParty");
 const { formatWebPage, pageFromHtml } = await import("../src/services/webPage");
 const { formatWebSearch } = await import("../src/services/webSearch");
@@ -89,6 +89,29 @@ describe("INV-IA-05 read_web_page opens only an address somebody gave", () => {
     expect(warned.some((l) => l.includes("read_web_page refused"))).toBe(true);
     // The refusal does not put the composed address in the log.
     expect(warned.some((l) => l.includes("what-the-mail-said"))).toBe(false);
+  });
+
+  test("a refused address is offered to the member, whole; their tap opens it, the card alone does not", async () => {
+    const composed = `${SITE}/rapport?id=7`;
+    const id = createConversation("pg-anna").id;
+    addMessage(id, "user", "Que dit le rapport cité dans ma note ?", { authorId: "pg-anna" });
+    asks = composed;
+    requests = [];
+    const cards: unknown[] = [];
+    for await (const ev of streamResponse(id, "Anna")) if (ev.type === "tool_data") cards.push(ev.data);
+    expect(opened).toEqual([]);
+    expect(cards).toEqual([{ card: "page_offer", url: composed }]);
+    // Stored with the reply, the offer gives no right by itself.
+    addMessage(id, "assistant", "Je ne peux pas l'ouvrir.", { data: [{ tool: "read_web_page", data: cards[0] }] });
+    forgetPages();
+    expect(mayOpenPage(id, composed)).toBe(false);
+    const first = { id };
+    // The button sends the address as the member's own message.
+    const second = await turn(`Ouvre ${composed}`, composed, first.id);
+    expect(second.result).not.toContain("Not opened");
+    expect(opened).toEqual([composed]);
+    expect(pageOfferCard("pas une adresse")).toBeNull();
+    expect(pageOfferCard(`${SITE}/${"x".repeat(600)}`)).toBeNull();
   });
 
   test("an address the member wrote is opened, punctuation and scheme aside", async () => {

@@ -5,7 +5,7 @@ import { estimateText, planDrop, replyReserve } from "./contextWindow";
 import { resolveImagePath } from "./images";
 import { hasWebSearch, webSearch, webSearchProvider, formatWebSearch } from "./webSearch";
 import { READ_WEB_PAGE_TOOL, readWebPage, formatWebPage, webPageCard } from "./webPage";
-import { mayOpenPage, notePages, pageRefusal } from "./pageGate";
+import { mayOpenPage, notePages, pageOfferCard, pageRefusal } from "./pageGate";
 import { wrapThirdParty } from "./thirdParty";
 import { corpusSourceCard, webSourceCard } from "./sourceCards";
 import { narrowCorpusResults } from "./corpusResults";
@@ -733,7 +733,10 @@ export async function executeTool(
         const url = String(input?.url || "");
         if (!mayOpenPage(ctx.conversationId, url)) {
           console.warn(`[tools] read_web_page refused: an address nobody gave (conversation ${ctx.conversationId}, ${ctx.provider})`);
-          return { text: pageRefusal(url), isError: false };
+          // The member is offered the address, whole, with a button that
+          // asks for it in their name (services/pageGate.ts).
+          const offer = pageOfferCard(url);
+          return { text: pageRefusal(url), isError: false, ...(offer ? { data: offer } : {}) };
         }
         const page = await readWebPage(url);
         notePages(ctx.conversationId, [page.url, ...page.links]);
