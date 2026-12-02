@@ -365,25 +365,31 @@ export function excerptOf(turns: Turn[], title: string, who: string): string {
   return lines.join("\n");
 }
 
-export function turnsOf(conversationId: string, since: string | null): Turn[] {
+export function turnsOf(conversationId: string, since: string | null, memberId?: string): Turn[] {
   const rows = (
     since
       ? db
           .query(
-            `SELECT role, content, created_at FROM messages
+            `SELECT role, content, created_at, author_id FROM messages
              WHERE conversation_id = ? AND role IN ('user', 'assistant') AND created_at > ?
              ORDER BY created_at, rowid`,
           )
           .all(conversationId, since)
       : db
           .query(
-            `SELECT role, content, created_at FROM messages
+            `SELECT role, content, created_at, author_id FROM messages
              WHERE conversation_id = ? AND role IN ('user', 'assistant')
              ORDER BY created_at, rowid`,
           )
           .all(conversationId)
-  ) as Turn[];
-  return rows.filter((r) => (r.content || "").trim());
+  ) as Array<Turn & { author_id: string | null }>;
+  // A brief is the member's: what someone else wrote in a conversation of
+  // several is not theirs to send under their name, nor on their yes to a
+  // provider (INV-IA-01).
+  return rows
+    .filter((r) => (r.content || "").trim())
+    .filter((r) => !memberId || r.role !== "user" || !r.author_id || r.author_id === memberId)
+    .map(({ author_id: _a, ...t }) => t);
 }
 
 /** What the run needs from the world, replaceable by a test. */
@@ -491,7 +497,7 @@ export async function findMaterial(
       ((convo.imported_at && convo.imported_at > importedAfter) ||
         (convo.maurice_id === domain.id && convo.maurice_bound_at && convo.maurice_bound_at > importedAfter))
     );
-    const turns = turnsOf(id, fresh ? null : since);
+    const turns = turnsOf(id, fresh ? null : since, memberId);
     // Nothing the member said since: Maurice's own reply is not new matter.
     if (!turns.some((t) => t.role === "user")) continue;
     const title = convo.title ?? "";

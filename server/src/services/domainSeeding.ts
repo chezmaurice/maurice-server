@@ -138,7 +138,7 @@ export function seedMaterial(memberId: string, domain: Maurice, who: string, lim
     .all(domain.id, memberId, limit) as Array<{ id: string; title: string }>;
   const out: SeedSource[] = [];
   for (const r of rows) {
-    const turns = turnsOf(r.id, null);
+    const turns = turnsOf(r.id, null, memberId);
     if (!turns.some((t) => t.role === "user")) continue;
     out.push({
       conversation_id: r.id,

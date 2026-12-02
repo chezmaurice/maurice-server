@@ -147,3 +147,16 @@ test("a room's summary is written without the words of a member who has not said
   expect(given).toContain("Résumons.");
   expect(given).not.toContain(BENS);
 });
+
+test("a domain's brief reads, in a conversation of several, only what the member wrote", async () => {
+  const { turnsOf } = await import("../src/services/domainBriefs");
+  const room = createConversation(ANNA);
+  addParticipant(room.id, BEN);
+  addMessage(room.id, "user", `${BENS} dans une salle rattachée à un domaine d'Anna.`, { authorId: BEN });
+  addMessage(room.id, "user", "Mes notes de jardin.", { authorId: ANNA });
+  addMessage(room.id, "assistant", "Bien noté.");
+  const turns = turnsOf(room.id, null, ANNA).map((t) => t.content).join("\n");
+  expect(turns).toContain("Mes notes de jardin.");
+  expect(turns).toContain("Bien noté.");
+  expect(turns).not.toContain(BENS);
+});
