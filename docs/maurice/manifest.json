@@ -1,7 +1,7 @@
 {
   "format": "maurice-docs",
   "version": 1,
-  "generated_at": "2026-12-02T13:39:27Z",
+  "generated_at": "2026-12-02T21:25:30Z",
   "notes": [
     { "file": "maurice-applications.md", "slug": "maurice-applications", "date": "2026-11-27", "bytes": 13968, "sha256": "0ab65d77300a00c15eb09099a806cc89750aeebdd80f420ddb8ea9e990c27feb" },
     { "file": "maurice-architecture.md", "slug": "maurice-architecture", "date": "2026-12-02", "bytes": 50050, "sha256": "8a90c91785c07f689393e8a51906757bf81df9172f8f3af790ccea336b359775" },
@@ -16,7 +16,7 @@
     { "file": "maurice-households-rooms.md", "slug": "maurice-households-rooms", "date": "2026-11-28", "bytes": 43144, "sha256": "ac6f477b3e25efa886f421e1d96080c56acdbef5d81d3895ba13e101fb811d42" },
     { "file": "maurice-knowledge.md", "slug": "maurice-knowledge", "date": "2026-11-27", "bytes": 48272, "sha256": "b5a7ba37d9ca44f2280b815999ae03f0d4336718b11c0a7254a0444c52cbe8a1" },
     { "file": "maurice-personas-hats.md", "slug": "maurice-personas-hats", "date": "2026-09-19", "bytes": 10367, "sha256": "614e09adfab99ff0457eb9f2eb9937e6a3e38838a981e1867dd5eebfebe1a9a0" },
-    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2026-12-02", "bytes": 162281, "sha256": "bf3ae0fe7534175ed0677aa3b9acefdbe80282a4d50fe0eeba855d8d5b2cb23b" },
+    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2026-12-02", "bytes": 162756, "sha256": "9d5056b05d9eccad3d9ec2ba7961b9c7a3abddf63ff00122cbed54b0d8ece25c" },
     { "file": "maurice-shared-gardens.md", "slug": "maurice-shared-gardens", "date": "2026-11-29", "bytes": 5754, "sha256": "508ff4581335d6ba8e92252ea8e1be95d76652b7729344451504f59071d57886" },
     { "file": "maurice-tools.md", "slug": "maurice-tools", "date": "2026-12-02", "bytes": 121716, "sha256": "58c2c842ffc2b0bd1c78a5c51f071011c1fe75048ab59668b87d0f38eb2b7996" },
     { "file": "maurice-web-garden.md", "slug": "maurice-web-garden", "date": "2026-12-01", "bytes": 51338, "sha256": "529533aee250f18ecfacee9c7c0dfcd0d0ed76b40a3e4b501a98ffbc2212d144" }
