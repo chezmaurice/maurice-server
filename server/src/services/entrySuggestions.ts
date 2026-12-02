@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import db from "../db";
 import { ancillaryComplete, ancillaryModel, type AncillaryRequest, type AncillaryResult } from "./ancillary";
-import { aiAllowed, providerInfo } from "./aiConsent";
+import { aiAllowed, getConsent, providerInfo } from "./aiConsent";
 import { recordSpend, verdict } from "./budget";
 import { getModel } from "./models";
 import { countParticipants, getConversation } from "./conversations";
@@ -963,7 +963,7 @@ export function textRefusal(memberId: string, text: string): TextRefusal | null 
   if (model?.tier !== "local" && !aiAllowed(memberId, provider)) {
     return {
       status: 403, code: "ai_consent_required",
-      error: t(userLocale(memberId), "chat.ai_consent_required", providerInfo(provider).name),
+      error: t(userLocale(memberId), getConsent(memberId) ? "chat.ai_consent_required" : "chat.ai_consent_unanswered", providerInfo(provider).name),
     };
   }
   // The refusal's prose is the chat's own: no member's spending in it.

@@ -181,3 +181,22 @@ test("web search is offered only to a member whose yes names the household's sea
     setConsent(ANNA, "accepted", ["roomspy"]);
   }
 });
+
+test("a member who never answered is told to update the app; one who said no, where to change it", async () => {
+  setAccess(BEN, MODEL, true);
+  expect(setEverydayModel(BEN, MODEL)).toBe(true);
+  const refusal = async () => {
+    const mine = createConversation(BEN);
+    addMessage(mine.id, "user", "Bonjour.", { authorId: BEN });
+    let said = "";
+    for await (const e of streamResponse(mine.id, "X", null, BEN) as AsyncIterable<any>) if (e.type === "error") said = e.message;
+    return said;
+  };
+  db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
+  expect(await refusal()).toContain("Update the Maurice app");
+  setConsent(BEN, "declined", []);
+  const no = await refusal();
+  expect(no).toContain("Settings → My data");
+  expect(no).not.toContain("Update the Maurice app");
+  db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
+});

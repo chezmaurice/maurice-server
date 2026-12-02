@@ -40,7 +40,7 @@ import { everydayNoteInput, notesChosenHere, resolveFamilies, toolInFamilies, ca
 import { t, userLocale } from "./i18n";
 import { newUsage, priceUsage, hasUsage, type TurnUsage } from "./pricing";
 import { verdict as budgetVerdict, recordSearchSpend } from "./budget";
-import { aiAllowed, providerInfo } from "./aiConsent";
+import { aiAllowed, getConsent, providerInfo } from "./aiConsent";
 import { providerPlugin, type ProviderPlugin, type ProviderTool } from "./providerPlugins";
 import { anthropicTakesTemperature, anthropicThinking } from "./anthropicParams";
 
@@ -1883,7 +1883,7 @@ function trackedBooks(
   // The member said no to this provider, or has not been asked about it yet
   // (services/aiConsent.ts): nothing is sent, and the reply says why.
   if (!isLocal && !aiAllowed(memberId, provider)) {
-    yield { type: "error", message: t(userLang, "chat.ai_consent_required", providerInfo(provider).name) };
+    yield { type: "error", message: t(userLang, memberId && getConsent(memberId) ? "chat.ai_consent_required" : "chat.ai_consent_unanswered", providerInfo(provider).name) };
     return;
   }
   // And each other participant's answer decides for their own words.
