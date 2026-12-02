@@ -174,9 +174,10 @@ export function takeOffTable(
 
 /** The table's text for a turn, each item read in the notes of whoever put it
  *  there, and named with them. */
-export function resolveTableToText(conversationId: string): (ResolvedItemText & { added_by: string })[] {
+export function resolveTableToText(conversationId: string, may?: (adderId: string) => boolean): (ResolvedItemText & { added_by: string })[] {
   const out: (ResolvedItemText & { added_by: string })[] = [];
   for (const e of listTable(conversationId)) {
+    if (may && !may(e.added_by.id)) continue;
     const r = resolveSpecToText(e.added_by.id, { items: [e.item], resolved_at: e.added_at }).items[0];
     if (!r?.text?.trim()) continue;
     out.push({ ...r, text: `(Put on the table by ${e.added_by.display_name}.)\n\n${r.text}`, added_by: e.added_by.display_name });
@@ -185,9 +186,10 @@ export function resolveTableToText(conversationId: string): (ResolvedItemText & 
 }
 
 /** The table's binaries (images, PDFs), read where they live. */
-export function resolveTableAttachments(conversationId: string): FileAttachment[] {
+export function resolveTableAttachments(conversationId: string, may?: (adderId: string) => boolean): FileAttachment[] {
   const out: FileAttachment[] = [];
   for (const e of listTable(conversationId)) {
+    if (may && !may(e.added_by.id)) continue;
     out.push(...resolveSpecAttachments(e.added_by.id, { items: [e.item], resolved_at: e.added_at }));
   }
   return out;
@@ -195,8 +197,10 @@ export function resolveTableAttachments(conversationId: string): FileAttachment[
 
 /** The table's books with whose library they are read in: for the lines that
  *  name each loaded book and the reading-companion section (claude.ts). */
-export function tableItemsWithOwner(conversationId: string): { memberId: string; item: SpecItem }[] {
-  return listTable(conversationId).map((e) => ({ memberId: e.added_by.id, item: e.item }));
+export function tableItemsWithOwner(conversationId: string, may?: (adderId: string) => boolean): { memberId: string; item: SpecItem }[] {
+  return listTable(conversationId)
+    .filter((e) => !may || may(e.added_by.id))
+    .map((e) => ({ memberId: e.added_by.id, item: e.item }));
 }
 
 /** Whether the member has this item of the table in their own Carnet, and

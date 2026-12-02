@@ -1473,6 +1473,19 @@ function buildApiMessages(conversationId: string): { messages: any[]; ids: strin
   return { messages, ids, authors };
 }
 
+/** The model a turn runs on: the persona's, else the member's everyday one,
+ *  where the member may use it, else the household's default. */
+function turnModelId(
+  memberId: string | null | undefined,
+  maurice: { model?: string | null } | null,
+  config: { defaultModel: string },
+): string | null {
+  const preferred = maurice ? maurice.model : memberId ? getEverydayModel(memberId) : null;
+  return memberId
+    ? resolveUsableModel(memberId, preferred, config.defaultModel)
+    : resolveModelId(maurice?.model, config.defaultModel);
+}
+
 /**
  * What a member wrote goes to a provider only on that member's own yes
  * (services/aiConsent.ts), whoever asks Maurice (INV-IA-01). In a room, the
@@ -1636,10 +1649,11 @@ function contextItems(
   memberId: string,
   conversationId: string,
   maurice: { context: any[] } | null,
+  may?: (adderId: string) => boolean,
 ): { memberId: string; item: any }[] {
   return [
     ...(maurice?.context ?? []).map((item) => ({ memberId, item })),
-    ...tableItemsWithOwner(conversationId),
+    ...tableItemsWithOwner(conversationId, may),
     ...getSpec(memberId, conversationId).items.map((item) => ({ memberId, item })),
   ];
 }
@@ -1648,10 +1662,11 @@ function loadedBooks(
   memberId: string,
   conversationId: string,
   maurice: { context: any[] } | null,
+  may?: (adderId: string) => boolean,
 ): string[] {
   const seen = new Set<string>();
   const lines: string[] = [];
-  for (const { memberId: reader, item: it } of contextItems(memberId, conversationId, maurice)) {
+  for (const { memberId: reader, item: it } of contextItems(memberId, conversationId, maurice, may)) {
     if (it.type !== "book") continue;
     if (seen.has(String(it.id))) continue;
     seen.add(String(it.id));
@@ -1671,10 +1686,11 @@ function trackedBooks(
   memberId: string,
   conversationId: string,
   maurice: { context: any[] } | null,
+  may?: (adderId: string) => boolean,
 ): string[] {
   const seen = new Set<string>();
   const lines: string[] = [];
-  for (const { memberId: reader, item: it } of contextItems(memberId, conversationId, maurice)) {
+  for (const { memberId: reader, item: it } of contextItems(memberId, conversationId, maurice, may)) {
     if (it.type !== "book" || it.scope?.mode !== "progress") continue;
     if (seen.has(String(it.id))) continue;
     seen.add(String(it.id));
@@ -1706,6 +1722,11 @@ function trackedBooks(
   // Specialized Maurice (persona): a named, hatted assistant with its own
   // behaviour, model preference, creativity, and baked-in context bundle.
   const maurice = getConversationMaurice(conversationId);
+  // What is on a room's table goes to this turn's provider only on the yes of
+  // whoever put it there (INV-IA-01): the model is known before the prompt is.
+  const turnRec = getModel(turnModelId(memberId, maurice, config) ?? "");
+  const mayShare = (adderId: string) =>
+    adderId === memberId || turnRec?.tier === "local" || aiAllowed(adderId, turnRec?.provider ?? "anthropic");
   if (maurice && maurice.prompt.trim()) {
     systemPrompt +=
       `\n\n## You are "${maurice.name}"\nFor this conversation you take on a specialized role. Follow these instructions, which take precedence over your general defaults:\n\n${maurice.prompt.trim()}`;
@@ -1734,7 +1755,7 @@ function trackedBooks(
       // themselves. Alone with Maurice the table is empty and the section
       // reads as it always has.
       if (maurice) pushItems(resolveMauriceContext(memberId, maurice).items);
-      const table = resolveTableToText(conversationId).filter((i) => !seen.has(`${i.type}:${i.id}`));
+      const table = resolveTableToText(conversationId, mayShare).filter((i) => !seen.has(`${i.type}:${i.id}`));
       for (const i of table) seen.add(`${i.type}:${i.id}`);
       const shared = blocks.splice(0);
       const own: { type: string; id: string | number }[] = loaded.splice(0);
@@ -1765,7 +1786,7 @@ function trackedBooks(
       // reader uses — 1-based over the real chapters, front and back matter
       // unnumbered — on every side: the headers above, the calibre tools'
       // `chapter` fields, and the book itself.
-      const books = loadedBooks(memberId, conversationId, maurice);
+      const books = loadedBooks(memberId, conversationId, maurice, mayShare);
       if (books.length) {
         systemPrompt += `\n\n## Books in this conversation\n${books.join("\n")}\n` +
           `Use these book_ids with the calibre tools; do not look the book up again or guess an id. ` +
@@ -1777,7 +1798,7 @@ function trackedBooks(
       // companion: the context stops where the reader stopped. Saying so —
       // with the chapter and the tool that moves it — is what lets "I've read
       // some more" work without the reader spelling out what to do.
-      const tracked = trackedBooks(memberId, conversationId, maurice);
+      const tracked = trackedBooks(memberId, conversationId, maurice, mayShare);
       if (tracked.length) {
         systemPrompt += `\n\n## Reading in progress\n${tracked.join("\n")}\n` +
           `The material above stops where the reader has stopped: never mention, summarise or allude to anything past that point, ` +
@@ -1818,7 +1839,7 @@ function trackedBooks(
         }
       };
       if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice));
-      pushAtt(resolveTableAttachments(conversationId));
+      pushAtt(resolveTableAttachments(conversationId, mayShare));
       pushAtt(resolveAttachments(memberId, conversationId));
       attachBinaries(messages, attachments);
     } catch (err) {
@@ -1848,14 +1869,7 @@ function trackedBooks(
   // else their best available. (No member → just persona/default.) For the
   // everyday Maurice (no persona) the "preference" is the member's own everyday
   // model — foyer-mates can each run a different LLM for it.
-  const preferred = maurice
-    ? maurice.model
-    : memberId
-      ? getEverydayModel(memberId)
-      : null;
-  const resolved = memberId
-    ? resolveUsableModel(memberId, preferred, config.defaultModel)
-    : resolveModelId(maurice?.model, config.defaultModel);
+  const resolved = turnModelId(memberId, maurice, config);
   if (!resolved) {
     yield { type: "text_delta", text: t(userLang, "chat.no_model_access") };
     yield { type: "done", message_id: crypto.randomUUID() };

@@ -5,14 +5,19 @@
  * In a conversation of several, the turn is asked for by one member, and the
  * provider is handed the room's history — what everyone in it wrote. The
  * asker's yes covers the asker's words, not those of a member who never
- * answered, or said no.
+ * answered, or said no — neither what they wrote nor what they put on the
+ * room's table.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+const GARDENS = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-roomconsent-gardens-"));
+process.env.MAURICE_GARDENS_DIR = GARDENS;
+
 const db = (await import("../src/db")).default;
+const table = await import("../src/services/composer/roomTable");
 const { createConversation, addMessage, addParticipant } = await import("../src/services/conversations");
 const { streamResponse } = await import("../src/services/claude");
 const { loadProviderPlugins } = await import("../src/services/providerPluginLoader");
@@ -24,6 +29,7 @@ const ANNA = "rc-anna";
 const BEN = "rc-ben";
 const MODEL = "room-consent-spy";
 const BENS = "ZQBENWORDS";
+const BENS_NOTE = "ZQBENNOTE";
 
 const handed = ((globalThis as any).__roomConsentSpy = [] as string[]);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-roomconsent-"));
@@ -34,6 +40,8 @@ beforeAll(async () => {
   for (const [id, name] of [[ANNA, "Anna"], [BEN, "Ben"]] as const) {
     db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, 'standard')`, [id, id, name]);
   }
+  fs.mkdirSync(path.join(GARDENS, BEN, "notes", "en"), { recursive: true });
+  fs.writeFileSync(path.join(GARDENS, BEN, "notes", "en", "potager.md"), `---\ntitle: Potager\n---\n\n${BENS_NOTE} le potager de Ben.\n`);
   globalThis.fetch = (async (input: any) => { throw new Error(`unexpected fetch in test: ${String(input?.url ?? input)}`); }) as unknown as typeof fetch;
   const file = path.join(dir, "spy.ts");
   fs.writeFileSync(
@@ -65,11 +73,13 @@ afterAll(() => {
   delete (globalThis as any).__roomConsentSpy;
   db.run(`DELETE FROM ai_consent WHERE user_id IN (?, ?)`, [ANNA, BEN]);
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(GARDENS, { recursive: true, force: true });
 });
 
 async function roomTurn(): Promise<string> {
   const room = createConversation(ANNA);
   addParticipant(room.id, BEN);
+  expect(table.putOnTable(room.id, BEN, { type: "note", id: "potager", recurse: false }).ok).toBe(true);
   addMessage(room.id, "user", `${BENS} ce que Ben a dit dans la salle.`, { authorId: BEN });
   addMessage(room.id, "user", "Maurice, qu'en penses-tu ?", { authorId: ANNA });
   handed.length = 0;
@@ -77,17 +87,24 @@ async function roomTurn(): Promise<string> {
   return handed.join("\n");
 }
 
-test("a room's turn asked by a member who said yes hands the provider nothing a member who never answered wrote", async () => {
+test("a room's turn asked by a member who said yes hands the provider nothing a member who never answered wrote or put on the table", async () => {
   db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
-  expect(await roomTurn()).not.toContain(BENS);
+  const handed = await roomTurn();
+  expect(handed).not.toContain(BENS);
+  expect(handed).not.toContain(BENS_NOTE);
+  expect(handed).toContain("Ben wrote here");
 });
 
-test("nor what a member who said no wrote", async () => {
+test("nor what a member who said no wrote or put on the table", async () => {
   setConsent(BEN, "declined", []);
-  expect(await roomTurn()).not.toContain(BENS);
+  const handed = await roomTurn();
+  expect(handed).not.toContain(BENS);
+  expect(handed).not.toContain(BENS_NOTE);
 });
 
-test("the control: once that member says yes to the provider, their words are part of the turn", async () => {
+test("the control: once that member says yes to the provider, their words and their note are part of the turn", async () => {
   setConsent(BEN, "accepted", ["roomspy"]);
-  expect(await roomTurn()).toContain(BENS);
+  const handed = await roomTurn();
+  expect(handed).toContain(BENS);
+  expect(handed).toContain(BENS_NOTE);
 });
