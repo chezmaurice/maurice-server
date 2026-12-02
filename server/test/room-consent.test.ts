@@ -160,3 +160,24 @@ test("a domain's brief reads, in a conversation of several, only what the member
   expect(turns).toContain("Bien noté.");
   expect(turns).not.toContain(BENS);
 });
+
+test("web search is offered only to a member whose yes names the household's search provider", async () => {
+  const before = process.env.STAAN_API_KEY;
+  process.env.STAAN_API_KEY = "test-key";
+  try {
+    const ask = async () => {
+      const mine = createConversation(ANNA);
+      addMessage(mine.id, "user", "Cherche sur le web.", { authorId: ANNA });
+      handed.length = 0;
+      for await (const _ of streamResponse(mine.id, "X", null, ANNA)) { /* drain */ }
+      return handed.join("\n");
+    };
+    setConsent(ANNA, "accepted", ["roomspy"]);
+    expect(await ask()).not.toContain("web_search");
+    setConsent(ANNA, "accepted", ["roomspy", "staan"]);
+    expect(await ask()).toContain("web_search");
+  } finally {
+    if (before === undefined) delete process.env.STAAN_API_KEY; else process.env.STAAN_API_KEY = before;
+    setConsent(ANNA, "accepted", ["roomspy"]);
+  }
+});
