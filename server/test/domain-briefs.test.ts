@@ -328,3 +328,36 @@ test("a rewrite gives the domain its icon on the way", async () => {
   // The brief's prose is not a symbol name: the words of the name decide.
   expect(health().icon).toBe("leaf");
 });
+
+test("a first brief does not read the stored summary of a conversation someone else wrote in", async () => {
+  // Ben's conversation, which Anna sits in and which is bound to her domain;
+  // the composer has summarised it from both their words.
+  db.run(`INSERT INTO conversations (id, user_id, title, maurice_id) VALUES ('c-room', ?, 'Shared beds', 'dom-allotment')`, [BEN]);
+  db.run(`INSERT INTO conversation_participants (conversation_id, member_id, role) VALUES ('c-room', ?, 'owner'), ('c-room', ?, 'member')`, [BEN, ANNA]);
+  for (const [author, content, at] of [
+    [BEN, "ZQBEN my plot gets the morning sun.", "2026-09-15 08:00:00"],
+    [ANNA, "Mine is in the shade, tomatoes struggle there.", "2026-09-15 08:05:00"],
+  ] as const) {
+    db.run(`INSERT INTO messages (id, conversation_id, role, content, author_id, created_at) VALUES (?, 'c-room', 'user', ?, ?, ?)`,
+      [crypto.randomUUID(), content, author, at]);
+  }
+  const { transcriptHash, transcriptRows, transcriptText } = await import("../src/services/composer/conversationSummary");
+  db.run(
+    `INSERT INTO conversation_summaries (conversation_id, content_hash, summary, model, message_count, source_tokens, created_at)
+     VALUES ('c-room', ?, 'ZQSUMMARY Ben said his plot gets the morning sun.', 'm', 2, 10, datetime('now'))`,
+    [transcriptHash(transcriptText(transcriptRows("c-room")))],
+  );
+  try {
+    db.run(`DELETE FROM domain_briefs`);
+    await briefs.refreshBrief(health(), ANNA);
+    const { prompt } = briefCalls()[0]!;
+    expect(prompt).toContain("Mine is in the shade"); // the control: her words in that conversation are read
+    expect(prompt).not.toContain("ZQSUMMARY");
+    expect(prompt).not.toContain("ZQBEN");
+  } finally {
+    db.run(`DELETE FROM conversation_summaries WHERE conversation_id = 'c-room'`);
+    db.run(`DELETE FROM messages WHERE conversation_id = 'c-room'`);
+    db.run(`DELETE FROM conversation_participants WHERE conversation_id = 'c-room'`);
+    db.run(`DELETE FROM conversations WHERE id = 'c-room'`);
+  }
+});

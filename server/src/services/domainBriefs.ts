@@ -511,8 +511,12 @@ export async function findMaterial(
   for (const m of kept) {
     // A first reading of a long, already summarised conversation reads the
     // summary the composer keeps rather than the transcript's head.
-    const stored = since ? null : getStoredSummary(m.conversation_id);
-    if (stored && stored.content_hash === transcriptHash(transcriptText(transcriptRows(m.conversation_id)))) {
+    // Not for a conversation someone else wrote in: that summary is made of
+    // their words too, and a brief carries only the member's (INV-IA-01).
+    const rows = since ? [] : transcriptRows(m.conversation_id);
+    const othersWrote = rows.some((r) => r.role === "user" && r.author_id && r.author_id !== memberId);
+    const stored = since || othersWrote ? null : getStoredSummary(m.conversation_id);
+    if (stored && stored.content_hash === transcriptHash(transcriptText(rows))) {
       m.excerpt = `— ${day(m.turns[m.turns.length - 1]!.created_at)} — "${m.title || "(untitled)"}" (summary)\n  ${cut(stored.summary, EXCERPT_CHARS)}`;
     } else {
       m.excerpt = excerptOf(m.turns, m.title, who);
