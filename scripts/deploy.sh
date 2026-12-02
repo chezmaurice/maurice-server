@@ -75,6 +75,27 @@ else
   docker save "maurice:$TAG" | gzip | ssh "$HOST" 'gunzip | docker load'
 fi
 
+# Each image is ~2 GB and the host's disk fills in a few weeks of deploys (it
+# reached 94 % on 1 December 2026 and stopped one). After the households are
+# up, the host keeps the images of the KEEP_IMAGES latest tags, this one
+# included, which is what a rollback needs, and removes the older ones. Tags
+# are timestamps, so their order is their age; the registry keeps every one.
+# `docker rmi` without -f refuses an image a container still uses, even a
+# stopped one: a paused household or a rollback to an older tag keeps its own.
+KEEP_IMAGES="${MAURICE_KEEP_IMAGES:-3}"
+prune_images() {
+  ssh "$HOST" "keep=\$(docker image ls --format '{{.Tag}}' | grep -E '^[0-9]{8}-[0-9]{6}\$' | sort -u -r | head -n $KEEP_IMAGES)
+    docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '(^|/)maurice:[0-9]{8}-[0-9]{6}\$' |
+    while read -r ref; do
+      t=\${ref##*:}
+      [ \"\$t\" = '$TAG' ] && continue
+      printf '%s\\n' \"\$keep\" | grep -qx \"\$t\" && continue
+      docker rmi \"\$ref\" >/dev/null 2>&1 && echo \"  removed \$ref\" || echo \"  kept \$ref (in use)\"
+    done
+    docker image prune -f >/dev/null 2>&1 || true
+    df -h / | awk 'NR==2 { print \"  disk: \" \$5 \" used\" }'"
+}
+
 # 3. Ship the configuration ─────────────────────────────────────────────────
 echo "  sync  compose files, Caddyfile"
 ssh "$HOST" "mkdir -p $REMOTE_DIR $REMOTE_DIR/sites $REMOTE_DIR/households $REMOTE_DIR/www"
@@ -109,9 +130,7 @@ if ssh "$HOST" "test -f $REMOTE_DIR/defaults.env"; then
     docker compose -p maurice-\$n --env-file image.env --env-file \"\$f\" \
       -f compose.household.yml up -d
   done"
-  # Each image is ~2 GB and a 60 GB disk fills in a season. Dangling layers
-  # go; the previous tagged image stays, which is what a rollback needs.
-  ssh "$HOST" "docker image prune -f >/dev/null 2>&1 || true"
+  prune_images
   echo
   echo "✓ deployed to every household on $HOST:"
   ssh "$HOST" "cd $REMOTE_DIR && for f in households/*.env; do
@@ -135,6 +154,7 @@ fi
 # 4. Start ──────────────────────────────────────────────────────────────────
 echo "  up…"
 ssh "$HOST" "cd $REMOTE_DIR && MAURICE_IMAGE='$REMOTE_IMAGE' docker compose -f compose.prod.yml up -d --remove-orphans"
+prune_images
 
 echo
 echo "✓ deployed. Health:"
