@@ -147,6 +147,22 @@ describe("INV-IA-05 read_web_page opens only an address somebody gave", () => {
     expect(mayOpenPage(convo.id, "https://evil.example/saved")).toBe(false);
   });
 
+  test("a site's bare home page opens though nobody gave it; nothing deeper does", () => {
+    // The case of 2 December 2026: a site named in the member's own notes,
+    // which no search returned.
+    const convo = createConversation("pg-anna");
+    for (const yes of ["getjarvis.eu", "https://www.getjarvis.eu/", "http://getjarvis.eu", "bbc.co.uk", "https://service-public.gouv.fr/"]) {
+      expect(mayOpenPage(convo.id, yes)).toBe(true);
+    }
+    for (const no of [
+      "https://getjarvis.eu/secret", "https://getjarvis.eu/?d=secret", "https://getjarvis.eu:8443/",
+      "https://secret.getjarvis.eu/", "https://secret.attacker.co.uk/", "https://a.b.example.org/",
+      "http://93.184.216.34/", "https://user@getjarvis.eu/",
+    ]) {
+      expect(mayOpenPage(convo.id, no)).toBe(false);
+    }
+  });
+
   test("addresses are compared whole", () => {
     expect(addressKey("https://www.Example.org/a/?x=1#frag")).toBe("example.org/a?x=1");
     expect(addressKey("example.org")).toBe("example.org");

@@ -1,7 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import {
-  MAX_PAGE_CHARS, formatWebPage, normalizePageUrl, pageFromHtml, readWebPage, webPageCard,
+  MAX_PAGE_CHARS, formatWebPage, normalizePageUrl, pageFromHtml, pdfPage, readWebPage, webPageCard,
 } from "../src/services/webPage";
+
+/** A small, valid PDF: one page per string, each its text layer. */
+function tinyPdf(pages: string[], title = ""): Uint8Array {
+  const objects: string[] = [];
+  const n = pages.length;
+  objects.push(`<< /Type /Catalog /Pages 2 0 R >>`);
+  objects.push(`<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + 2 * i} 0 R`).join(" ")}] /Count ${n} >>`);
+  objects.push(`<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>`);
+  pages.forEach((text, i) => {
+    const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>`);
+    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
+  if (title) objects.push(`<< /Title (${title}) >>`);
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R${title ? ` /Info ${objects.length} 0 R` : ""} >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
 
 const para = (n: number, word: string) => Array.from({ length: n }, () => word).join(" ");
 
@@ -61,5 +83,28 @@ describe("read_web_page", () => {
       card: "sources", origin: "web", count: 1,
       results: [{ title: "Titre", kind: "web", url: "https://www.example.org/x", subtitle: "example.org", snippet: "Résumé" }],
     });
+  });
+
+  test("a PDF is read for its text, page after page", async () => {
+    const words = (w: string) => Array.from({ length: 30 }, () => w).join(" ");
+    const page = await pdfPage("https://site.example/docs/tarifs-2026.pdf", tinyPdf([words("tarif"), words("remise")], "Tarifs 2026"));
+    expect(page.pdf).toBe(true);
+    expect(page.title).toBe("Tarifs 2026");
+    expect(page.description).toBe("PDF, 2 pages");
+    expect(page.text).toContain("## Page 1");
+    expect(page.text).toContain("## Page 2");
+    expect(page.text).toContain("remise remise");
+    expect(page.thin).toBe(false);
+  });
+
+  test("a PDF without text says it is probably a scan", async () => {
+    const page = await pdfPage("https://site.example/scan.pdf", tinyPdf([""]));
+    expect(page.title).toBe("scan.pdf");
+    expect(page.thin).toBe(true);
+    expect(formatWebPage(page)).toContain("probably a scan");
+  });
+
+  test("what is not a PDF is refused, not guessed at", async () => {
+    await expect(pdfPage("https://site.example/x.pdf", new TextEncoder().encode("<html>nope</html>"))).rejects.toThrow(/PDF could not be read/);
   });
 });

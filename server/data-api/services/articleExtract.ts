@@ -32,8 +32,13 @@ const MAX_HTML_BYTES = 8 * 1024 * 1024;
  * held in memory whole first.
  */
 export async function readTextCapped(resp: Response, max: number): Promise<string> {
+  return new TextDecoder().decode(await readBytesCapped(resp, max));
+}
+
+/** The body as bytes, refused past `max` (a PDF, for one). */
+export async function readBytesCapped(resp: Response, max: number): Promise<Uint8Array> {
   if (Number(resp.headers.get("content-length") ?? 0) > max) throw new Error("the page is too large to read");
-  if (!resp.body) return "";
+  if (!resp.body) return new Uint8Array();
   const reader = resp.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -47,7 +52,7 @@ export async function readTextCapped(resp: Response, max: number): Promise<strin
     }
     chunks.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return new Uint8Array(Buffer.concat(chunks));
 }
 
 // ── SSRF guard ──

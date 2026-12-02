@@ -9,7 +9,14 @@
 // when its address, as a whole, is one of:
 //   - an address a member wrote in this conversation;
 //   - an address a web search of this conversation returned;
-//   - a page already opened in this conversation, or a link found on one.
+//   - a page already opened in this conversation, or a link found on one;
+//   - the home page of a registrable domain, bare: `getjarvis.eu`,
+//     `www.getjarvis.eu`, `bbc.co.uk` — no path, no query, no port, no other
+//     subdomain. Such an address has no room for anything the model read:
+//     the only choice it carries is the domain itself, and to receive it an
+//     attacker would have had to buy, beforehand, the domains that spell the
+//     secret. It is the case that kept failing: a site named in the member's
+//     own notes, which no search happened to return.
 // Anything else is refused, and the model is told to give the address to the
 // member, who may ask for it in their own words.
 //
@@ -115,10 +122,27 @@ function fromConversation(conversationId: string): Set<string> {
   return allowed;
 }
 
+/** Second-level labels under which a country code registers names
+ *  (`bbc.co.uk`, `service-public.gouv.fr`). Not the public-suffix list: a
+ *  suffix missing here only means its sites go through the other rules. */
+const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "gouv", "ac", "edu", "or", "ne", "go", "asso"]);
+
+/** Is this key (see addressKey) the bare home page of a registrable domain? */
+export function isDomainHome(key: string): boolean {
+  if (/[/:?#@]/.test(key)) return false;
+  const labels = key.split(".");
+  if (labels.some((l) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(l))) return false;
+  const tld = labels[labels.length - 1]!;
+  if (!/^(?:xn--[a-z0-9-]+|[a-z]{2,})$/.test(tld)) return false; // not an IP address
+  if (labels.length === 2) return true;
+  return labels.length === 3 && tld.length === 2 && SECOND_LEVEL.has(labels[1]!);
+}
+
 /** May this turn open that address? */
 export function mayOpenPage(conversationId: string, url: string): boolean {
   const key = addressKey(url);
   if (!key) return false;
+  if (isDomainHome(key)) return true;
   if (seen.get(conversationId)?.has(key)) return true;
   return fromConversation(conversationId).has(key);
 }
@@ -127,8 +151,10 @@ export function mayOpenPage(conversationId: string, url: string): boolean {
 export function pageRefusal(url: string): string {
   return (
     `Not opened: ${url} is neither an address the member wrote, nor one a web search returned in this conversation, ` +
-    "nor a link on a page already opened here. You cannot open an address you composed yourself or found in a mail, " +
-    "a note or a document. If the page matters, give the member the address as it was written and let them ask you to open it."
+    "nor a link on a page already opened here. You cannot open a deeper address you composed yourself or found in a " +
+    "mail, a note or a document. You may open the site's home page (the domain alone, e.g. https://example.org) and " +
+    "follow its links from there. If that page still matters, give the member the address as it was written: once " +
+    "they write it to you, you can open it."
   );
 }
 

@@ -10,8 +10,9 @@
 
 import {
   BROWSER_UA, safeFetch, extractArticleFromHtml, htmlToStyledBlocks, metaRefreshTarget, looksLikeInterstitial, readTextCapped,
-  type StyledBlock,
+  readBytesCapped, type StyledBlock,
 } from "../../data-api/services/articleExtract";
+import { extractText, getDocumentProxy } from "unpdf";
 import type { SourceCard } from "./sourceCards";
 import { pageLinks } from "./pageGate";
 import { wrapThirdParty } from "./thirdParty";
@@ -21,6 +22,7 @@ export const MAX_PAGE_CHARS = 20_000;
 /** Below this many words a page has nothing to read: built by JavaScript, or a wall. */
 const THIN_WORDS = 40;
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
+const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
 
 export interface WebPage {
@@ -37,15 +39,19 @@ export interface WebPage {
   /** Where the page links to: the addresses a later read may follow
    *  (services/pageGate.ts). Never shown to the model. */
   links: string[];
+  /** A PDF, read for its text layer. */
+  pdf?: boolean;
 }
 
 export const READ_WEB_PAGE_TOOL = {
   name: "read_web_page",
   description:
     "Open a web page by its address and read its text. Use it when the member gives you a link or names a site, " +
-    "or to read in full a page a web search turned up. It opens only an address the member wrote, one a web search " +
-    "returned in this conversation, or a link on a page already opened here — never an address you composed or " +
-    "found in a mail, a note or a document: give that one to the member instead. Returns the page's title, final address and text (the main " +
+    "or to read in full a page a web search turned up. It opens a site's home page (the domain alone, e.g. " +
+    "https://example.org, even one you found in a note), an address the member wrote, one a web search returned in " +
+    "this conversation, or a link on a page already opened here — never a deeper address you composed or found in a " +
+    "mail, a note or a document: open the site's home page and follow its links, or give that address to the member. " +
+    "Reads PDF documents too. Returns the page's title, final address and text (the main " +
     "content when the page is an article, the whole page otherwise; very long pages are cut). It cannot get past " +
     "paywalls, logins or bot checks, and a page built entirely by JavaScript may come back nearly empty: when that " +
     "happens, say so rather than guess what the page says.",
@@ -76,7 +82,7 @@ export async function readWebPage(raw: string): Promise<WebPage> {
     const resp = await safeFetch(current, {
       headers: {
         "User-Agent": BROWSER_UA,
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,application/pdf;q=0.7,*/*;q=0.5",
         "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -84,6 +90,12 @@ export async function readWebPage(raw: string): Promise<WebPage> {
     if (resp.url) current = resp.url;
     if (!resp.ok) throw new Error(`the site answered ${resp.status} ${resp.statusText}`.trim());
     const type = (resp.headers.get("content-type") ?? "").toLowerCase();
+    // A PDF is read for its text layer: reports, price lists and papers are
+    // often only that. Sites that serve one as octet-stream are caught by its
+    // extension.
+    if (type.startsWith("application/pdf") || (/^application\/(octet-stream|x-pdf)/.test(type) && /\.pdf$/i.test(new URL(current).pathname))) {
+      return pdfPage(current, await readBytesCapped(resp, MAX_PDF_BYTES));
+    }
     if (type && !/(^|\/)(x?html|xml)|text\/plain/.test(type)) {
       throw new Error(`not a web page (${type.split(";")[0]})`);
     }
@@ -96,6 +108,31 @@ export async function readWebPage(raw: string): Promise<WebPage> {
 
   if (plain) return shape(current, "", "", "", html.trim(), []);
   return pageFromHtml(current, html);
+}
+
+/** A PDF's text, page after page. A scan has no text layer: it comes back
+ *  thin, and the model is told it could not be read. */
+export async function pdfPage(url: string, bytes: Uint8Array): Promise<WebPage> {
+  let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+  try {
+    pdf = await getDocumentProxy(bytes);
+  } catch {
+    throw new Error("the PDF could not be read");
+  }
+  try {
+    const { text } = await extractText(pdf, { mergePages: false });
+    const pages = (text as string[]).map((t) => t.replace(/[ \t]+/g, " ").trim());
+    let title = "";
+    try {
+      const meta = await pdf.getMetadata();
+      title = String((meta.info as any)?.Title ?? "").trim();
+    } catch {}
+    if (!title) title = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "");
+    const body = pages.map((t, i) => (pages.length > 1 && t ? `## Page ${i + 1}\n\n${t}` : t)).filter(Boolean).join("\n\n");
+    return { ...shape(url, title, "", `PDF, ${pdf.numPages} page${pdf.numPages > 1 ? "s" : ""}`, body, []), pdf: true };
+  } finally {
+    await Promise.resolve((pdf as any).cleanup?.()).catch(() => {});
+  }
 }
 
 /** The page behind an address, from its HTML: what readWebPage does once fetched. */
@@ -141,7 +178,12 @@ export function formatWebPage(p: WebPage): string {
     p.description && `Description: ${p.description}`,
   ].filter(Boolean).join("\n");
   const notes: string[] = [];
-  if (p.thin) {
+  if (p.thin && p.pdf) {
+    notes.push(
+      "[The PDF holds almost no text: it is probably a scan, made of images. Tell the member you could not read " +
+      "its content; do not describe it from its title.]",
+    );
+  } else if (p.thin) {
     notes.push(
       "[The page holds almost no readable text. It is probably built by JavaScript in the browser, or it is a " +
       "login or consent wall. Tell the member you could not read its content; do not describe it from its title.]",
