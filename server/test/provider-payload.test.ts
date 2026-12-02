@@ -73,7 +73,9 @@ beforeAll(async () => {
   setConsent(ANNA, "accepted", ["payloadspy"]);
 
   // A marked secret wherever the server keeps one.
-  keyColumns = (db.query(`PRAGMA table_info(households)`).all() as { name: string }[]).map((c) => c.name).filter((n) => /key|secret|token|password/i.test(n));
+  // Text columns only: `max_tokens` is a number, not a secret.
+  keyColumns = (db.query(`PRAGMA table_info(households)`).all() as { name: string; type: string }[])
+    .filter((c) => c.type.toUpperCase() === "TEXT" && /key|secret|token|password/i.test(c.name)).map((c) => c.name);
   expect(keyColumns.length).toBeGreaterThan(4);
   keysBefore = db.query(`SELECT ${keyColumns.join(", ")} FROM households WHERE id = 'default'`).get() as Record<string, unknown>;
   for (const col of keyColumns) db.run(`UPDATE households SET ${col} = ? WHERE id = 'default'`, [`${SECRET}-${col}`]);
@@ -223,5 +225,58 @@ test("background work adds nothing to what it is given: each provider gets the p
     }
   }
   // The control: the sweep did reach several providers.
+  expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai"]));
+});
+
+test("a turn on each built-in provider carries the member's turn and no more: its own key, to its own host", async () => {
+  const { ancillaryProviders } = await import("../src/services/models");
+  const configured = ancillaryProviders();
+  // One model of each provider the household has a key for, as the turn would pick it.
+  const rows = db.query(`SELECT provider, MIN(id) AS id FROM models WHERE tier != 'local' GROUP BY provider`).all() as { provider: string; id: string }[];
+  const models = rows.filter((r) => configured.has(r.provider) && !["payloadspy", "fal"].includes(r.provider));
+  setConsent(ANNA, "accepted", ["payloadspy", ...models.map((m) => m.provider)]);
+
+  const swept: string[] = [];
+  for (const { provider, id } of models) {
+    setAccess(ANNA, id, true);
+    expect(setEverydayModel(ANNA, id)).toBe(true);
+    const question = `ZQTURN-${provider} que sais-tu de Ben ?`;
+    const sent: Array<{ host: string; headers: string; body: string; url: string }> = [];
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init: any) => {
+      const req = input instanceof Request ? input : null;
+      const url = new URL(String(req?.url ?? input));
+      const headers = new Headers(req?.headers ?? init?.headers ?? {});
+      const body = req ? await req.clone().text() : typeof init?.body === "string" ? init.body : "";
+      sent.push({ host: url.hostname, headers: JSON.stringify([...headers.entries()]), body, url: url.toString() });
+      return new Response(JSON.stringify({ error: "test stops here" }), { status: 500 });
+    }) as typeof fetch;
+    try {
+      const convo = createConversation(ANNA);
+      addMessage(convo.id, "user", question, { authorId: ANNA });
+      for await (const _ of streamResponse(convo.id, "X", null, ANNA)) { /* drain */ }
+    } catch { /* the stand-in answers 500: what matters is what was sent */ } finally {
+      globalThis.fetch = before;
+      setEverydayModel(ANNA, MODEL);
+      db.run(`DELETE FROM user_model_access WHERE user_id = ? AND model_id = ?`, [ANNA, id]);
+    }
+    const away = sent.filter((s) => !["127.0.0.1", "localhost", "[::1]"].includes(s.host));
+    const turn = away.filter((s) => s.body.includes(question));
+    if (turn.length === 0) continue; // a provider the chat turn does not serve
+    swept.push(provider);
+    // The control: her words and her kept fact left, to one host.
+    expect(turn[0]!.body).toContain(OWN);
+    expect(new Set(away.map((s) => s.host)).size).toBe(1);
+    const own = provider === "anthropic" ? new RegExp(`${SECRET}-api_key(?![a-z_])`, "g") : new RegExp(`${SECRET}-[a-z_]*${provider}[a-z_]*`, "g");
+    for (const s of away) {
+      for (const part of [s.body, s.headers.replace(own, ""), s.url.replace(own, "")]) {
+        expect(part).not.toContain(SECRET);
+        expect(part).not.toContain(OTHER);
+        expect(part).not.toContain(session);
+        expect(part).not.toMatch(/maur_[A-Za-z0-9_-]{8,}/);
+      }
+    }
+  }
+  // The control: the sweep reached every built-in provider that serves a turn.
   expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai"]));
 });
