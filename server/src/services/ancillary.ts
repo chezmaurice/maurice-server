@@ -529,7 +529,7 @@ export interface AncillaryRequest {
    * said no, or was never asked about this provider, gets nothing done on it.
    * Null for the household's own work.
    */
-  memberId?: string | null;
+  memberId: string | null;
   prompt: string;
   system?: string;
   maxTokens: number;

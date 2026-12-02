@@ -96,7 +96,7 @@ test("a failed payment is named, and a side task says so in words, once", async 
   globalThis.fetch = (async () => { calls++; return new Response(MISTRAL_402, { status: 402 }); }) as any;
   try {
     const err = await ancillaryCompleteRetrying(
-      { invocation: "topic_tags", model: "mistral-small-3.2-24b-instruct-2506", prompt: "x", maxTokens: 10 },
+      { invocation: "topic_tags", memberId: null, model: "mistral-small-3.2-24b-instruct-2506", prompt: "x", maxTokens: 10 },
       [0, 0],
     ).catch((e) => e);
     expect(err).toBeInstanceOf(AncillaryError);

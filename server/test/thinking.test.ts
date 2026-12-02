@@ -173,8 +173,8 @@ describe("what reaches the provider", () => {
       return new Response(JSON.stringify({ stop_reason: "end_turn", content: [{ type: "text", text: "ok" }], usage: { input_tokens: 5, output_tokens: 1 } }), { status: 200 });
     }) as any;
     try {
-      await ancillaryComplete({ invocation: "topic_tags", model: "claude-sonnet-5-5", prompt: "x", maxTokens: 100, temperature: 0, reasoning: "none" });
-      await ancillaryComplete({ invocation: "topic_tags", model: "claude-opus-5-5", prompt: "x", maxTokens: 100, effort: "high" });
+      await ancillaryComplete({ invocation: "topic_tags", memberId: null, model: "claude-sonnet-5-5", prompt: "x", maxTokens: 100, temperature: 0, reasoning: "none" });
+      await ancillaryComplete({ invocation: "topic_tags", memberId: null, model: "claude-opus-5-5", prompt: "x", maxTokens: 100, effort: "high" });
     } finally {
       globalThis.fetch = realFetch;
     }

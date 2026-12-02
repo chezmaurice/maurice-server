@@ -414,14 +414,16 @@ interface CallResult {
 }
 
 /** One model call under the night's cap, charged to the system spender. */
-async function call(invocation: string, system: string, prompt: string, temperature: number, maxTokens = MAX_TOKENS): Promise<CallResult | { capped: string } | { failed: string; cost: number }> {
+async function call(memberId: string, invocation: string, system: string, prompt: string, temperature: number, maxTokens = MAX_TOKENS): Promise<CallResult | { capped: string } | { failed: string; cost: number }> {
   const modelId = ancillaryModel(invocation);
   const provider = getModel(modelId)?.provider ?? null;
   const v = budgetVerdict(provider, modelId, 0, SYSTEM_SPENDER);
   if (!v.ok) return { capped: v.reason ?? "capped" };
   let r: AncillaryResult;
   try {
-    r = await deps.write({ invocation, system, prompt, maxTokens, temperature });
+    // The member is named so the door checks their answer about the provider
+    // too, not only mapMember before the night's work starts.
+    r = await deps.write({ invocation, memberId, system, prompt, maxTokens, temperature });
   } catch (err) {
     return { failed: (err as Error).message, cost: 0 };
   }
@@ -458,7 +460,7 @@ async function nameGroups(
   read: GroupRead[],
   byId: Map<string, Convo>,
   th: Thresholds,
-  ctx: { name: string; language: string; today: Date; kind: Candidate["kind"]; max: number; existing?: Existing[] },
+  ctx: { memberId: string; name: string; language: string; today: Date; kind: Candidate["kind"]; max: number; existing?: Existing[] },
 ): Promise<NamingRun> {
   const run: NamingRun = { candidates: [], named: 0, cost: 0 };
   const order = (a: GroupRead, b: GroupRead) => (b.stats.recent_90 ?? 0) - (a.stats.recent_90 ?? 0) || b.stats.size - a.stats.size;
@@ -468,7 +470,7 @@ async function nameGroups(
   for (const g of toName) g.members.forEach((c) => { if (!c.opening && c.kind !== "mail") c.opening = openingOf(c.id); });
   const night = ctx.today.toISOString().slice(0, 10);
   for (const g of toName) {
-    const r = await call("domain_mapping", namingSystem(ctx.name, ctx.language), namingPrompt(g, ctx.name, ctx.existing ?? []), 0.3);
+    const r = await call(ctx.memberId, "domain_mapping", namingSystem(ctx.name, ctx.language), namingPrompt(g, ctx.name, ctx.existing ?? []), 0.3);
     if ("capped" in r) return { ...run, capped: r.capped };
     if ("failed" in r) { run.cost += r.cost; console.warn(`[mapping] naming failed: ${r.failed}`); continue; }
     run.cost += r.cost;
@@ -486,7 +488,7 @@ async function nameGroups(
       console.log(`[mapping] a group of ${g.members.length} is not a domain for the model; left aside`);
       continue;
     }
-    const sp = await call("domain_mapping", namingSystem(ctx.name, ctx.language), splitPrompt(g, ctx.name, named.split_hint || named.summary), 0.3, SPLIT_MAX_TOKENS);
+    const sp = await call(ctx.memberId, "domain_mapping", namingSystem(ctx.name, ctx.language), splitPrompt(g, ctx.name, named.split_hint || named.summary), 0.3, SPLIT_MAX_TOKENS);
     if ("capped" in sp) return { ...run, capped: sp.capped };
     if ("failed" in sp) { run.cost += sp.cost; console.warn(`[mapping] split failed: ${sp.failed}`); continue; }
     run.cost += sp.cost;
@@ -840,7 +842,7 @@ export async function mapMember(memberId: string, opts: { dryRun?: boolean } = {
     [mailRead, "failed" in mail ? new Map() : mail.byId, MAIL_THRESHOLDS, "mail", MAX_NAMED_MAIL],
   ] as const) {
     if (!read.some((g) => g.stats.verdict !== "noise")) continue;
-    const run = await nameGroups([...read], ids as Map<string, Convo>, thr, { name, language, today, kind, max, existing });
+    const run = await nameGroups([...read], ids as Map<string, Convo>, thr, { memberId, name, language, today, kind, max, existing });
     res.cost_usd += run.cost;
     res.named += run.named;
     if (run.capped) return { ...res, outcome: "capped", reason: run.capped };

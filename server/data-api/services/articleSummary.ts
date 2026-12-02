@@ -48,7 +48,7 @@ export interface SummaryInput {
   readerLang?: string;
   /** The member whose text this is: their answer about AI providers is checked
    *  before it is sent (services/ancillary.ts). */
-  memberId?: string | null;
+  memberId: string | null;
 }
 
 const LANGUAGE_NAMES: Record<string, string> = {

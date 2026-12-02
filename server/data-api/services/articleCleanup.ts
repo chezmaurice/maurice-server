@@ -60,7 +60,7 @@ export interface CleanupInput {
   text: string;
   /** The member whose text this is: their answer about AI providers is checked
    *  before it is sent (services/ancillary.ts). */
-  memberId?: string | null;
+  memberId: string | null;
 }
 
 /** The text's blocks — what the extraction separated with a blank line. */

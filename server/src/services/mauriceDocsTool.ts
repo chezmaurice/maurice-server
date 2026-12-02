@@ -91,7 +91,7 @@ export interface DocsAnswer {
 /** The one door for a test to stand in for the provider. */
 export type DocsCompleter = (req: {
   invocation: string;
-  memberId?: string | null;
+  memberId: string | null;
   system: string;
   prompt: string;
   maxTokens: number;

@@ -225,7 +225,7 @@ export interface EntryConversationSummaryInput {
   transcript: string;
   /** The member whose text this is: their answer about AI providers is checked
    *  before it is sent (services/ancillary.ts). */
-  memberId?: string | null;
+  memberId: string | null;
 }
 export type EntryConversationSummarizer = (
   input: EntryConversationSummaryInput,
