@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import db from "../../db";
 import { ancillaryComplete, ancillaryModel } from "../ancillary";
+import { aiAllowed, isLocalProvider } from "../aiConsent";
+import { getModel } from "../models";
 import { estimateTokens } from "./notes";
 
 // A conversation loaded into the composer as context. Short ones are pasted
@@ -28,13 +30,14 @@ export interface TranscriptRow {
   role: string;
   content: string;
   display_name: string | null;
+  author_id: string | null;
 }
 
 export function transcriptRows(conversationId: string): TranscriptRow[] {
   return (
     db
       .query(
-        `SELECT m.id, m.role, m.content, u.display_name
+        `SELECT m.id, m.role, m.content, u.display_name, m.author_id
          FROM messages m LEFT JOIN users u ON u.id = m.author_id
          WHERE m.conversation_id = ? AND m.role != 'system'
          ORDER BY m.created_at, m.rowid`,
@@ -43,10 +46,25 @@ export function transcriptRows(conversationId: string): TranscriptRow[] {
   );
 }
 
-export function transcriptText(rows: TranscriptRow[]): string {
+/** The transcript as a model reads it. `withhold` names the authors whose
+ *  words are left out (they have not said yes to the provider it goes to,
+ *  INV-IA-01): their turns say that they spoke, not what they said. */
+export function transcriptText(rows: TranscriptRow[], withhold?: (authorId: string) => boolean): string {
   return rows
-    .map((r) => `${r.role === "assistant" ? "Maurice" : r.display_name || "User"}: ${r.content}`)
+    .map((r) => {
+      const who = r.role === "assistant" ? "Maurice" : r.display_name || "User";
+      if (r.role === "user" && r.author_id && withhold?.(r.author_id)) {
+        return `${who}: [${who} wrote here. They have not agreed to share their words with this model's provider.]`;
+      }
+      return `${who}: ${r.content}`;
+    })
     .join("\n\n");
+}
+
+/** Whose words to leave out of a transcript going to `provider` on behalf of
+ *  `member`: every other author who has not said yes to that provider. */
+export function withheldFor(provider: string | null | undefined, member: string | null): (authorId: string) => boolean {
+  return (authorId) => authorId !== member && !isLocalProvider(provider) && !aiAllowed(authorId, provider);
 }
 
 /** What the summary is keyed on: the transcript as the model would read it. */
@@ -155,9 +173,12 @@ export function ensureSummary(conversationId: string): Promise<SummaryRow | null
       const convo = db.query(`SELECT title, user_id FROM conversations WHERE id = ?`).get(conversationId) as
         | { title: string | null; user_id: string }
         | null;
+      const summaryProvider = getModel(ancillaryModel("conversation_summary"))?.provider;
       const summary = await generator({
         title: convo?.title || "Untitled conversation",
-        transcript: text,
+        // Keyed on the transcript as it stands; sent without the words of
+        // anyone who has not said yes to the summary's provider.
+        transcript: transcriptText(rows, withheldFor(summaryProvider, convo?.user_id ?? null)),
         memberId: convo?.user_id ?? null,
       });
       storeSummary({
@@ -222,13 +243,24 @@ export interface ConversationContext {
  * tail when the summary is stale, and a generation is scheduled in either
  * missing case.
  */
-export function conversationContext(conversationId: string, wantFull = false): ConversationContext {
+export function conversationContext(
+  conversationId: string,
+  wantFull = false,
+  /** For a turn: whose words may go to its provider. Anyone else's are left
+   *  out, and the summary — written from everyone's — is not used. */
+  may?: (authorId: string) => boolean,
+): ConversationContext {
   const rows = transcriptRows(conversationId);
   const text = transcriptText(rows);
   const fullWeight = estimateTokens(text);
   const hash = transcriptHash(text);
   const summarisable = fullWeight > SUMMARY_THRESHOLD;
   const base = { fullWeight, count: rows.length, hash, summarisable };
+
+  if (may && rows.some((r) => r.role === "user" && r.author_id && !may(r.author_id))) {
+    const kept = transcriptText(rows, (a) => !may(a));
+    return { ...base, representation: "full", text: kept, weight: estimateTokens(kept), summary: "none" };
+  }
 
   if (wantFull || !summarisable) {
     return { ...base, representation: "full", text, weight: fullWeight, summary: "none" };

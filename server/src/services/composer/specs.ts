@@ -336,13 +336,18 @@ export interface ResolvedPayload {
 
 /** Produce the assembled context text from the FROZEN snapshots. Never truncates
  *  — reports per-item weight + total against the budget so the UI can trim. */
-export function resolveToText(memberId: string, conversationId: string): ResolvedPayload {
-  return resolveSpecToText(memberId, getSpec(memberId, conversationId));
+export function resolveToText(memberId: string, conversationId: string, may?: (authorId: string) => boolean): ResolvedPayload {
+  return resolveSpecToText(memberId, getSpec(memberId, conversationId), may);
 }
 
 /** Resolve an arbitrary frozen spec (a conversation's, or a Maurice's baked-in
  *  bundle) to its text payload. */
-export function resolveSpecToText(memberId: string, spec: ContextSpec): ResolvedPayload {
+export function resolveSpecToText(
+  memberId: string,
+  spec: ContextSpec,
+  /** For a turn: whose words in a loaded conversation may go to its provider. */
+  may?: (authorId: string) => boolean,
+): ResolvedPayload {
   const items: ResolvedItemText[] = spec.items.map((it) => {
     if (it.type === "note") {
       const slugs = it.snapshot?.slugs ?? [];
@@ -386,7 +391,7 @@ export function resolveSpecToText(memberId: string, spec: ContextSpec): Resolved
     // Only for someone who is in it — asked again here, not only when the
     // item was saved: a member can leave a conversation after loading it.
     if (!isParticipant(String(it.id), memberId)) return { type: "conversation", id: it.id, text: "", weight: 0 };
-    const ctx = conversationContext(String(it.id), it.representation === "full");
+    const ctx = conversationContext(String(it.id), it.representation === "full", may);
     return { type: "conversation", id: it.id, text: ctx.text, weight: ctx.weight };
   });
   const total = items.reduce((s, i) => s + i.weight, 0);

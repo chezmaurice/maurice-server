@@ -36,10 +36,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import db from "../../src/db";
-import { ancillaryCompleteRetrying } from "../../src/services/ancillary";
+import { ancillaryCompleteRetrying, ancillaryModel } from "../../src/services/ancillary";
 import { recordSpend } from "../../src/services/budget";
 import { getConversation, isParticipant } from "../../src/services/conversations";
-import { transcriptHash, transcriptRows, transcriptText } from "../../src/services/composer/conversationSummary";
+import { transcriptHash, transcriptRows, transcriptText, withheldFor } from "../../src/services/composer/conversationSummary";
+import { getModel } from "../../src/services/models";
 import type { TurnUsage } from "../../src/services/pricing";
 import { getUser } from "../../src/services/users";
 import {
@@ -339,8 +340,11 @@ async function writeSummary(
   const conversationTitle = getConversation(conversationId, memberId)?.title?.trim() || entryTitle;
   const member = getUser(memberId);
 
+  // Keyed on the transcript as it stands; sent without the words of anyone
+  // else in it who has not said yes to the summary's provider (INV-IA-01).
+  const sent = transcriptText(rows, withheldFor(getModel(ancillaryModel("entry_conversation_summary"))?.provider, memberId));
   const made = await summarizer({
-    entryTitle, conversationTitle, transcript, memberId,
+    entryTitle, conversationTitle, transcript: sent, memberId,
     memberName: member?.display_name || member?.username || "the member",
   });
   recordSpend(made.usage, memberId, null, "carnet");

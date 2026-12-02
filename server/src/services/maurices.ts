@@ -398,8 +398,8 @@ export function getConversationMaurice(conversationId: string): Maurice | null {
 }
 
 /** Resolve a Maurice's baked-in context bundle to its text payload. */
-export function resolveMauriceContext(memberId: string, m: Maurice): ResolvedPayload {
-  return resolveSpecToText(memberId, { items: m.context, resolved_at: "" });
+export function resolveMauriceContext(memberId: string, m: Maurice, may?: (authorId: string) => boolean): ResolvedPayload {
+  return resolveSpecToText(memberId, { items: m.context, resolved_at: "" }, may);
 }
 
 /** Binary (img/pdf) attachments baked into a Maurice's context bundle. */

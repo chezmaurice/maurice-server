@@ -1754,12 +1754,12 @@ function trackedBooks(
       // notes of whoever put it there. Then what this speaker keeps for
       // themselves. Alone with Maurice the table is empty and the section
       // reads as it always has.
-      if (maurice) pushItems(resolveMauriceContext(memberId, maurice).items);
+      if (maurice) pushItems(resolveMauriceContext(memberId, maurice, mayShare).items);
       const table = resolveTableToText(conversationId, mayShare).filter((i) => !seen.has(`${i.type}:${i.id}`));
       for (const i of table) seen.add(`${i.type}:${i.id}`);
       const shared = blocks.splice(0);
       const own: { type: string; id: string | number }[] = loaded.splice(0);
-      pushItems(resolveToText(memberId, conversationId).items);
+      pushItems(resolveToText(memberId, conversationId, mayShare).items);
       own.push(...loaded);
       const sharedBlock = [...shared, ...table.map((i) => i.text)].join("\n\n———\n\n");
       const ownBlock = blocks.join("\n\n———\n\n");

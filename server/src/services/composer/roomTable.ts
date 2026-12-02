@@ -178,7 +178,7 @@ export function resolveTableToText(conversationId: string, may?: (adderId: strin
   const out: (ResolvedItemText & { added_by: string })[] = [];
   for (const e of listTable(conversationId)) {
     if (may && !may(e.added_by.id)) continue;
-    const r = resolveSpecToText(e.added_by.id, { items: [e.item], resolved_at: e.added_at }).items[0];
+    const r = resolveSpecToText(e.added_by.id, { items: [e.item], resolved_at: e.added_at }, may).items[0];
     if (!r?.text?.trim()) continue;
     out.push({ ...r, text: `(Put on the table by ${e.added_by.display_name}.)\n\n${r.text}`, added_by: e.added_by.display_name });
   }

@@ -108,3 +108,42 @@ test("the control: once that member says yes to the provider, their words and th
   expect(handed).toContain(BENS);
   expect(handed).toContain(BENS_NOTE);
 });
+
+test("a past room loaded into a member's own conversation carries only the words of those who said yes", async () => {
+  const { saveSpec } = await import("../src/services/composer/specs");
+  db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
+  const past = createConversation(ANNA);
+  addParticipant(past.id, BEN);
+  addMessage(past.id, "user", `${BENS} dans une salle d'hier.`, { authorId: BEN });
+  addMessage(past.id, "user", "Et toi Anna ?", { authorId: ANNA });
+  const mine = createConversation(ANNA);
+  expect("errors" in saveSpec(ANNA, mine.id, [{ type: "conversation", id: past.id, representation: "full" }])).toBe(false);
+  addMessage(mine.id, "user", "Reprends la salle d'hier.", { authorId: ANNA });
+  handed.length = 0;
+  for await (const _ of streamResponse(mine.id, "X", null, ANNA)) { /* drain */ }
+  const sent = handed.join("\n");
+  expect(sent).toContain("Et toi Anna ?");
+  expect(sent).not.toContain(BENS);
+});
+
+test("a room's summary is written without the words of a member who has not said yes to the summary's provider", async () => {
+  const summaries = await import("../src/services/composer/conversationSummary");
+  const { ancillaryModel } = await import("../src/services/ancillary");
+  const { getModel } = await import("../src/services/models");
+  const { isLocalProvider } = await import("../src/services/aiConsent");
+  expect(isLocalProvider(getModel(ancillaryModel("conversation_summary"))?.provider)).toBe(false);
+  db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
+  const room = createConversation(ANNA);
+  addParticipant(room.id, BEN);
+  addMessage(room.id, "user", `${BENS} pour le résumé.`, { authorId: BEN });
+  addMessage(room.id, "user", "Résumons.", { authorId: ANNA });
+  let given = "";
+  summaries.setSummaryGenerator(async ({ transcript }) => { given = transcript; return "résumé"; });
+  try {
+    await summaries.ensureSummary(room.id);
+  } finally {
+    summaries.setSummaryGenerator(null);
+  }
+  expect(given).toContain("Résumons.");
+  expect(given).not.toContain(BENS);
+});
