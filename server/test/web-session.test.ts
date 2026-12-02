@@ -133,3 +133,22 @@ test("opening the link again keeps the browser's session; a browser still holdin
   expect(swapped).not.toContain("maur_");
   expect(await (await app.request("/web/probe", { headers: { Cookie: `maurice_session=${swapped}` } })).json()).toEqual({ user: MEMBER, token: true });
 });
+
+test("INV-ISO-13: neither the token nor the browser session it opened erases the member or brings an archive in", async () => {
+  const { rawToken } = await createApiToken(MEMBER, "wsess-erase", "full", true);
+  const { session } = await openLink(rawToken);
+  const body = JSON.stringify({ scope: "data", confirm: "wsessmember", password: "x" });
+  for (const headers of [
+    { Authorization: `Bearer ${rawToken}` },
+    { Authorization: `Bearer ${session}` },
+    { Cookie: `maurice_session=${session}` },
+  ]) {
+    const erase = await app.request("/api/me/erase", { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body });
+    expect([401, 403]).toContain(erase.status);
+    const imp = await app.request("/api/me/import", { method: "POST", headers: { ...headers, "Content-Type": "application/gzip" }, body: new Uint8Array([0x1f, 0x8b]) });
+    expect([401, 403]).toContain(imp.status);
+  }
+  // Refused: 403 to a token or a session it opened, 401 to the cookie, which the API does not read at all.
+  // The member is still there.
+  expect(db.query(`SELECT 1 FROM users WHERE id = ?`).get(MEMBER)).toBeTruthy();
+});

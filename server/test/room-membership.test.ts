@@ -112,3 +112,37 @@ describe("INV-ISO-10: out of the room, out of earshot", () => {
     adas.ws.close();
   });
 });
+
+describe("INV-PARTAGE-04: out of the room, out of reach", () => {
+  // Every route on one conversation, as whoever just left it or was taken out of it.
+  // Not listed: POST …/read, which only stamps the caller's own participant row
+  // (nothing, once they are out) and answers ok either way: it opens nothing.
+  const reach = (m: Member, id: string) => [
+    house.call(m.token, "GET", `/api/conversations/${id}`),
+    house.call(m.token, "GET", `/api/conversations/${id}/export`),
+    house.call(m.token, "GET", `/api/conversations/${id}/participants`),
+    house.call(m.token, "GET", `/api/conversations/${id}/tool-families`),
+    house.call(m.token, "GET", `/api/conversations/${id}/turn`),
+    house.call(m.token, "POST", `/api/conversations/${id}/messages`, { content: "ZQAFTER" }),
+    house.call(m.token, "POST", `/api/conversations/${id}/participants`, { member_id: m.id }),
+    house.call(m.token, "PATCH", `/api/conversations/${id}`, { title: "ZQAFTER" }),
+    house.call(m.token, "PATCH", `/api/conversations/${id}/maurice`, { enabled: true }),
+    house.call(m.token, "POST", `/api/conversations/${id}/turn/stop`, {}),
+    house.call(m.token, "DELETE", `/api/conversations/${id}`),
+  ];
+
+  test("a member taken out of a room, and one who left it, reach none of its routes; those who stay still do", async () => {
+    const id = await room(ada, ben, cleo);
+    expect((await house.call(cleo.token, "GET", `/api/conversations/${id}`)).status).toBe(200);
+    expect((await house.call(ada.token, "DELETE", `/api/conversations/${id}/participants/${cleo.id}`)).status).toBe(200);
+    expect((await house.call(ben.token, "POST", `/api/conversations/${id}/leave`, {})).status).toBe(200);
+    for (const gone of [cleo, ben]) {
+      const statuses = (await Promise.all(reach(gone, id))).map((r, i) => [i, r.status]);
+      expect([gone.id, statuses.filter(([, s]) => s < 400)]).toEqual([gone.id, []]);
+    }
+    expect((await house.call(ada.token, "GET", `/api/conversations/${id}`)).status).toBe(200);
+    expect(await members(ada, id)).toEqual([ada.id]);
+    const list = (await (await house.call(cleo.token, "GET", "/api/conversations")).json()) as any;
+    expect(JSON.stringify(list)).not.toContain(id);
+  });
+});

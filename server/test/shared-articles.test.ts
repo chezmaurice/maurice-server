@@ -24,7 +24,9 @@ const { gardenFor, parseFiche, writeFiche } = await import("../data-api/services
 const { MEMBER } = await import("./_member");
 const { userLocale } = await import("../src/services/i18n");
 const { default: db } = await import("../src/db");
+const { createArticleHighlight, deleteArticleHighlight, listArticleHighlights, countArticleHighlights } = await import("../data-api/services/articleHighlights");
 
+let ownerHighlight = 0;
 const READER = { id: "shared-article-livia", username: "livia-article" };
 
 const app = new Hono();
@@ -72,13 +74,15 @@ beforeAll(async () => {
 
 afterAll(() => {
   db.run(`DELETE FROM entry_shares WHERE owner_id = ?`, [MEMBER.id]);
+  if (ownerHighlight) deleteArticleHighlight(MEMBER.id, ownerHighlight);
   db.run(`DELETE FROM users WHERE id = ?`, [READER.id]);
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
 describe("sharing an article gives a copy", () => {
-  test("the copy is the reader's own: text, summaries, who gave it — not the owner's notes", () => {
+  test("the copy is the reader's own: text, summaries, who gave it — not the owner's notes nor highlights (INV-PARTAGE-05)", () => {
     const ref = scanArticleFiches(gardenFor(MEMBER.id)!).find((r) => r.slug === saved.slug)!;
+    ownerHighlight = createArticleHighlight(MEMBER.id, ref.locale, ref.slug, { quote: "seul l'abonné", note: "ZQOWNERHIGHLIGHT" }).id;
     expect(copyArticleTo(owner, ref, READER.id)).toBe("copied");
 
     const copy = findArticleFiche(theirs(), saved.url)!;
@@ -91,6 +95,9 @@ describe("sharing an article gives a copy", () => {
     expect(listed.opened).toBe(false);
     expect((listed.shared_by as any).username).toBe(MEMBER.username);
     expect(readArticleBody(copy)).not.toContain("Ma note à moi.");
+    expect(listArticleHighlights(READER.id, copy.locale, copy.slug)).toEqual([]);
+    expect([...countArticleHighlights(READER.id).keys()]).toEqual([]);
+    expect(fs.readFileSync(copy.file, "utf-8")).not.toContain("ZQOWNERHIGHLIGHT");
   });
 
   test("sharing again never makes a second copy", () => {
