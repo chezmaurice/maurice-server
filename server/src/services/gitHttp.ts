@@ -1,6 +1,6 @@
 /**
- * A member's garden over git's smart HTTP protocol, read-only (17 October
- * 2026). routes/git.ts decides who may ask; this file answers.
+ * A member's garden over git's smart HTTP protocol (17 October 2026; pushes
+ * since 3 December 2026). routes/git.ts decides who may ask; this file answers.
  *
  * The protocol is git's own: `git http-backend`, the CGI program git ships,
  * run once per request with the request described in its environment. Nothing
@@ -8,22 +8,28 @@
  *
  * What is served is the garden's own repository, the live `.git` beside the
  * notes, not the bare remote some gardens push to: it is always current, and
- * a hosted household has no bare remote at all. Upload-pack only — receive-pack
- * is refused before this file is reached, and disabled here as well. Only
+ * a hosted household has no bare remote at all. A fetch runs upload-pack with
+ * receive-pack disabled; a push (`mode: "push"`) runs receive-pack under
+ * PUSH_CONFIG and the hooks of pushHooksDir(). Only
  * branches and tags are advertised, and in protocol v0 — the only one served —
  * only what is advertised can be fetched: `refs/remotes/*`, `refs/stash`, and
  * the `refs/original/*` a history rewrite leaves behind (services/mailForget.ts)
  * stay on the server.
  */
 
-import { realpathSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { ensureIgnored } from "./gardenIgnore";
 
 /** The request body git sends for a fetch is its list of wants and haves:
  *  kilobytes. Anything near this is not a git client. */
 const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
+
+/** A push carries the files themselves: images included, far more than a
+ *  fetch's wants and haves. receive-pack holds the same line (maxInputSize). */
+const MAX_PUSH_BYTES = 256 * 1024 * 1024;
 
 /** Config handed to http-backend and the upload-pack it runs, through git's
  *  GIT_CONFIG_COUNT environment (git ≥ 2.31), so no repository is edited. */
@@ -35,6 +41,60 @@ const SERVE_CONFIG: [string, string][] = [
   ["uploadpack.hiderefs", "!refs/heads/"],
   ["uploadpack.hiderefs", "!refs/tags/"],
 ];
+
+/**
+ * Config for a push, on top of SERVE_CONFIG's hidden refs. The notes are a
+ * live checkout, not a bare repository: `updateInstead` moves the files on
+ * disk with the branch, through the push-to-checkout hook below. A push that
+ * is not a fast-forward, or that deletes, is refused by git; every object is
+ * checked; the pre-receive hook (services/gitPreReceive.ts) decides the rest.
+ * core.hooksPath points at the server's own hooks, never at the repository's.
+ */
+function pushConfig(): [string, string][] {
+  return [
+    ["http.receivepack", "true"],
+    ["http.uploadpack", "false"],
+    ["http.getanyfile", "false"],
+    ["receive.denyCurrentBranch", "updateInstead"],
+    ["receive.denyNonFastForwards", "true"],
+    ["receive.denyDeletes", "true"],
+    ["receive.fsckObjects", "true"],
+    ["receive.advertisePushOptions", "false"],
+    ["receive.maxInputSize", String(MAX_PUSH_BYTES)],
+    ["receive.hiderefs", "refs/"],
+    ["receive.hiderefs", "!refs/heads/"],
+    ["receive.hiderefs", "!refs/tags/"],
+    ["core.hooksPath", pushHooksDir()],
+  ];
+}
+
+let hooksDir: string | null = null;
+
+/**
+ * The hooks a push runs, written once per process into a directory of their
+ * own. `pre-receive` runs services/gitPreReceive.ts with this very bun.
+ * `push-to-checkout` replaces git's own updateInstead, which refuses whenever
+ * anything at all in the notes is uncommitted — an image Maurice has just
+ * saved, a note being edited at home: a two-way read-tree moves only the
+ * files the push changes, and refuses only if one of those is itself modified
+ * on the server.
+ */
+export function pushHooksDir(): string {
+  if (hooksDir) return hooksDir;
+  const dir = mkdtempSync(join(tmpdir(), "maurice-git-hooks-"));
+  const script = resolve(import.meta.dir, "gitPreReceive.ts");
+  const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  writeFileSync(join(dir, "pre-receive"), `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(script)}\n`);
+  writeFileSync(
+    join(dir, "push-to-checkout"),
+    "#!/bin/sh\n" +
+      "git update-index -q --ignore-submodules --refresh >/dev/null 2>&1\n" +
+      "exec git read-tree -u -m HEAD \"$1\"\n",
+  );
+  chmodSync(join(dir, "pre-receive"), 0o755);
+  chmodSync(join(dir, "push-to-checkout"), 0o755);
+  return (hooksDir = dir);
+}
 
 /** `git` in `root`, without holding the server's event loop: making a large
  *  garden a repository (`git add -A` over gigabytes of images) takes minutes. */
@@ -120,15 +180,26 @@ export function isGardenDir(root: string): boolean {
  * `pathInfo` is what follows `<member>.git` in the URL: `/info/refs` or
  * `/git-upload-pack`.
  */
-export async function serveGitHttp(req: Request, root: string, pathInfo: string, remoteUser: string): Promise<Response> {
+export async function serveGitHttp(
+  req: Request,
+  root: string,
+  pathInfo: string,
+  remoteUser: string,
+  opts: { mode?: "fetch" | "push"; onExit?: (code: number) => void } = {},
+): Promise<Response> {
   const url = new URL(req.url);
+  const push = opts.mode === "push";
+  const limit = push ? MAX_PUSH_BYTES : MAX_REQUEST_BYTES;
   let body: Uint8Array | null = null;
   if (req.method === "POST") {
     const declared = Number(req.headers.get("content-length") ?? 0);
-    if (declared > MAX_REQUEST_BYTES) return text(413, "Request too large.");
-    body = new Uint8Array(await req.arrayBuffer());
-    if (body.byteLength > MAX_REQUEST_BYTES) return text(413, "Request too large.");
+    // Refused before git runs: onExit still fires, so a push's lock is let go.
+    const tooLarge = () => { opts.onExit?.(-1); return text(413, "Request too large."); };
+    if (declared > limit) return tooLarge();
+    try { body = new Uint8Array(await req.arrayBuffer()); } catch (e) { opts.onExit?.(-1); throw e; }
+    if (body.byteLength > limit) return tooLarge();
   }
+  const config = push ? pushConfig() : SERVE_CONFIG;
 
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -140,9 +211,9 @@ export async function serveGitHttp(req: Request, root: string, pathInfo: string,
     QUERY_STRING: url.search.replace(/^\?/, ""),
     REMOTE_USER: remoteUser,
     REMOTE_ADDR: "127.0.0.1",
-    GIT_CONFIG_COUNT: String(SERVE_CONFIG.length),
+    GIT_CONFIG_COUNT: String(config.length),
   };
-  SERVE_CONFIG.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
+  config.forEach(([k, v], i) => { env[`GIT_CONFIG_KEY_${i}`] = k; env[`GIT_CONFIG_VALUE_${i}`] = v; });
   const type = req.headers.get("content-type");
   if (type) env.CONTENT_TYPE = type;
   if (body) env.CONTENT_LENGTH = String(body.byteLength);
@@ -164,6 +235,7 @@ export async function serveGitHttp(req: Request, root: string, pathInfo: string,
   const stderr = new Response(proc.stderr).text();
   proc.exited.then(async (code) => {
     if (code !== 0) console.error(`[git] http-backend exited ${code}: ${(await stderr).trim().slice(-400)}`);
+    try { opts.onExit?.(code); } catch (e) { console.error(`[git] after the request: ${(e as Error).message}`); }
   });
 
   return cgiResponse(proc.stdout);

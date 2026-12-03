@@ -26,6 +26,12 @@ const db = (await import("../src/db")).default;
 const { createSession } = await import("../src/services/auth");
 const { createApiToken, requireAuth } = await import("../src/middleware/auth");
 const gitRoutes = (await import("../src/routes/git")).default;
+const indexed: string[] = [];
+const unindexed: string[] = [];
+(await import("../src/services/gardenPush")).setPushIndexer({
+  write: (_m, paths) => { indexed.push(...paths); },
+  remove: (_m, p) => { unindexed.push(p); },
+});
 const meRoutes = (await import("../src/routes/me")).default;
 
 const app = new Hono();
@@ -111,6 +117,7 @@ beforeAll(async () => {
   tokens.dora = (await createApiToken("u-d", "git-clone", "git", true)).rawToken;
   tokens.emil = (await createApiToken("u-e", "git-clone", "git", true)).rawToken;
   tokens.faye = (await createApiToken("u-f", "git-clone", "git", true)).rawToken;
+
 
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch });
   base = `http://127.0.0.1:${server.port}`;
@@ -203,23 +210,17 @@ describe("refusals", () => {
     expect(await res.text()).not.toContain("ben's private note");
   });
 
-  test("a push is refused, in words", async () => {
-    const dest = path.join(WORK, "ada-push");
+  test("another member's token cannot push, and no token is asked for one", async () => {
+    const dest = path.join(WORK, "ada-push-other");
     expect((await client(WORK, "clone", "-q", url(A, tokens.ada), dest)).code).toBe(0);
-    fs.writeFileSync(path.join(dest, "from-obsidian.md"), "hi\n");
+    fs.writeFileSync(path.join(dest, "intruder.md"), "hi\n");
     local(dest, "add", "-A");
-    local(dest, "commit", "-qm", "from the vault");
-    const r = await client(dest, "push", "-q", "origin", "main");
+    local(dest, "commit", "-qm", "not mine");
+    const r = await client(dest, "push", "-q", url(A, tokens.ben), "main");
     expect(r.code).not.toBe(0);
-    expect(r.out).toContain("read-only");
-    expect(fs.existsSync(path.join(GARDENS, A, "from-obsidian.md"))).toBe(false);
-
-    const res = await fetch(`${base}/git/${A}.git/git-receive-pack`, {
-      method: "POST",
-      headers: { Authorization: `Basic ${btoa(`x:${tokens.ada}`)}` },
-      body: "0000",
-    });
-    expect(res.status).toBe(403);
+    expect(fs.existsSync(path.join(GARDENS, A, "intruder.md"))).toBe(false);
+    const res = await fetch(`${url(A)}/info/refs?service=git-receive-pack`);
+    expect(res.status).toBe(401);
   });
 
   test("the dumb protocol and other paths are not served", async () => {
@@ -311,5 +312,100 @@ describe("GET /api/me/git", () => {
     expect(fresh.code).toBe(0);
     const scope = db.query(`SELECT scope FROM api_tokens WHERE token_plain = ?`).get(rotated.token) as { scope: string };
     expect(scope.scope).toBe("git");
+  });
+});
+
+describe("pushing back", () => {
+  // Ada's garden: the tests above only read it.
+  const garden = () => path.join(GARDENS, A);
+  let n = 0;
+  async function freshClone(): Promise<string> {
+    const dest = path.join(WORK, `ada-${++n}`);
+    expect((await client(WORK, "clone", "-q", url(A, tokens.ada), dest)).code).toBe(0);
+    return dest;
+  }
+  function commit(dir: string, file: string, content: string, msg = "edit") {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), content);
+    local(dir, "add", "-f", "--", file);
+    local(dir, "commit", "-qm", msg);
+  }
+  const push = (dir: string, ...args: string[]) => client(dir, "push", "origin", ...(args.length ? args : ["main"]));
+
+  test("a note written in the vault lands in the notes, on disk and in the history", async () => {
+    const dest = await freshClone();
+    commit(dest, "notes/en/from-obsidian.md", "written in Obsidian\n");
+    commit(dest, "notes/en/first.md", "ada's note, edited\n");
+    const r = await push(dest);
+    expect(r.code).toBe(0);
+    expect(fs.readFileSync(path.join(garden(), "notes/en/from-obsidian.md"), "utf8")).toBe("written in Obsidian\n");
+    expect(fs.readFileSync(path.join(garden(), "notes/en/first.md"), "utf8")).toBe("ada's note, edited\n");
+    expect(local(garden(), "rev-parse", "HEAD").stdout).toBe(local(dest, "rev-parse", "HEAD").stdout);
+    expect(local(garden(), "status", "--porcelain").stdout.trim()).toBe("");
+    // The corpus is told, once git has finished.
+    await Bun.sleep(200);
+    expect(indexed).toContain(path.join(garden(), "notes/en/from-obsidian.md"));
+    expect(indexed).toContain(path.join(garden(), "notes/en/first.md"));
+  });
+
+  test("a file uncommitted on the server does not hold a push back, unless the push changes it", async () => {
+    const dest = await freshClone();
+    // Something Maurice has saved and not yet committed, and a note being edited at home.
+    fs.writeFileSync(path.join(garden(), "notes/en/unsaved.md"), "not committed yet\n");
+    fs.writeFileSync(path.join(garden(), "notes/en/first.md"), "being edited on the server\n");
+    commit(dest, "notes/en/other.md", "another note\n");
+    expect((await push(dest)).code).toBe(0);
+    expect(fs.existsSync(path.join(garden(), "notes/en/other.md"))).toBe(true);
+    expect(fs.readFileSync(path.join(garden(), "notes/en/first.md"), "utf8")).toBe("being edited on the server\n");
+    expect(fs.readFileSync(path.join(garden(), "notes/en/unsaved.md"), "utf8")).toBe("not committed yet\n");
+
+    commit(dest, "notes/en/first.md", "edited in the vault too\n");
+    const r = await push(dest);
+    expect(r.code).not.toBe(0);
+    expect(fs.readFileSync(path.join(garden(), "notes/en/first.md"), "utf8")).toBe("being edited on the server\n");
+    expect(local(garden(), "rev-parse", "HEAD").stdout).not.toBe(local(dest, "rev-parse", "HEAD").stdout);
+    // Put the server's side back as it was for the next tests.
+    local(garden(), "checkout", "--", "notes/en/first.md");
+    fs.rmSync(path.join(garden(), "notes/en/unsaved.md"));
+  });
+
+  test("when Maurice wrote in between, the push is refused in words; after a pull it goes through", async () => {
+    const dest = await freshClone();
+    commit(garden(), "notes/en/by-maurice.md", "Maurice wrote this\n", "maurice");
+    commit(dest, "notes/en/mine.md", "mine\n");
+    const r = await push(dest);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/pull, then push again|rejected/);
+    expect(fs.existsSync(path.join(garden(), "notes/en/mine.md"))).toBe(false);
+
+    expect((await client(dest, "pull", "-q", "--no-rebase", "--no-edit", "origin", "main")).code).toBe(0);
+    expect((await push(dest)).code).toBe(0);
+    expect(fs.existsSync(path.join(garden(), "notes/en/mine.md"))).toBe(true);
+    expect(fs.existsSync(path.join(garden(), "notes/en/by-maurice.md"))).toBe(true);
+  });
+
+  test("a symbolic link, _maurice/, a database, a submodule file, another branch and a deletion are refused", async () => {
+    const tries: [string, (dir: string) => void, string[]?][] = [
+      ["symbolic links", (d) => {
+        fs.symlinkSync("/etc/passwd", path.join(d, "notes/en/passwd.md"));
+        local(d, "add", "notes/en/passwd.md"); local(d, "commit", "-qm", "link");
+      }],
+      ["_maurice/", (d) => commit(d, "_maurice/README.md", "mine now\n")],
+      ["databases", (d) => commit(d, "notes/data.db", "SQLite format 3")],
+      ["submodules", (d) => commit(d, ".gitmodules", "[submodule \"x\"]\n")],
+      ["only main", (d) => commit(d, "notes/en/b.md", "b\n"), ["HEAD:refs/heads/other"]],
+      ["cannot be deleted", () => {}, [":refs/heads/main"]],
+    ];
+    for (const [words, change, args] of tries) {
+      const dest = await freshClone();
+      const before = local(garden(), "rev-parse", "HEAD").stdout;
+      change(dest);
+      const r = await push(dest, ...(args ?? []));
+      expect(r.code, words).not.toBe(0);
+      expect(r.out, words).toContain(words);
+      expect(local(garden(), "rev-parse", "HEAD").stdout, words).toBe(before);
+      expect(local(garden(), "branch", "--list", "other").stdout.trim(), words).toBe("");
+    }
+    expect(fs.existsSync(path.join(garden(), "notes/en/passwd.md"))).toBe(false);
   });
 });
