@@ -22,6 +22,7 @@ import {
   type GardenRef,
   type ResourceCollection,
 } from "./gardenFiche";
+import { gardenMembers } from "../../src/services/gardenManifest";
 
 /** Everything under the garden root that reads as a collection of entries. */
 export const GARDEN_COLLECTIONS = [
@@ -80,6 +81,10 @@ function webPathFor(
   slug: string,
   kind: "card" | "fiche",
 ): string | null {
+  // A member whose garden the household does not serve (a guest) has entries —
+  // Carnet keeps them — but no page to open: advertising /g/<them>/… led to
+  // "Site not available". Without a web_path the apps hide "Open in browser".
+  if (!gardenMembers().has(garden.username)) return null;
   if (kind === "fiche") {
     // The fiches page is a catch-all over <collection>/<slug>-fiche, resource
     // or not — same URL shape either way.

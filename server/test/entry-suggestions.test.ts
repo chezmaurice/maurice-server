@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serveGardens } from "./_gardens";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-suggest-"));
 process.env.MAURICE_GARDENS_DIR = TMP;
@@ -55,6 +56,7 @@ beforeAll(() => {
   for (const [id, name] of [[ANNA, "Anna"], [BEN, "Ben"]] as const) {
     db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, 'standard')`, [id, id, name]);
   }
+  serveGardens(TMP, ANNA, BEN);
   // Anna's language decides the side of the garden a new fiche is filed on.
   db.run(`INSERT INTO user_preferences (user_id, locale) VALUES (?, 'fr') ON CONFLICT(user_id) DO UPDATE SET locale = 'fr'`, [ANNA]);
   annaAuth = `Bearer ${createSession(ANNA).token}`;

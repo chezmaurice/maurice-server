@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serveGardens } from "./_gardens";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-shelf-"));
 process.env.MAURICE_GARDENS_DIR = path.join(TMP, "gardens");
@@ -25,6 +26,7 @@ const { MEMBER } = await import("./_member");
 const { default: db } = await import("../src/db");
 
 const garden = { root: path.join(process.env.MAURICE_GARDENS_DIR!, MEMBER.username), username: MEMBER.username };
+serveGardens(process.env.MAURICE_GARDENS_DIR!, MEMBER.username);
 
 function write(rel: string, content: string) {
   const full = path.join(garden.root, rel);

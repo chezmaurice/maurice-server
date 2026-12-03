@@ -7,6 +7,7 @@ import { afterAll, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serveGardens } from "./_gardens";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-entries-"));
 process.env.MAURICE_GARDENS_DIR = TMP;
@@ -16,6 +17,7 @@ const { listGardenEntries } = await import("../data-api/services/gardenEntries")
 afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const garden = { root: path.join(TMP, "candide"), username: "candide" };
+serveGardens(TMP, "candide");
 
 function write(rel: string, content: string) {
   const full = path.join(garden.root, rel);
@@ -93,4 +95,17 @@ test("card and fiche pair into one entry; lone faces stand alone", () => {
   // Newest first.
   const dates = entries.map((e) => e.date);
   expect(dates).toEqual([...dates].sort().reverse());
+});
+
+test("a member whose garden is not served (a guest) gets entries without a web_path", () => {
+  const guest = { root: path.join(TMP, "visitor"), username: "visitor" };
+  const dir = path.join(guest.root, "notes", "en");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "hello.md"), "---\ntitle: Hello\n---\nHi.\n");
+  const entries = listGardenEntries(guest as any);
+  expect(entries.length).toBeGreaterThan(0);
+  for (const e of entries) {
+    expect(e.card?.web_path ?? null).toBeNull();
+    expect(e.fiche?.web_path ?? null).toBeNull();
+  }
 });

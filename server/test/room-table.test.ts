@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { serveGardens } from "./_gardens";
 
 const GARDENS = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-room-table-gardens-"));
 process.env.MAURICE_GARDENS_DIR = GARDENS;
@@ -52,6 +53,7 @@ beforeAll(async () => {
   for (const [id, name] of [[ANNA, "Anna"], [BEN, "Ben"], [CLEO, "Cléo"]] as const) {
     db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, 'standard')`, [id, id, name]);
   }
+  serveGardens(GARDENS, ANNA, BEN, CLEO);
   note(ANNA, "allotment", "Allotment", SHARED);
   note(ANNA, "secret", "Secret", KEPT);
   // A film of Anna's, with its cover.

@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { serveGardens } from "./_gardens";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-write-"));
 process.env.MAURICE_GARDENS_DIR = path.join(TMP, "gardens");
@@ -23,6 +24,7 @@ const { setGardenCall } = await import("../src/services/entrySuggestions");
 const { default: db } = await import("../src/db");
 
 const garden = { root: path.join(process.env.MAURICE_GARDENS_DIR!, MEMBER.username), username: MEMBER.username };
+serveGardens(process.env.MAURICE_GARDENS_DIR!, MEMBER.username);
 const read = (rel: string) => fs.readFileSync(path.join(garden.root, rel), "utf-8");
 function write(rel: string, content: string) {
   const full = path.join(garden.root, rel);
