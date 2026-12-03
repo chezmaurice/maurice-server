@@ -2,6 +2,7 @@ import { isEngineInternal, isPlainHost, isEngineAsset, isSharedReaderAsset } fro
 import { readFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { resolve, join, extname } from "node:path";
 import { gardensRoot } from "./src/services/gardensRoot";
+import { gardenMembers } from "./src/services/gardenManifest";
 
 // ── Load .env before any other imports that read env ─────────────────────
 // Two locations, first-wins (and an already-set env var always wins):
@@ -224,42 +225,14 @@ app.use("/api/v1/*", async (c, next) => {
   await next();
 });
 
-// Member garden engine instances: /g/<member>/… proxies to that member's dev
-// server. Sourced from web/gardens/gardens.json (members with a /g/ base);
-// Candide is the root fallback (webPort), so he's not in this map.
-// The household's gardens, from the manifest. It used to carry a port per
-// member because each ran its own engine; one engine serves them all now, so
-// all this answers is "does <member> have a garden here".
-//
-// Via gardensRoot(), like every other reader of this tree: hardcoding the repo
-// path meant the manifest could not follow MAURICE_GARDENS_DIR, so the one file
-// naming a household's members had to live inside the checkout — where every
-// branch switch restored the public demo placeholder and 404'd every garden.
-const GARDEN_MEMBERS: Set<string> = (() => {
-  try {
-    const manifest = JSON.parse(
-      readFileSync(join(gardensRoot(), "gardens.json"), "utf8"),
-    ) as Record<string, { base?: string }>;
-    return new Set(
-      Object.entries(manifest)
-        .filter(([, cfg]) => cfg.base?.startsWith("/g/"))
-        .map(([member]) => member),
-    );
-  } catch (err) {
-    // No manifest is the ordinary state of a household where no member has a
-    // garden yet (provision-member.ts writes it with the first one): nothing
-    // to report. Anything else — unreadable, not JSON — is worth a line.
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      console.error("[gardens] could not load gardens.json:", (err as Error).message);
-    }
-    return new Set<string>();
-  }
-})();
+// The household's gardens come from the manifest, read again when it changes
+// (see services/gardenManifest.ts): a garden provisioned while the server runs
+// is served at once, without a restart.
 // Bring home any cover image still pointing at someone else's server. Once,
 // a few seconds after boot, so it never delays a start; the writers handle
 // what they write, this catches the rest (see services/gardenImages.ts).
 setTimeout(() => {
-  for (const member of GARDEN_MEMBERS) {
+  for (const member of gardenMembers()) {
     const garden = { root: join(gardensRoot(), member), username: member };
     localiseRemoteImages(garden)
       .then((n) => { if (n) console.log(`[gardens] localised ${n} image reference(s) for ${member}`); })
@@ -330,7 +303,7 @@ scheduleConversationSummaries();
 
 /** Is this a member whose garden the household serves? */
 function gardenExists(member: string): boolean {
-  return GARDEN_MEMBERS.has(member);
+  return gardenMembers().has(member);
 }
 
 function gardenSlug(path: string): string | null {
