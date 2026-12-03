@@ -1,6 +1,6 @@
 ---
 title: Households, rooms & devices
-date: '2026-11-28'
+date: '2026-12-03'
 flags: []
 locale: en
 description: Members and roles, guests, multi-person rooms, device pairing and PINs,
@@ -60,7 +60,7 @@ In the apps, the welcome screen's main action is **Scan an invitation** on a pho
 **Leaving, three ways (2 November 2026).** The apps no longer use one word, "Disconnect", for two different things:
 
 - **Switch member** goes back to "Who's here?" and forgets nothing.
-- **Sign out** ends this member's session, on the server too (`POST /api/auth/logout`), and drops the token from the device. The household stays paired.
+- **Sign out** ends this member's session, on the server too (`POST /api/auth/logout`), and drops the token from the device. The household stays paired. In the Maurice app on iOS and macOS (build 62, 3 December 2026, `PendingLogouts.swift`) it also takes the device off the household's push list for that member (`DELETE /api/users/me/device-token/<token>`); what is due is written in the Keychain first, so a sign-out made offline is sent at the next launch instead of being lost. *Forget this household* does the same for each member.
 - **Forget this household** removes it from the device, with every member's token, after a confirmation that says so. Each of those sessions is ended on the server first, as *Sign out* does (on iOS since 12 November 2026; Android already did): a copy of a token kept in a backup does not outlive the household on the device.
 
 In the Maurice app, sign-in steps are system sheets: PIN, invite code, "Who's joining?", the PIN to set, and the admin's password. Every way in that is not "pick yourself" sits under **Other options**: an invite code, *Sign in as admin*, *Forget this household*. The welcome screen shows the app's emblem and name, with "Chez Maurice" beneath. The welcome screen and "Who's here?" sit on the app icon's background, repeated as a 320-point tile from the top-left corner (darkened in dark mode for Maurice), with everything — *Other options* included — on one centred card (at most 420 points wide); the sheets and the scanner keep the system look. The same rule holds on Android and the desktop, and Carnet uses its own dark tile. Carnet follows the same steps and words (the glossary of 2 November 2026, shared keys in `Localizable.strings`).
