@@ -196,3 +196,20 @@ describe("publishing to one's pages", () => {
       .toThrow("No site");
   });
 });
+
+describe("a file kept beside the pages", () => {
+  test("INV-WEB-02 a page left under images/ or avatars/ is served inert; a built page is not touched", () => {
+    page("anna", "index.html");
+    page("anna", "images/anna/trap.html");
+    page("anna", "avatars/trap.html");
+    page("anna", "images/anna/cover.jpg");
+    const sandbox = (p: string) => servePublicPage(p)?.headers.get("Content-Security-Policy") ?? null;
+    expect(sandbox("/@anna/images/anna/trap.html")).toContain("sandbox");
+    expect(sandbox("/@anna/images/anna/trap")).toContain("sandbox");
+    expect(sandbox("/@anna/avatars/trap.html")).toContain("sandbox");
+    expect(sandbox("/@anna/images/anna/cover.jpg")).toContain("sandbox");
+    expect(servePublicPage("/@anna/images/anna/trap.html")?.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(servePublicPage("/@anna/")).not.toBeNull();
+    expect(sandbox("/@anna/")).toBeNull();
+  });
+});

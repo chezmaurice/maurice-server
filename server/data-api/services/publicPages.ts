@@ -108,6 +108,20 @@ export function resolvePublicFile(pathname: string): string | null {
   return null;
 }
 
+/** Is this served file one of the member's own files (under images/ or
+ *  avatars/) rather than something the builder produced? */
+function isLooseFile(member: string | undefined, file: string): boolean {
+  if (!member) return true;
+  let rel: string;
+  try {
+    rel = path.relative(fs.realpathSync(publicPagesDir(member)), file);
+  } catch {
+    return true;
+  }
+  const top = rel.split(path.sep)[0];
+  return top === "images" || top === "avatars";
+}
+
 /** The response for a request under `/@…`, or null to let it through. */
 export function servePublicPage(pathname: string): Response | null {
   if (!pathname.startsWith("/@") || !publicPagesHost()) return null;
@@ -125,7 +139,12 @@ export function servePublicPage(pathname: string): Response | null {
       "Cache-Control": file.includes(`${path.sep}_astro${path.sep}`) ? "public, max-age=31536000, immutable" : "public, max-age=60",
       "X-Content-Type-Options": "nosniff",
       // A published SVG opened on its own is a document: it runs nothing here.
-      ...(file.toLowerCase().endsWith(".svg") ? { "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'" } : {}),
+      // Nor does anything else kept beside the pages as a picture or an
+      // avatar, whatever its name says it is: those folders hold files as the
+      // member left them, not pages the builder wrote.
+      ...(file.toLowerCase().endsWith(".svg") || isLooseFile(who, file)
+        ? { "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'" }
+        : {}),
     },
   });
 }
