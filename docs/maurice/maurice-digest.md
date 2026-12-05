@@ -17,7 +17,7 @@ digest: true
 covers:
   maurice-applications: '2026-11-27'
   maurice-architecture: '2026-12-02'
-  maurice-carnet: '2026-12-03'
+  maurice-carnet: '2026-12-05'
   maurice-chat: '2026-12-03'
   maurice-composer: '2026-12-01'
   maurice-data-model: '2026-12-01'
@@ -317,9 +317,9 @@ Each member has folders and files (5 GB each), in **Settings**: text, images, PD
 - **Share extension** (*Save to Carnet*): saves the rendered page from Safari (past paywalls), or an address from other apps, with an optional first note; an EPUB or a PDF shared to it goes to the household's library; an offline queue keeps what could not be sent and sends it later as the member who shared it — kept, and listed in the member sheet, while that member has no session on the device.
 - **Open in the browser** opens the member's site signed in.
 - **The *Maurice* screen:** domains and their briefs (edit, rewrite, erase), reading companions, and older conversations Maurice opened (answered in the Maurice app). A book's page can create a reading companion.
-- No location tracking; a privacy manifest declares no tracking and nothing collected by the publisher. The way in, the member sheet, the share and sending sheets and an entry's ⋯ menu speak seven languages, following the language you chose in Maurice; the rest is in English — on Android, in French too. Reading is on iPhone, iPad and Android; on a Mac the notes are read in the browser.
+- No location tracking; a privacy manifest declares no tracking and nothing collected by the publisher. The whole iOS app speaks seven languages, following the language you chose in Maurice (then the device's); on Android, the parts beyond the way in are in English and French. Reading is on iPhone, iPad and Android; on a Mac the notes are read in the browser.
 
-*Status:* in daily use at home; version 1.0.2 is on the App Store (free), later work on TestFlight; the same Carnet on Android (0.1.23 on Obtainium, which asks about the AI providers as the Maurice app does, adds a device from the member sheet, and offers a guest nothing that needs a garden of their own), with the **+**, note editing, giving to another household, linking a book, and an outbox that retries what was refused; the Play build and the desktop get these with their next release. *Gaps:* the hand-off to the Maurice app and the fiche's conversations were not yet tried on a phone, nor were the session, invitation and offline-queue fixes of 21 October (checked on a simulator); no flashcard review; a shared article's copy was not yet watched arriving on a phone; giving an entry to another household ran between two test servers, not yet on phones; the iPad and a real publish from a phone were never exercised; the new way in has run only in the simulator.
+*Status:* in daily use at home; version 1.0.2 is on the App Store (free), later work on TestFlight; the same Carnet on Android (0.1.23 on Obtainium, which asks about the AI providers as the Maurice app does, adds a device from the member sheet, and offers a guest nothing that needs a garden of their own), with the **+**, note editing, giving to another household, linking a book, and an outbox that retries what was refused; the Play build and the desktop get these with their next release. *Gaps:* the translations beyond the way in were machine-written and not yet reread; the hand-off to the Maurice app and the fiche's conversations were not yet tried on a phone, nor were the session, invitation and offline-queue fixes of 21 October (checked on a simulator); no flashcard review; a shared article's copy was not yet watched arriving on a phone; giving an entry to another household ran between two test servers, not yet on phones; the iPad and a real publish from a phone were never exercised; the new way in has run only in the simulator.
 
 *Detail:* `carnet`.
 

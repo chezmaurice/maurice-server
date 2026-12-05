@@ -1,6 +1,6 @@
 ---
 title: Maurice — architecture overview
-date: '2026-12-02'
+date: '2026-12-05'
 flags: []
 locale: en
 description: The five cooperating parts of Maurice, how a message flows end-to-end,
@@ -335,7 +335,10 @@ which takes no budget, and a model the provider adds, until its budget is
 set. For those, and for a key that leaks, the tower reads the provider's bill
 every hour and warns the operator when spending no household's meter accounts
 for grows, or when the bill passes what the households were granted: a
-warning, not a stop.
+warning, not a stop. Once a day it also lists the project's models and their
+budgets, and flags as urgent any model, speech-to-text aside, that has no
+daily and monthly budget per identity — the newly added one, before it is
+used.
 
 **A household can be paused from outside, since 3 October 2026.** A line
 `MAURICE_SUSPENDED=1` — the last such line of its env file decides, as it does
