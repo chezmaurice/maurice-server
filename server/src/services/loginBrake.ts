@@ -42,6 +42,12 @@ function bump(scope: string, key: string, windowMs: number, now: number): void {
   );
 }
 
+/** One failure fewer in a window still running: an attempt that was counted
+ *  before its answer was known, and turned out right. */
+function unbump(scope: string, key: string, now: number): void {
+  db.run(`UPDATE login_brake SET count = count - 1 WHERE scope = ? AND key = ? AND count > 0 AND reset > ?`, [scope, key, now]);
+}
+
 let swept = 0;
 /** Windows that have ended are of no use: dropped now and then. */
 function sweep(now: number): void {
@@ -68,6 +74,12 @@ export function makeLimiter(name: string, windowMs: number, perIp: number, globa
       bump(`${name}:ip`, ip, windowMs, now);
       bump(`${name}:all`, "", windowMs, now);
     },
+    /** Takes back one `recordFailure`: see `guess` in routes/auth.ts. */
+    forgive(ip: string): void {
+      const now = Date.now();
+      unbump(`${name}:ip`, ip, now);
+      unbump(`${name}:all`, "", now);
+    },
   };
 }
 
@@ -90,6 +102,10 @@ export function makeAccountLimiter(name: string, limits: { windowMs: number; max
       const now = Date.now();
       sweep(now);
       limits.forEach((l, i) => bump(`${name}:${i}`, account, l.windowMs, now));
+    },
+    forgive(account: string): void {
+      const now = Date.now();
+      limits.forEach((_, i) => unbump(`${name}:${i}`, account, now));
     },
   };
 }

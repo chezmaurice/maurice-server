@@ -179,3 +179,30 @@ test("INV-AUTH-03 a failed sign-in takes the same work whether the account exist
   db.run(`DELETE FROM users WHERE id IN (?, 'brake-time-admin', 'brake-time-nopin')`, [id]);
   db.run(`DELETE FROM login_brake`);
 });
+
+test("INV-AUTH-03 guesses sent together are counted one by one, and a right PIN is not counted", async () => {
+  const id = "brake-burst";
+  const hash = await Bun.password.hash("4826");
+  db.run(`DELETE FROM login_brake`);
+  db.run(`INSERT OR REPLACE INTO users (id, username, display_name, role, pin_hash) VALUES (?, 'brakeburst', 'Burst', 'standard', ?)`, [id, hash]);
+  const login = (pin: string, n: number) =>
+    auth.request("/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-forwarded-for": `10.79.0.${n}` },
+      body: JSON.stringify({ user_id: id, pin }),
+    });
+
+  // The right PIN, several times: none of them uses up the allowance.
+  for (let n = 0; n < 12; n++) expect((await login("4826", n)).status).toBe(200);
+
+  // Forty wrong PINs at once, none waiting for another's answer: ten are
+  // looked at, the others are refused unread.
+  const burst = await Promise.all(Array.from({ length: 40 }, (_, n) => login(String(1000 + n), n)));
+  expect(burst.filter((r) => r.status === 401).length).toBe(10);
+  expect(burst.filter((r) => r.status === 429).length).toBe(30);
+  expect((await login("4826", 41)).status).toBe(429);
+
+  db.run(`DELETE FROM users WHERE id = ?`, [id]);
+  db.run(`DELETE FROM sessions WHERE user_id = ?`, [id]);
+  db.run(`DELETE FROM login_brake`);
+});

@@ -125,12 +125,15 @@ auth.post("/login", async (c) => {
     // password cost the same work: the password is checked against a hash in
     // every case, so the time an answer takes says nothing of which it was.
     const known = record && record.role === "admin" && record.password_hash ? record : null;
+    // The guess is counted before the hash is checked, and taken back if it
+    // was right: checking takes time, and guesses sent together would
+    // otherwise all be let through before the first one was counted.
+    loginLimiter.recordFailure(ip);
+    accountLimiter.recordFailure(account);
     const valid = await verifyPassword(String(body.password), known?.password_hash ?? (await nobodysPassword())) && !!known;
-    if (!known || !valid) {
-      loginLimiter.recordFailure(ip);
-      accountLimiter.recordFailure(account);
-      return c.json({ error: "Invalid credentials" }, 401);
-    }
+    if (!known || !valid) return c.json({ error: "Invalid credentials" }, 401);
+    loginLimiter.forgive(ip);
+    accountLimiter.forgive(account);
 
     const { token } = createSession(record.id, body.device_id);
     return c.json({ user_id: record.id, token });
@@ -153,11 +156,7 @@ auth.post("/login", async (c) => {
     const record = getUserById(body.user_id);
     // One generic failure shape for "no such user", "no PIN set" and "wrong PIN"
     // alike: never disclose which user_ids exist or which lack a PIN.
-    const reject = () => {
-      loginLimiter.recordFailure(ip);
-      accountLimiter.recordFailure(account);
-      return c.json({ error: "Invalid credentials" }, 401);
-    };
+    const reject = () => c.json({ error: "Invalid credentials" }, 401);
 
     // A request with no PIN is told so before the account is looked at: the
     // answer must not depend on whether the member exists.
@@ -165,8 +164,13 @@ auth.post("/login", async (c) => {
     // And the PIN is checked against a hash in every case, for the same reason
     // as the password above.
     const known = record?.pin_hash ? record : null;
+    // Counted before the check, taken back if right: as for the password above.
+    loginLimiter.recordFailure(ip);
+    accountLimiter.recordFailure(account);
     const valid = await verifyPin(String(body.pin).trim(), known?.pin_hash ?? (await nobodysPin())) && !!known;
     if (!known || !valid) return reject();
+    loginLimiter.forgive(ip);
+    accountLimiter.forgive(account);
 
     const { token } = createSession(record.id, body.device_id);
     return c.json({ user_id: record.id, token });
@@ -186,12 +190,14 @@ auth.post("/login", async (c) => {
 
 auth.post("/enroll", async (c) => {
   const ip = clientIp(c);
+  // The body is read first: from the count read here to the failure written
+  // below nothing waits, so codes sent together are counted one by one.
+  const { code, device_id, display_name, avatar_color } = await c.req.json().catch(() => ({}));
   const retry = enrollLimiter.retryAfter(ip);
   if (retry !== null) {
     c.header("Retry-After", String(retry));
     return c.json({ error: "Too many attempts. Try again later." }, 429);
   }
-  const { code, device_id, display_name, avatar_color } = await c.req.json().catch(() => ({}));
   if (!code) return c.json({ error: "code required" }, 400);
 
   if (isOpenInvite(String(code))) {
@@ -287,12 +293,14 @@ auth.post("/password", requireAuth, async (c) => {
   const { current_password, new_password } = await c.req.json().catch(() => ({}));
   const me = getUserById(c.get("userId"));
   if (!me || me.role !== "admin" || !me.password_hash) return c.json({ error: "Only the administrator has a password" }, 403);
+  // Counted before the check, taken back if right: as at sign-in.
+  loginLimiter.recordFailure(ip);
   if (!current_password || !(await verifyPassword(String(current_password), me.password_hash))) {
-    loginLimiter.recordFailure(ip);
     // 403, not 401: the session is fine, the password is not — a client takes
     // a 401 on a signed request for a session that ended, and signs out.
     return c.json({ error: "The current password is not right", code: "password_wrong" }, 403);
   }
+  loginLimiter.forgive(ip);
   const user = getUser(me.id);
   const problem = passwordProblem(new_password, user?.username);
   if (problem) {
