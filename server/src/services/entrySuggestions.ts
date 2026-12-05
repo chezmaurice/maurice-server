@@ -487,6 +487,9 @@ const ID_ARG: Record<string, { name: string; integer: boolean } | undefined> = {
   podcasts: { name: "podcastindex_id", integer: true },
   games: { name: "igdb_id", integer: true },
   music: { name: "musicbrainz_id", integer: false },
+  // The person picked is the one filed: a name alone would be searched again,
+  // and answer whoever comes first under it.
+  people: { name: "wikidata_id", integer: false },
 };
 
 type GardenCall = (memberId: string, tool: string, args: Record<string, unknown>) => Promise<any>;
@@ -1352,7 +1355,9 @@ export async function keepSuggestion(
     // provider knew. The fiche is a name and what was said.
     if (!picked) args.skip_metadata = true;
     const card = await open(args);
-    refs.push({ ref: `${s.kind}/${card.locale ?? locale}/${card.resource_id}`, title: picked?.title ?? s.title, image: picked?.image || null });
+    // A person's candidates carry no picture; their fiche fetched the portrait.
+    const portrait = s.kind === "people" && typeof card.image === "string" && card.image ? card.image : null;
+    refs.push({ ref: `${s.kind}/${card.locale ?? locale}/${card.resource_id}`, title: picked?.title ?? s.title, image: picked?.image || portrait });
   }
 
   const convo = getConversation(s.conversation_id, memberId);

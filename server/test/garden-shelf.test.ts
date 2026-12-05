@@ -106,7 +106,8 @@ describe("the list", () => {
     expect(ids).toContain("books/fr/humus");
     expect(ids).toContain("calibre/9");           // River Town: in the library, no entry
     expect(ids).not.toContain("calibre/7");       // Humus is the garden entry
-    expect(ids.some((i) => i.startsWith("notes/") || i.startsWith("people/"))).toBe(false);
+    expect(ids.some((i) => i.startsWith("notes/"))).toBe(false);
+    expect(ids).toContain("people/fr/arnaud");    // someone the member kept is an entry too
     expect(entries.find((e) => e.id === "blog/fr/mailfence")!.kind).toBe("posts");
     expect(kinds.find((k) => k.kind === "books")!.count).toBe(3);
     expect(kinds.some((k) => k.kind === "games")).toBe(false);
@@ -335,5 +336,85 @@ describe("putting away", () => {
     expect(() => archiveEntry(MEMBER.id, garden, "books/fr/nope", true)).toThrow("No such entry");
     expect(() => archiveEntry(MEMBER.id, garden, "notes/fr/une-note", true)).toThrow("Not an entry");
     expect(() => archiveEntry(MEMBER.id, garden, "calibre/../x", true)).toThrow("Not an entry");
+  });
+});
+
+// People: the ones the member kept are entries like any other, and say who
+// they are; the portraits their mail wrote for them are not on the list.
+describe("people", () => {
+  const asked: string[] = [];
+
+  beforeAll(async () => {
+    const { setPersonRefresher } = await import("../data-api/services/personFacts");
+    setPersonRefresher(async (_member, ref) => { asked.push(`${ref.locale}/${ref.slug}`); });
+
+    // Kept from a conversation, with what Wikidata says of them.
+    write("people/fr/ada-exemple-fiche.md",
+      `---\ntitle: Ada Exemple\nresource_collection: people\nresource_id: ada-exemple\ndate: '2026-12-01'\ntags: []\nlocale: fr\nmeta:\n  wikidata_id: Q42000\n  name: Ada Exemple\n  description: écrivaine française\n  facts: 1\n  born: '1902-03-04'\n  died: 1980\n  occupations:\n    - écrivaine\n    - physicienne\n    - exploratrice\n  country: France\n  wikipedia: https://fr.wikipedia.org/wiki/Ada_Exemple\nstatus: confirmed\n---\n\n## Commentaire\n\n2026-12-01 — Tu as parlé d'elle.\n`);
+    write("images/resources/people/fr-ada-exemple.jpg", "jpg");
+    // Kept before the facts were: the Wikidata id, and nothing else.
+    write("people/fr/old-figure-fiche.md",
+      `---\ntitle: Old Figure\nresource_collection: people\nresource_id: old-figure\ndate: '2026-11-01'\ntags: []\nlocale: fr\nmeta:\n  wikidata_id: Q42001\n  name: Old Figure\n  description: German philosopher\nstatus: confirmed\n---\n`);
+    // Someone from the member's life: a name and a note.
+    write("people/fr/a-friend-fiche.md",
+      `---\ntitle: A Friend\nresource_collection: people\nresource_id: a-friend\ndate: '2026-11-02'\ntags: []\nlocale: fr\nmeta: {}\nstatus: confirmed\n---\n\n## Commentaire\n\n2026-11-02 — Rencontré à Lyon.\n`);
+    // A portrait written from the mail, never opened.
+    write("people/fr/a-correspondent-fiche.md",
+      `---\ntitle: A Correspondent\nresource_collection: people\nresource_id: a-correspondent\ndate: '2026-10-01'\ntags:\n  - mail\nlocale: fr\nstatus: pending\nmeta:\n  person_key: someone@example.org\n  opened: false\n---\n\nWhat the mail says.\n`);
+  });
+
+  afterAll(async () => {
+    const { setPersonRefresher } = await import("../data-api/services/personFacts");
+    setPersonRefresher(null);
+  });
+
+  test("a person kept is on the list, with who they are", async () => {
+    const { kinds, entries } = await listShelf(MEMBER.id, garden, BOOKS as any);
+    expect(kinds.find((k) => k.kind === "people")!.count).toBe(4);   // Arnaud, and the three kept here
+    const ada = entries.find((e) => e.id === "people/fr/ada-exemple")!;
+    expect(ada.kind).toBe("people");
+    expect(ada.title).toBe("Ada Exemple");
+    expect(ada.byline).toBe("écrivaine, physicienne");
+    expect(ada.image).toBe(`/images/${MEMBER.username}/resources/people/fr-ada-exemple.jpg`);
+    expect(ada.person).toEqual({
+      description: "écrivaine française", occupations: ["écrivaine", "physicienne", "exploratrice"],
+      born: "1902-03-04", died: "1980", country: "France", wikipedia: "https://fr.wikipedia.org/wiki/Ada_Exemple",
+    });
+    expect(ada.mine).toEqual({ notes: 1, opened: true });
+    // No other kind carries the key.
+    expect("person" in entries.find((e) => e.id === "books/fr/humus")!).toBe(false);
+  });
+
+  test("someone from the member's life is a name and what was written", async () => {
+    const { entries } = await listShelf(MEMBER.id, garden, BOOKS as any);
+    const friend = entries.find((e) => e.id === "people/fr/a-friend")!;
+    expect(friend.byline).toBeNull();
+    expect(friend.person).toEqual({ description: null, occupations: [], born: null, died: null, country: null, wikipedia: null });
+  });
+
+  test("a portrait the mail wrote, never opened, is not an entry of the list", async () => {
+    const { entries } = await listShelf(MEMBER.id, garden, BOOKS as any);
+    expect(entries.map((e) => e.id)).not.toContain("people/fr/a-correspondent");
+    expect((await listNotes(MEMBER.id, garden, BOOKS as any)).entries.map((e) => e.id)).not.toContain("people/fr/a-correspondent");
+  });
+
+  test("a person kept before the facts is completed once, behind the list", async () => {
+    const { peopleRefreshed } = await import("../data-api/services/personFacts");
+    const { entries } = await listShelf(MEMBER.id, garden, BOOKS as any);
+    // Listed meanwhile, by the description it has.
+    expect(entries.find((e) => e.id === "people/fr/old-figure")!.byline).toBe("German philosopher");
+    await listShelf(MEMBER.id, garden, BOOKS as any);
+    await peopleRefreshed();
+    expect(asked).toEqual(["fr/old-figure"]);
+  });
+
+  test("the page of a person reads like any entry's, and takes a note", async () => {
+    const { addNote } = await import("../data-api/services/gardenWrite");
+    const e = (await getShelfEntry(MEMBER.id, garden, "people", "fr", "ada-exemple", BOOKS as any))!;
+    expect(e.person!.born).toBe("1902-03-04");
+    expect(e.mine!.items.map((i) => i.kind)).toEqual(["note"]);
+    addNote(MEMBER.id, garden, { collection: "people", locale: "fr", slug: "ada-exemple" }, { text: "Relire ses lettres." });
+    const after = (await getShelfEntry(MEMBER.id, garden, "people", "fr", "ada-exemple", BOOKS as any))!;
+    expect(after.mine!.items.map((i) => i.text)).toContain("Relire ses lettres.");
   });
 });

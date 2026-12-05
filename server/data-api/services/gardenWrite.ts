@@ -346,6 +346,8 @@ export function writeShared(
     const fiche = readFace(garden, entry.fiche?.file);
     writeFiche(file, {
       title: entry.title,
+      // The site lists and titles a person by `name`.
+      ...(entry.collection === "people" ? { name: entry.title } : {}),
       ...cardIdentity(entry.collection, fiche?.meta ?? {}),
       flags: [],
       image: entry.image ?? undefined,
@@ -405,6 +407,7 @@ const FROM_META: Record<string, [string, string][]> = {
   music: [["artist", "artist"], ["year", "year"]],
   podcasts: [["host", "host"], ["url", "url"]],
   games: [["developer", "developer"], ["year", "year"], ["platforms", "platforms"]],
+  people: [["role", "description"]],
 };
 
 const STATUS: Record<string, string> = { books: "read", series: "watched" };

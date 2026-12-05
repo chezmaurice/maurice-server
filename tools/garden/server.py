@@ -1156,6 +1156,7 @@ async def list_tools() -> list[Tool]:
                     "podcast_episode_id": {"type": "integer", "description": "Episode id from search_podcast_episodes: opens the fiche of that one episode (`<show>--<episode>`), not the show's. Pass podcastindex_id with it."},
                     "igdb_id": {"type": "integer", "description": "IGDB id from search_game — pass it whenever the user picked a candidate."},
                     "musicbrainz_id": {"type": "string", "description": "MusicBrainz release-group id from search_album — pass it whenever the user picked a candidate."},
+                    "wikidata_id": {"type": "string", "description": "Wikidata id (Q…) from search_person — pass it whenever the user picked a candidate."},
                 },
             },
         ),
@@ -3216,7 +3217,7 @@ def _handle_open_fiche(args: dict[str, Any]) -> dict[str, Any]:
     created = False
     if path.exists():
         fm, body = _parse_note(path)
-        meta = fm.get("meta") or {}
+        meta = _refresh_person_facts(path, fm, body, locale) if col == "people" else (fm.get("meta") or {})
         title = fm.get("title", title)
     else:
         # Nothing under the caller's wording. Fetch the metadata BEFORE writing
@@ -3226,7 +3227,7 @@ def _handle_open_fiche(args: dict[str, Any]) -> dict[str, Any]:
         # the-legend-of-zelda-breath-of-the-wild card, which then reads as absent.
         meta = {}
         if not args.get("skip_metadata"):
-            picked = any(args.get(k) for k in ("tmdb_id", "google_books_id", "podcastindex_id", "igdb_id", "musicbrainz_id"))
+            picked = any(args.get(k) for k in ("tmdb_id", "google_books_id", "podcastindex_id", "igdb_id", "musicbrainz_id", "wikidata_id"))
             try:
                 meta = _fetch_fiche_metadata(col, title, args)
             except Exception as exc:
@@ -3323,6 +3324,9 @@ def _fetch_by_provider_id(col: str, args: dict[str, Any]) -> dict[str, Any]:
         if col == "books" and args.get("google_books_id"):
             return _book_meta_from_volume(_google_books_volume(str(args["google_books_id"])))
 
+        if col == "people" and args.get("wikidata_id"):
+            return _person_meta_from_entity(str(args["wikidata_id"]), args.get("locale", "en"))
+
         if col == "podcasts" and args.get("podcastindex_id"):
             api_key = _api_key("PODCASTINDEX_API_KEY", "podcastindex_api_key")
             api_secret = _api_key("PODCASTINDEX_API_SECRET", "podcastindex_api_secret")
@@ -3363,7 +3367,7 @@ def _fetch_fiche_metadata(col: str, title: str, args: dict[str, Any]) -> dict[st
             return {}
         return _fetch_article_metadata(url)
     elif col == "people":
-        return _fetch_person_metadata(title)
+        return _fetch_person_metadata(title, args.get("locale", "en"))
     return {}
 
 
@@ -3559,29 +3563,166 @@ def _fetch_article_metadata(url: str) -> dict[str, Any]:
     }
 
 
-def _fetch_person_metadata(name: str) -> dict[str, Any]:
+# What a person's fiche says of them, beyond a name: the version of the facts
+# below. A fiche written before them (or before a later version) is brought up
+# to date the next time it is opened (_refresh_person_facts).
+_PERSON_FACTS = 1
+
+_WIKIDATA_FEMALE = {"Q6581072", "Q1052281"}
+_WIKIDATA_MALE = {"Q6581097", "Q2449503"}
+
+
+def _wikidata_ranked(claims: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A property's statements, the preferred ones first, the deprecated ones left out."""
+    kept = [c for c in claims if c.get("rank") != "deprecated"]
+    return sorted(kept, key=lambda c: 0 if c.get("rank") == "preferred" else 1)
+
+
+def _wikidata_item_ids(claims: dict[str, Any], prop: str) -> list[str]:
+    ids: list[str] = []
+    for c in _wikidata_ranked(claims.get(prop, [])):
+        value = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+        qid = value.get("id") if isinstance(value, dict) else None
+        if qid and qid not in ids:
+            ids.append(qid)
+    return ids
+
+
+def _wikidata_date(claims: dict[str, Any], prop: str) -> str:
+    """A date as precise as Wikidata holds it: "1949-07-18", "1949-07" or "1949"
+    ("-0427" before our era). Nothing for a decade or a century."""
+    import re
+
+    for c in _wikidata_ranked(claims.get(prop, [])):
+        value = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+        if not isinstance(value, dict):
+            continue
+        precision = int(value.get("precision") or 0)
+        m = re.match(r"([+-])(\d+)-(\d\d)-(\d\d)", str(value.get("time") or ""))
+        if not m or precision < 9:
+            continue
+        year = ("-" if m[1] == "-" else "") + m[2].lstrip("0").zfill(4)
+        if precision >= 11 and m[3] != "00" and m[4] != "00":
+            return f"{year}-{m[3]}-{m[4]}"
+        if precision == 10 and m[3] != "00":
+            return f"{year}-{m[3]}"
+        return year
+    return ""
+
+
+def _wikidata_text(entity: dict[str, Any], field: str, locale: str) -> str:
+    values = entity.get(field, {})
+    for lang in (locale, "en"):
+        text = values.get(lang, {}).get("value")
+        if text:
+            return str(text)
+    return ""
+
+
+def _person_meta_from_entity(entity_id: str, locale: str = "en", fallback_name: str = "") -> dict[str, Any]:
+    """Who someone is, from their Wikidata item: a name, a line of description,
+    a portrait, when they were born and died, what they do and where they are
+    from — in the fiche's language where Wikidata has it."""
+    from urllib.parse import quote
+
+    entity = _wikidata_entity(entity_id)
+    if not entity or "missing" in entity:
+        return {}
+    claims = entity.get("claims", {})
+    meta: dict[str, Any] = {
+        "wikidata_id": entity_id,
+        "name": _wikidata_text(entity, "labels", locale) or fallback_name,
+        "description": _wikidata_text(entity, "descriptions", locale),
+        "facts": _PERSON_FACTS,
+    }
+    p18 = _wikidata_ranked(claims.get("P18", []))
+    image_filename = p18[0].get("mainsnak", {}).get("datavalue", {}).get("value", "") if p18 else ""
+    if image_filename:
+        meta["image_filename"] = image_filename
+        # What _fiche_cover downloads as the fiche's portrait.
+        meta["image"] = _wikimedia_image_url(image_filename)
+    for key, prop in (("born", "P569"), ("died", "P570")):
+        date = _wikidata_date(claims, prop)
+        if date:
+            meta[key] = date
+
+    occupations = _wikidata_item_ids(claims, "P106")[:3]
+    countries = _wikidata_item_ids(claims, "P27")[:1]
+    try:
+        related = _wikidata_entities(occupations + countries, f"{locale}|en") if occupations or countries else {}
+    except Exception as exc:
+        LOGGER.warning("Wikidata: no labels for %s's occupations: %s", entity_id, exc)
+        related = {}
+    genders = set(_wikidata_item_ids(claims, "P21"))
+    female = bool(_WIKIDATA_FEMALE & genders)
+    male = bool(_WIKIDATA_MALE & genders)
+    words: list[str] = []
+    for qid in occupations:
+        item = related.get(qid, {})
+        word = ""
+        # "écrivaine", "physicien": the form for a woman or a man, where the
+        # language has one and Wikidata says which the person is.
+        form = "P2521" if female else "P3321" if male else ""
+        for c in _wikidata_ranked(item.get("claims", {}).get(form, [])) if form else []:
+            value = c.get("mainsnak", {}).get("datavalue", {}).get("value")
+            if isinstance(value, dict) and value.get("language") == locale and value.get("text"):
+                word = str(value["text"])
+                break
+        if not word:
+            word = _wikidata_text(item, "labels", locale)
+            # A French label that names both ("physicien ou physicienne").
+            both = word.split(" ou ") if locale == "fr" else []
+            if len(both) == 2 and (female or male):
+                word = both[1 if female else 0].strip()
+        if word and word not in words:
+            words.append(word)
+    if words:
+        meta["occupations"] = words
+    if countries:
+        country = _wikidata_text(related.get(countries[0], {}), "labels", locale)
+        if country:
+            meta["country"] = country
+
+    sitelinks = entity.get("sitelinks", {})
+    for lang in (locale, "en"):
+        page = sitelinks.get(f"{lang}wiki", {}).get("title")
+        if page:
+            meta["wikipedia"] = f"https://{lang}.wikipedia.org/wiki/{quote(str(page).replace(' ', '_'))}"
+            break
+    return meta
+
+
+def _fetch_person_metadata(name: str, locale: str = "en") -> dict[str, Any]:
     results = _wikidata_search(name)
     if not results:
         return {}
-    entity_id = results[0]["id"]
-    entity = _wikidata_entity(entity_id)
-    labels = entity.get("labels", {})
-    person_name = labels.get("en", {}).get("value", name)
-    descriptions = entity.get("descriptions", {})
-    description = descriptions.get("en", {}).get("value", "")
-    image_filename = ""
-    p18 = entity.get("claims", {}).get("P18", [])
-    if p18:
-        mainsnak = p18[0].get("mainsnak", {})
-        image_filename = mainsnak.get("datavalue", {}).get("value", "")
-    meta: dict[str, Any] = {
-        "wikidata_id": entity_id,
-        "name": person_name,
-        "description": description,
-    }
-    if image_filename:
-        meta["image_filename"] = image_filename
-    return meta
+    return _person_meta_from_entity(results[0]["id"], locale, name)
+
+
+def _refresh_person_facts(path: Path, fm: dict[str, Any], body: str, locale: str) -> dict[str, Any]:
+    """Bring a person's fiche up to date with what Wikidata says of them, when
+    it names their item and was written before these facts were kept. Only the
+    facts move: what the member wrote, and every other key, stay as they are."""
+    meta = fm.get("meta") or {}
+    entity_id = meta.get("wikidata_id")
+    if not entity_id or int(meta.get("facts") or 0) >= _PERSON_FACTS:
+        return meta
+    try:
+        fresh = _person_meta_from_entity(str(entity_id), locale, str(meta.get("name") or fm.get("title") or ""))
+    except Exception as exc:
+        LOGGER.warning("Wikidata: could not refresh %s: %s", entity_id, exc)
+        return meta
+    if not fresh:
+        return meta
+    # The name the fiche is filed under does not change under the member.
+    fresh.pop("name", None)
+    fm["meta"] = {**meta, **fresh}
+    # Not the member's doing: the entry keeps its place in their list.
+    touched = path.stat()
+    _write_note(path, fm, body)
+    os.utime(path, (touched.st_atime, touched.st_mtime))
+    _auto_commit([path], f"Person facts: {path.stem}")
+    return fm["meta"]
 
 
 def _handle_get_fiche(args: dict[str, Any]) -> dict[str, Any]:
@@ -5177,13 +5318,32 @@ def _wikidata_entity(entity_id: str) -> dict[str, Any]:
         "action": "wbgetentities",
         "ids": entity_id,
         "format": "json",
-        "props": "claims|descriptions|labels",
+        "props": "claims|descriptions|labels|sitelinks",
     }
     url = f"https://www.wikidata.org/w/api.php?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"User-Agent": "Akita/1.0"})
     with _urlopen(req) as resp:
         data = json.loads(resp.read())
     return data.get("entities", {}).get(entity_id, {})
+
+
+def _wikidata_entities(entity_ids: list[str], languages: str) -> dict[str, Any]:
+    """Several items at once — their labels in the given languages, and their claims."""
+    import urllib.request
+    import urllib.parse
+
+    params = {
+        "action": "wbgetentities",
+        "ids": "|".join(entity_ids),
+        "format": "json",
+        "props": "labels|claims",
+        "languages": languages,
+    }
+    url = f"https://www.wikidata.org/w/api.php?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Akita/1.0"})
+    with _urlopen(req) as resp:
+        data = json.loads(resp.read())
+    return data.get("entities", {})
 
 
 def _wikimedia_image_url(filename: str) -> str:

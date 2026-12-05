@@ -37,6 +37,7 @@ import { storedSummaryOf } from "./articleSummary";
 import { userLocale } from "../../src/services/i18n";
 import { isConversationFragment } from "./entryConversations";
 import { archivedIds } from "./shelfArchive";
+import { isStale, personByline, personOf, refreshPeople, type PersonFacts } from "./personFacts";
 import { gardenFor } from "./gardenFiche";
 import { NOTE_AUTHOR, noteIdOf, splitEdited } from "./gardenNote";
 import {
@@ -49,10 +50,20 @@ import {
 /** The collections the shelf lists, and the kind each reads as. */
 const KIND_OF: Record<string, ShelfKind> = {
   books: "books", articles: "articles", movies: "movies", series: "series",
-  music: "music", podcasts: "podcasts", games: "games", blog: "posts", essays: "posts",
+  music: "music", podcasts: "podcasts", games: "games", blog: "posts", essays: "posts", people: "people",
 };
-export const SHELF_KINDS = ["books", "articles", "movies", "series", "music", "podcasts", "games", "posts"] as const;
+export const SHELF_KINDS = ["books", "articles", "movies", "series", "music", "podcasts", "games", "posts", "people"] as const;
 export type ShelfKind = (typeof SHELF_KINDS)[number];
+
+/**
+ * Is this an entry the list shows? Of the people, those the member kept: a
+ * fiche they opened, or a card. The garden also holds a portrait of everyone
+ * their mail knows (mailPeople.ts) — written for them, unopened until they
+ * write on it — and those are not entries of the list.
+ */
+function isListed(e: GardenEntry): boolean {
+  return !!KIND_OF[e.collection] && (e.collection !== "people" || e.opened);
+}
 
 // ── Shapes ──
 
@@ -110,6 +121,8 @@ export interface ShelfEntry {
   source: BookSource | ArticleSource | null;
   mine: { notes: number; opened: boolean } | null;
   shared: { state: "draft" | "published" } | null;
+  /** Who they are, on a person's entry (personFacts.ts); absent from every other kind. */
+  person?: PersonFacts;
   /** Put away from the member's list (shelfArchive.ts); the entry itself is untouched. */
   archived: boolean;
   /**
@@ -583,6 +596,7 @@ async function describe(
   const written = isWritten(e.collection, card, fiche);
   const flags = Array.isArray(card?.fm.flags) ? card!.fm.flags.map(String) : [];
   const rating = Number(card?.fm.rating);
+  const person = e.collection === "people" ? personOf(card?.fm ?? null, fiche?.meta ?? null) : null;
   const read = source?.type === "book" ? source.progress?.updated_at : undefined;
 
   return {
@@ -593,7 +607,8 @@ async function describe(
       kind, collection: e.collection, locale: e.locale, slug: e.slug,
       title: e.title,
       // An episode is known by its show, as a podcast app lists it.
-      byline: e.show?.title ?? byline(e.collection, card, fiche) ?? (book ? book.authors.join(", ") || null : null),
+      byline: person ? personByline(person)
+        : e.show?.title ?? byline(e.collection, card, fiche) ?? (book ? book.authors.join(", ") || null : null),
       date: e.date,
       // Reading is touching the entry too.
       updated_at: read && read > e.updated_at ? read : e.updated_at,
@@ -602,6 +617,7 @@ async function describe(
       status: typeof card?.fm.status === "string" ? card.fm.status : null,
       source, mine,
       shared: written ? { state: flags.includes("public") ? "published" : "draft" } : null,
+      ...(person ? { person } : {}),
       archived: false,
       owner: null,
       participants: [],
@@ -726,12 +742,16 @@ export async function listShelf(
 
   const rows: { row: ShelfEntry; subject: string }[] = [];
   const claimed = new Set<number>();
+  const stale: { locale: string; slug: string }[] = [];
   for (const e of listGardenEntries(garden)) {
-    if (!KIND_OF[e.collection]) continue;
-    const { row, book, subject } = await describe(memberId, garden, e, lib, counts);
+    if (!isListed(e)) continue;
+    const { row, book, fiche, subject } = await describe(memberId, garden, e, lib, counts);
     if (book) claimed.add(book.id);
+    if (e.collection === "people" && isStale(fiche?.meta ?? null)) stale.push({ locale: e.locale, slug: e.slug });
     rows.push({ row, subject });
   }
+  // People kept before their entry said who they are: completed for next time.
+  if (stale.length) refreshPeople(memberId, garden, stale);
   let entries = foldTranslations(rows, preferredLocale(memberId));
   const shares = participantsByEntry(memberId);
   for (const e of entries) {
@@ -750,7 +770,7 @@ export async function listShelf(
     const e = from?.all.find(
       (x) => x.collection === share.collection && x.locale === share.locale && x.slug === share.slug,
     );
-    if (!from || !e || !KIND_OF[e.collection]) continue;
+    if (!from || !e || !isListed(e)) continue;
     // An article shared with this member was given to them: their copy is in
     // their own list (gardenArticles.ts, copyArticleTo), not the owner's fiche
     // — unless it came from another household, which is shared live.
@@ -816,7 +836,7 @@ export async function listNotes(
 
   const claimed = new Set<number>();
   for (const e of listGardenEntries(garden)) {
-    if (!KIND_OF[e.collection]) continue;
+    if (!isListed(e)) continue;
     const { row, fiche, book } = await describe(memberId, garden, e, lib, counts);
     if (book) claimed.add(book.id);
     const items: NoteItem[] = [];
