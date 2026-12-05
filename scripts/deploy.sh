@@ -33,6 +33,18 @@ if [[ "$BRANCH" != "main" && "${MAURICE_DEPLOY_ANY_BRANCH:-}" != "1" ]] && ! doc
   exit 1
 fi
 
+# A multi-household host (one with a defaults.env) names its image in
+# image.env, and a machine the tower opens copies that file and pulls the image
+# it names. An image piped over ssh exists on this host only: the next machine
+# would fail to come up. Such a host is deployed through a registry.
+if [[ -z "${MAURICE_REGISTRY:-}" && "${MAURICE_DEPLOY_VIA_SSH:-}" != "1" ]] \
+   && ssh "$HOST" "test -f $REMOTE_DIR/defaults.env"; then
+  echo "✗ $HOST carries several households: set MAURICE_REGISTRY (the fleet's deploy line has it)." >&2
+  echo "  Without it the image would exist on $HOST alone, and a new machine could not pull it." >&2
+  echo "  MAURICE_DEPLOY_VIA_SSH=1 if you really mean it." >&2
+  exit 1
+fi
+
 echo "▸ Deploying to $HOST  (tag $TAG)"
 
 # 1. Build ──────────────────────────────────────────────────────────────────
