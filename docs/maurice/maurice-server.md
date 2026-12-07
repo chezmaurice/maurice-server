@@ -1,6 +1,6 @@
 ---
 title: The server
-date: '2026-12-05'
+date: '2026-12-07'
 flags: []
 locale: en
 description: 'The Hono/Bun engine: API surface, the streaming agentic loop, prompt
@@ -411,7 +411,7 @@ The site proxy (`app.notFound` in `index.ts`) tells the engine who is asking and
 
 ## Push
 
-APNs dispatch lives in `server/src/services/push.ts` (+ `apns.ts`), keyed by `device_tokens` (platform, household tag). This is what notifies you when someone chats with you — including across households when you're a guest elsewhere. **A device signed out is no longer notified** (28 November 2026): it registers under the session it holds (`device_tokens.session`, the session's key), and when that session ends — signed out, closed from another device, a PIN changed or reset, left unused — the registration goes with it, as the live sockets do (`sessionsEnded` in `services/auth.ts`, `server/test/push-ends-with-session.test.ts`). A registration that names no session — an older app, a browser signed in by cookie — stays until the device removes it or the push service reports it gone.
+APNs dispatch lives in `server/src/services/push.ts` (+ `apns.ts`), keyed by `device_tokens` (platform, household tag). This is what notifies you when someone chats with you — including across households when you're a guest elsewhere. **A device signed out is no longer notified** (28 November 2026): it registers under the session it holds (`device_tokens.session`, the session's key), and when that session ends — signed out, closed from another device, a PIN changed or reset, left unused — the registration goes with it, as the live sockets do (`sessionsEnded` in `services/auth.ts`, `server/test/push-ends-with-session.test.ts`). A registration that names no session — an older app, a browser signed in by cookie — stays until the device removes it or the push service reports it gone. **A push about an entry goes to every app that shows entries** (7 December 2026): the one such push — an entry shared with a member, `data-api/services/entryShares.ts`, `app: "carnet"` — went to the Carnet app's devices alone; a Maurice app that holds Carnet as a section now registers with `entries: true` (`device_tokens.entries`, what the latest registration said), and receives it too, under the Maurice app's own topic. An older Maurice app, to which an entry means nothing, still does not (`server/test/push-entries-in-maurice.test.ts`).
 
 Since 13 October 2026 both apps are on the company's developer team (`F5B4ZC8LEU`), under new bundle ids — the Maurice app is `eu.chezmaurice.maurice`, Carnet `eu.chezmaurice.carnet.app` — and one APNs key, made on that team for all its topics, signs every push: `apns.ts` holds a single sending identity (`APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_KEY_PATH`) and only the topic depends on the app, picked from the platform the token was registered with (`carnet-*` → `APNS_CARNET_TOPIC`, anything else → `APNS_TOPIC`). `APNS_KEY_ID` has no default: without it a push answers `NoProviderKey`. A key file not named by its path variable is looked up as `server/.secrets/AuthKey_<key id>.p8`. Tokens registered by builds under the old bundle ids (`eu.chezmaurice.app`, `eu.chezmaurice.carnet`) are refused by APNs (`DeviceTokenNotForTopic`) and are not pruned by the server.
 

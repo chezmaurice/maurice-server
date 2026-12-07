@@ -515,6 +515,9 @@ try { db.run(`ALTER TABLE device_tokens ADD COLUMN auth TEXT`); } catch {}
 // The session a device registered under (its key, services/auth.sessionKey):
 // when that session ends, the device stops being notified.
 try { db.run(`ALTER TABLE device_tokens ADD COLUMN session TEXT`); } catch {}
+// The app on this device shows the member's entries (the Maurice app since it
+// holds Carnet as a section): a push about an entry goes to it too.
+try { db.run(`ALTER TABLE device_tokens ADD COLUMN entries INTEGER NOT NULL DEFAULT 0`); } catch {}
 // Recoverable raw token, set only for self-service tokens (label 'mcp-settings')
 // so any of a member's devices can display the same stable MCP bearer.
 try { db.run(`ALTER TABLE api_tokens ADD COLUMN token_plain TEXT`); } catch {}

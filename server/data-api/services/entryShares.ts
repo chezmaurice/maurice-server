@@ -152,7 +152,8 @@ export function shareEntry(ref: SharedRef, memberId: string, title?: string): vo
     `INSERT OR IGNORE INTO entry_shares (owner_id, collection, locale, slug, member_id) VALUES (?, ?, ?, ?, ?)`,
     [ref.owner_id, ref.collection, ref.locale, ref.slug, target.id],
   ).changes > 0;
-  // The member is told, on Carnet, once: sharing again says nothing more.
+  // The member is told, where they read their entries (the Carnet app, or a
+  // Maurice app that holds Carnet), once: sharing again says nothing more.
   // Their name and the title only — never a note of the entry.
   if (added && title) {
     const by = memberBrief(ref.owner_id);

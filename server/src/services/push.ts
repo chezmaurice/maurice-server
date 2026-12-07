@@ -32,15 +32,20 @@ export interface PushKeys { p256dh: string; auth: string }
  * Apple apps register again without keys whenever the first request fails,
  * and that must not turn the device's pushes back to clear text. New keys
  * replace old ones.
+ *
+ * `entries`: the app on this device shows the member's entries, whatever its
+ * platform says — the Maurice app, since Carnet is a section of it. It is
+ * what the registration says each time: an older build registering again on
+ * the same token takes it away.
  */
-export function registerDeviceToken(userId: string, token: string, platform: string, householdTag?: string, keys?: PushKeys, session?: string | null): void {
+export function registerDeviceToken(userId: string, token: string, platform: string, householdTag?: string, keys?: PushKeys, session?: string | null, entries = false): void {
   db.run(
-    `INSERT INTO device_tokens (token, user_id, platform, household_tag, p256dh, auth, session) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO device_tokens (token, user_id, platform, household_tag, p256dh, auth, session, entries) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform,
        household_tag = excluded.household_tag,
        p256dh = COALESCE(excluded.p256dh, device_tokens.p256dh), auth = COALESCE(excluded.auth, device_tokens.auth),
-       session = excluded.session, updated_at = datetime('now')`,
-    [token, userId, platform, householdTag ?? null, keys?.p256dh ?? null, keys?.auth ?? null, session ?? null],
+       session = excluded.session, entries = excluded.entries, updated_at = datetime('now')`,
+    [token, userId, platform, householdTag ?? null, keys?.p256dh ?? null, keys?.auth ?? null, session ?? null, entries ? 1 : 0],
   );
 }
 
@@ -59,16 +64,19 @@ export async function pushToUser(
     title: string; body: string; conversationId?: string;
     /** An entry to open on the tap, `<collection>/<locale>/<slug>`: Carnet's. */
     entry?: string;
-    /** Only the devices of this app: an entry means nothing to the Maurice app. */
+    /** Only the devices of this app. "carnet" is every device that shows
+     *  entries: the Carnet app, and a Maurice app that holds Carnet as a
+     *  section (it says so when it registers); an entry means nothing to an
+     *  older Maurice app. */
     app?: "maurice" | "carnet";
   },
   send: typeof sendApns = sendApns,
   sendWeb: typeof sendWebPush = sendWebPush,
 ): Promise<void> {
   const { app, ...payload } = push;
-  const rows = (db.query(`SELECT token, household_tag, platform, p256dh, auth FROM device_tokens WHERE user_id = ?`)
-    .all(userId) as { token: string; household_tag: string | null; platform: string | null; p256dh: string | null; auth: string | null }[])
-    .filter((r) => !app || appFor(r.platform) === app);
+  const rows = (db.query(`SELECT token, household_tag, platform, p256dh, auth, entries FROM device_tokens WHERE user_id = ?`)
+    .all(userId) as { token: string; household_tag: string | null; platform: string | null; p256dh: string | null; auth: string | null; entries: number }[])
+    .filter((r) => !app || appFor(r.platform) === app || (app === "carnet" && r.entries === 1));
   console.log(`[push] pushToUser ${userId}: ${rows.length} token(s)`);
   for (const { token, household_tag, platform, p256dh, auth } of rows) {
     const short = token.startsWith("http") ? new URL(token).host : token.slice(0, 10) + "…";

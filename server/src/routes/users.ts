@@ -118,7 +118,7 @@ function appleKeysValid(k: { p256dh: string; auth: string }): boolean {
 }
 
 users.post("/me/device-token", async (c) => {
-  const { token, platform, household_tag, keys } = await c.req.json().catch(() => ({}));
+  const { token, platform, household_tag, keys, entries } = await c.req.json().catch(() => ({}));
   if (!token) return c.json({ error: "token required" }, 400);
   let pushKeys: { p256dh: string; auth: string } | undefined;
   if (keys) {
@@ -134,7 +134,7 @@ users.post("/me/device-token", async (c) => {
   // device signed in) ties the registration to it.
   const bearer = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   const session = bearer && !bearer.startsWith("maur_") ? sessionKey(bearer) : null;
-  registerDeviceToken(c.get("userId"), String(token), String(platform || "ios"), household_tag ? String(household_tag) : undefined, pushKeys, session);
+  registerDeviceToken(c.get("userId"), String(token), String(platform || "ios"), household_tag ? String(household_tag) : undefined, pushKeys, session, entries === true);
   return c.json({ ok: true });
 });
 

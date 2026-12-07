@@ -1,6 +1,6 @@
 ---
 title: Carnet — the pocket companion
-date: '2026-12-05'
+date: '2026-12-07'
 flags: []
 locale: en
 description: 'The iOS/iPadOS companion to Maurice: read books and articles, browse
@@ -20,6 +20,20 @@ parent: maurice-docs
 **Carnet** is the second native client, in its own repo. Where the Maurice app is the conversational front door and the [[maurice-web-garden|site]] is the browsable read surface, Carnet is the pocket client for *keeping and reading* a household's content: save what is worth keeping, read and edit what's remembered. Since 8 October 2026 it wears **the Maurice app's theme** (one warm ink on a warm paper, no accent colour, Young Serif for titles, rounded shapes; the Grid theme it had before is retired) with Liquid Glass on everything that floats (see below), pairs to the same [[maurice-server|server]], and uses the same household identity — pair once, switch members with a PIN — so login and visual language are consistent across every surface.
 
 Started in May 2026; iOS 17+, XcodeGen project, SwiftUI. The public repository refuses a push that carries somebody's mail address or a name of the operator's private list (`scripts/check-personal-data.py`, a pre-push hook and a workflow, as in the server's and the Maurice app's repositories).
+
+## Carnet inside the Maurice app *(7 December 2026)*
+
+On iPhone and iPad, Carnet is becoming **a section of the Maurice app**: people kept asking for one app instead of two. The Maurice app's TestFlight builds carry it from this date; the App Store version of Maurice does not yet, and the Carnet app stays on the App Store, unchanged, until it does. The Mac app has no Carnet section, and Android, Windows and Linux still have the two apps.
+
+- **The row of sections.** Two icons — conversations, and Carnet's pipe — under the composer on Maurice's home screen (a conversation not begun, keyboard down) and at the foot of Carnet's list of entries, with the same spacing in both; the row sinks a little into the strip iOS keeps for the home indicator. Other areas of life are meant to take a place in this row. `AppSections`, `SectionShell`, `SectionBar` in `maurice-ios/Maurice/Views/SectionShell.swift`: both sections stay alive, one is shown; Carnet is built on the first visit.
+- **The code.** Carnet's sources were copied into `maurice-ios/Carnet/` (from `carnet` d377c07) and are built as a framework, `CarnetKit`, which the app sees through two names only, `CarnetSection` and `CarnetHost`. It keeps its own session, API client and theme for now, and follows the member signed in to Maurice through the pairings the two apps already shared (`SharedPairings`): no pairing or sign-in of its own. Its words and pictures are read from the framework's bundle (`Bundle.carnet`), its store is in the Maurice app's group (`group.eu.chezmaurice.maurice`).
+- **The list of entries, in this section.** No big title. The head stays put on the page's colour — the controls, the line that says what is shown, the book being read with *Resume*, the search field — and the list goes under it; at the foot, the kinds are a thin band of glass the width of Maurice's composer, and the list melts away under it (`FootFade`). The button top-left opens a **side menu** like Maurice's (Carnet and its pipe, *Entries*, *Archived*, *Notes*, *Maurice*, *Domains*) instead of a dropdown; at its foot, the member, which opens **the Maurice app's Settings** — the same in every section. *Domains* opens the Maurice app's list of domains, with the proposals; a dot on the section's icon and on the menu button says some were not seen.
+- **Between the sections.** What was `carnet://entry/…` and `maurice://conversations/…` between two apps is a change of section: an entry offered in a conversation opens in Carnet, Maurice's hat on an entry opens the conversation. Carnet is no longer offered for installation.
+- **Maurice's side menu** was redrawn the same day (`ScopePickerView.swift`): the wordmark, the gardens and the conversations, and at the foot the member's picture (Settings), the search field always in view, and a round button for a new conversation. The domains left it on iPhone and iPad (they stay on the Mac, which has no Carnet).
+- **Sharing.** *Maurice* in the share sheet is now Carnet's sheet — keep a page, an address or a book, with a note — with one more line, *Talk it over with Maurice*, which opens a new conversation with the page as that extension did alone before (`MauriceShareExtension`, `TalkToMaurice.swift`). One extension for both: a second would need an identifier and provisioning profiles of its own.
+- **Notifications.** The Maurice app says, when it registers for push, that it shows entries (`entries: true`, [[maurice-server]]); an entry shared with the member is then pushed to it as to the Carnet app, a tap opens the entry in the section, and the list reads itself again when one arrives with the app open. Carnet's own push registration is not wired in the section.
+
+*Not done:* the Safari toolbar extension on iPhone and iPad is still the Carnet app's; Carnet's section draws in its own palette, not the one chosen in Maurice; one session and one API client for both; Carnet on the Mac; a last version of the Carnet app that sends its people to Maurice; Android. *Tried:* on one iPhone against a real household (the list, the reader, notes, the hand-offs); the share sheet and a shared entry's notification were not yet watched there, and nothing on an iPad.
 
 ## What it does
 
