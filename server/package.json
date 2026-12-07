@@ -13,7 +13,7 @@
     "@mozilla/readability": "^0.6.0",
     "hono": "^4.13.23",
     "linkedom": "^0.18.15",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "unpdf": "^2.2.3"
   }
 }
