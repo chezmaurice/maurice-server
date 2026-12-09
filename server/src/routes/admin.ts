@@ -14,6 +14,7 @@ import { getUser, getUserByUsername, listUsers } from "../services/users";
 import { availableModels, configuredProviders, getModel, householdDefaultModel } from "../services/models";
 import { grantMatrix, offeredModelIds, setAccess, setOfferedModels } from "../services/modelAccess";
 import { RECOMMENDED_DEFAULT } from "../services/recommendedModel";
+import { HOSTED_PROVIDERS, currentProvider, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange } from "../services/providerChange";
 import { mailReadingStatus, startMailReading } from "../services/mailReading";
 import { forgetMailbox } from "../services/mailForget";
 import { memberLocale } from "../services/domainBriefs";
@@ -189,6 +190,44 @@ function modelsForAdmin() {
 }
 
 admin.get("/models", (c) => c.json(modelsForAdmin()));
+
+// ── GET /api/admin/provider ─────────────────────────────────────
+// The provider this household thinks with, and the ones its host offers
+// instead. `can_change` is false on a household that runs on its own machine:
+// it has no host to ask and sets its keys in its console. The list is
+// alphabetical and says nothing for or against any of them.
+
+function providerForAdmin() {
+  return {
+    current: currentProvider(),
+    pending: pendingProvider(),
+    can_change: hostedProviderChange() !== null,
+    providers: [...HOSTED_PROVIDERS],
+  };
+}
+
+admin.get("/provider", (c) => c.json(providerForAdmin()));
+
+// ── POST /api/admin/provider ────────────────────────────────────
+// { provider } asks the host for another provider. 202 while the host is at
+// it: the app reads GET /api/admin/provider until `pending` is null.
+
+admin.post("/provider", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!isHostedProvider(body?.provider)) return c.json({ error: "unknown provider" }, 400);
+  const r = await requestProviderChange(body.provider);
+  if (r.status === "refused") {
+    const error = {
+      not_hosted: "This household sets its keys itself, in its console",
+      busy: "Another change is under way",
+      too_many: "Too many changes today",
+      unavailable: "This provider is not available right now",
+      host_error: "The host did not answer",
+    }[r.code];
+    return c.json({ error, code: r.code }, r.http as 409);
+  }
+  return c.json(providerForAdmin(), r.status === "pending" ? 202 : 200);
+});
 
 // ── PUT /api/admin/models/offered ───────────────────────────────
 // { model_ids: [...] } replaces the household's offer. Only models the

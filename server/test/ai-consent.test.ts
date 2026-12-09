@@ -229,12 +229,18 @@ test("a household that thinks on Lyceum and keeps Scaleway for dictation and emb
   );
   process.env.MAURICE_DICTATION_ENGINE = "scaleway";
   process.env.CORPUS_EMBEDDING_BASE_URL = "https://api.scaleway.ai/v1";
+  // A household just made has no pin yet; other suites leave theirs behind.
+  const pins = db.query(`SELECT * FROM ancillary_models`).all() as Record<string, any>[];
+  db.run(`DELETE FROM ancillary_models`);
   try {
     const view = await (await me.request("/ai-consent", { headers: auth })).json() as any;
     const ids = view.providers.map((p: any) => p.id);
     expect(ids).toContain("lyceum");
     expect(ids).toContain("scaleway");
     expect(view.providers.find((p: any) => p.id === "lyceum").name).toBe("Lyceum Technology");
+    // Each says what it receives, so the member sees why Scaleway is there.
+    expect(view.providers.find((p: any) => p.id === "lyceum").uses).toEqual(["models"]);
+    expect(view.providers.find((p: any) => p.id === "scaleway").uses).toEqual(["dictation", "notes_search"]);
 
     // A yes to Lyceum alone leaves Scaleway to be asked.
     setConsent(MEMBER.id, "accepted", ["lyceum"]);
@@ -242,6 +248,10 @@ test("a household that thinks on Lyceum and keeps Scaleway for dictation and emb
     expect(after.needs_answer).toBe(true);
     expect(after.uncovered).toContain("scaleway");
   } finally {
+    for (const row of pins) {
+      const cols = Object.keys(row);
+      db.run(`INSERT OR REPLACE INTO ancillary_models (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, cols.map((c) => row[c]));
+    }
     db.run(`UPDATE households SET lyceum_api_key = NULL, default_model = ?, ancillary_model = ? WHERE id = 'default'`,
       [before.default_model, before.ancillary_model]);
   }

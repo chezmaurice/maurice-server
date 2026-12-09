@@ -314,36 +314,47 @@ me.get("/store", (c) => {
 // what the apps show the consent screen on: no answer yet, or a yes that does
 // not cover a provider in use. A no stands until the member changes it.
 
-export function providersInUse(userId: string): string[] {
-  const ids = new Set<string>();
-  for (const m of availableModelsForUser(userId)) if (m.tier !== "local") ids.add(m.provider);
+/** What a provider receives. The apps say it under the provider's name, so a
+ *  member who chose one provider understands why another is listed. */
+export type ProviderUse = "models" | "dictation" | "notes_search" | "images" | "web_search";
+
+export function providerUses(userId: string): Map<string, ProviderUse[]> {
+  const uses = new Map<string, Set<ProviderUse>>();
+  const add = (p: string | null | undefined, use: ProviderUse) => {
+    if (!p || isLocalProvider(p)) return;
+    if (!uses.has(p)) uses.set(p, new Set());
+    uses.get(p)!.add(use);
+  };
+  for (const m of availableModelsForUser(userId)) if (m.tier !== "local") add(m.provider, "models");
   // The default and background models count only on a provider that has a
   // key: a fresh household's default names Anthropic without being able to
   // reach it, and naming it would be asking about nothing.
   const keyed = configuredProviders();
-  const fallback = householdDefaultModel();
   const viaModel = (id: string | null | undefined) => {
     const p = id ? getModel(id)?.provider : undefined;
-    if (p && keyed.has(p)) ids.add(p);
+    if (p && keyed.has(p)) add(p, "models");
   };
-  viaModel(fallback);
+  viaModel(householdDefaultModel());
   for (const row of ancillaryTable()) viaModel(row.effective);
-  if (dictationEngine() === "scaleway") ids.add("scaleway");
-  const embed = embeddingProvider();
-  if (embed) ids.add(embed);
-  if (getHouseholdConfig().falApiKey) ids.add("fal");
-  const search = webSearchProvider();
-  if (search) ids.add(search);
-  return [...ids].filter((p) => p && !isLocalProvider(p)).sort();
+  if (dictationEngine() === "scaleway") add("scaleway", "dictation");
+  add(embeddingProvider(), "notes_search");
+  if (getHouseholdConfig().falApiKey) add("fal", "images");
+  add(webSearchProvider(), "web_search");
+  return new Map([...uses].sort(([x], [y]) => x.localeCompare(y)).map(([p, set]) => [p, [...set]]));
+}
+
+export function providersInUse(userId: string): string[] {
+  return [...providerUses(userId).keys()];
 }
 
 function consentView(userId: string) {
-  const inUse = providersInUse(userId);
+  const uses = providerUses(userId);
+  const inUse = [...uses.keys()];
   const record = getConsent(userId);
   const missing = uncovered(userId, inUse);
   return {
     record,
-    providers: inUse.map(providerInfo),
+    providers: inUse.map((p) => ({ ...providerInfo(p), uses: uses.get(p) ?? [] })),
     needs_answer: !record || (record.status === "accepted" && missing.length > 0),
     uncovered: record?.status === "accepted" ? missing : [],
   };
