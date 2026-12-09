@@ -318,7 +318,13 @@ export function recommendedModel(invocation: string): string | null {
   // applies at resolution, and the tier's list would pin the documentation
   // tool to a small model it was never meant for.
   if (inv.defaultModel) return null;
-  return [...(inv.prefer ?? []), ...PREFERRED[inv.tier]].find(callableHere) ?? null;
+  const callable = [...(inv.prefer ?? []), ...PREFERRED[inv.tier]].filter(callableHere);
+  // The household's own provider first — the one its default model runs on. A
+  // hosted household that thinks on Lyceum or Mistral still holds a Scaleway
+  // key for dictation and embeddings, and that key must not pull its
+  // background work to Scaleway.
+  const home = getModel(householdDefaultModel())?.provider;
+  return callable.find((id) => getModel(id)?.provider === home) ?? callable[0] ?? null;
 }
 
 /** Does any function have advice to take? The admin screen asks before it

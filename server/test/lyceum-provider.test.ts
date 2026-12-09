@@ -110,3 +110,32 @@ test("a household on Lyceum alone, or on Mistral alone, is advised that provider
 test("the consent screen can name it", () => {
   expect(providerInfo("lyceum")).toEqual({ id: "lyceum", name: "Lyceum Technology", region: "EU", city: null });
 });
+
+test("a household that thinks on Lyceum or Mistral keeps its background work there, Scaleway key or not", () => {
+  const before = (db.query(`SELECT default_model FROM households WHERE id = 'default'`).get() as any).default_model;
+  const both = (col: string) => {
+    only(col);
+    db.run(`UPDATE households SET scaleway_api_key = 'k' WHERE id = 'default'`); // kept for dictation and embeddings
+  };
+  try {
+    both("lyceum_api_key");
+    db.run(`UPDATE households SET default_model = 'deepseek/deepseek-v4.1-flash' WHERE id = 'default'`);
+    for (const inv of ["domain_brief", "conversation_title"]) {
+      const id = recommendedModel(inv);
+      if (id) expect(getModel(id)?.provider).toBe("lyceum");
+    }
+    expect(getModel(recommendedModel("domain_brief")!)?.provider).toBe("lyceum");
+
+    both("mistral_api_key");
+    db.run(`UPDATE households SET default_model = 'mistral-large-latest' WHERE id = 'default'`);
+    expect(getModel(recommendedModel("domain_brief")!)?.provider).toBe("mistral");
+
+    // A Scaleway household with another key beside it stays on Scaleway.
+    both("lyceum_api_key");
+    db.run(`UPDATE households SET default_model = 'deepseek-v4.1-flash' WHERE id = 'default'`);
+    expect(getModel(recommendedModel("domain_brief")!)?.provider).toBe("scaleway");
+  } finally {
+    db.run(`UPDATE households SET default_model = ? WHERE id = 'default'`, [before]);
+    only(null);
+  }
+});
