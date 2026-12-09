@@ -219,3 +219,30 @@ test("the apps are told to ask again when the household starts using a provider 
   expect(aiAllowed(MEMBER.id, "mistral")).toBe(true);
   for (const p of shown) expect(aiAllowed(MEMBER.id, p)).toBe(true);
 });
+
+test("a household that thinks on Lyceum and keeps Scaleway for dictation and embeddings asks about both", async () => {
+  const before = db.query(`SELECT default_model, ancillary_model FROM households WHERE id = 'default'`).get() as any;
+  // What the tower writes: the household's Scaleway identity, then its provider's key and models.
+  db.run(
+    `UPDATE households SET scaleway_api_key = 'sk-test', lyceum_api_key = 'lk-test',
+       default_model = 'deepseek/deepseek-v4.1-flash', ancillary_model = 'deepseek/deepseek-v4.1-flash' WHERE id = 'default'`,
+  );
+  process.env.MAURICE_DICTATION_ENGINE = "scaleway";
+  process.env.CORPUS_EMBEDDING_BASE_URL = "https://api.scaleway.ai/v1";
+  try {
+    const view = await (await me.request("/ai-consent", { headers: auth })).json() as any;
+    const ids = view.providers.map((p: any) => p.id);
+    expect(ids).toContain("lyceum");
+    expect(ids).toContain("scaleway");
+    expect(view.providers.find((p: any) => p.id === "lyceum").name).toBe("Lyceum Technology");
+
+    // A yes to Lyceum alone leaves Scaleway to be asked.
+    setConsent(MEMBER.id, "accepted", ["lyceum"]);
+    const after = await (await me.request("/ai-consent", { headers: auth })).json() as any;
+    expect(after.needs_answer).toBe(true);
+    expect(after.uncovered).toContain("scaleway");
+  } finally {
+    db.run(`UPDATE households SET lyceum_api_key = NULL, default_model = ?, ancillary_model = ? WHERE id = 'default'`,
+      [before.default_model, before.ancillary_model]);
+  }
+});
