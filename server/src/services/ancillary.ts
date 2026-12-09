@@ -95,10 +95,14 @@ export interface AncillaryInvocation {
  *  Scaleway's models only: no Mistral (30 September 2026: the owner found them
  *  too poor; 19 October 2026: dropped as a fallback too). DeepSeek V4.1 Flash
  *  since 29 October 2026, the household default everywhere (it replaced V4
- *  Flash, which Scaleway still serves). */
+ *  Flash, which Scaleway still serves). Since 9 December 2026 a household
+ *  may think on Lyceum or Mistral instead: their entries come after
+ *  Scaleway's, so they are taken only where Scaleway has no key. */
 const NIGHT_MODELS = [
   "deepseek-v4.1-flash",                 // scaleway — the brief that reads like one
   "qwen3.6-35b-a3b",                     // scaleway — the small Qwen
+  "deepseek/deepseek-v4.1-flash",        // lyceum — the same weights
+  "mistral-large-latest",                // mistral
 ];
 
 export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
@@ -271,6 +275,8 @@ export const PREFERRED: Record<AncillaryTier, string[]> = {
   // A sentence, a title, three tags. The cheapest capable model wins.
   light: [
     "qwen3.6-35b-a3b",                     // scaleway — the small Qwen, reads images too
+    "deepseek/deepseek-v4.1-flash",        // lyceum — quick once told not to reason; its GLM Flash cannot be
+    "mistral-small-latest",                // mistral
   ],
   // Prose someone reads: summaries and syntheses. Ordered by the
   // output price until 19 October 2026, which put GPT-OSS first; but an
@@ -280,10 +286,14 @@ export const PREFERRED: Record<AncillaryTier, string[]> = {
   standard: [
     "deepseek-v4.1-flash",                 // scaleway — the household's chat default
     "gpt-oss-120b",                        // scaleway — OpenAI's weights, Paris
+    "deepseek/deepseek-v4.1-flash",        // lyceum
+    "mistral-large-latest",                // mistral
   ],
   // The few that genuinely reason — flashcards today, and nothing else.
   heavy: [
     "qwen3.5-397b-a17b",                   // scaleway
+    "z-ai/glm-5.3",                        // lyceum
+    "mistral-large-latest",                // mistral
   ],
 };
 
@@ -507,6 +517,12 @@ const REASONING_SWITCH: Record<string, Record<string, unknown>> = {
   // words with and without (`low` changes nothing), 870 to 1 390 completion
   // tokens and 9 to 17 s by default, 190 to 250 and 2.4 to 4.3 s with this.
   "scaleway:gemma-4-26b-a4b-it": { reasoning_effort: "none" },
+  // Lyceum, 9 December 2026, a sum to work out in one line and a title to
+  // find: DeepSeek V4.1 Flash, 124 reasoning tokens and 0.5 s by default, none
+  // and 0.2 s with this; Qwen 3.8 27B likewise. Same answers. Not its GLM
+  // models: told not to reason, they reason in the answer.
+  "lyceum:deepseek/deepseek-v4.1-flash": { reasoning_effort: "none" },
+  "lyceum:qwen/qwen3.8-27b": { reasoning_effort: "none" },
 };
 
 /** The models that read a picture as well without reasoning. Not the small

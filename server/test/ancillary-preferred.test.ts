@@ -18,7 +18,7 @@ const {
 } = await import("../src/services/ancillary");
 
 const NO_KEYS = {
-  api_key: null, openai_api_key: null, mistral_api_key: null, zai_api_key: null, scaleway_api_key: null,
+  api_key: null, openai_api_key: null, mistral_api_key: null, zai_api_key: null, scaleway_api_key: null, lyceum_api_key: null,
 };
 
 function household(defaultModel: string, keys: Record<string, string | null>) {
@@ -47,15 +47,17 @@ beforeEach(() => {
   db.run(`UPDATE households SET ancillary_pins_seeded = 0 WHERE id = 'default'`);
 });
 
-test("the night's functions and the standard tier prefer DeepSeek; a Mistral-only household is advised nothing", () => {
+test("the night's functions and the standard tier prefer DeepSeek; a Mistral-only household is advised Mistral's", () => {
   household("glm-5.3-flash", { scaleway_api_key: "k-scw" });
   expect(recommendedModel("domain_brief")).toBe("deepseek-v4.1-flash");
   expect(recommendedModel("domain_mapping")).toBe("deepseek-v4.1-flash");
   expect(recommendedModel("conversation_summary")).toBe("deepseek-v4.1-flash");
   expect(recommendedModel("article_summary")).toBe("deepseek-v4.1-flash");
   household("mistral-small-latest", { mistral_api_key: "k-mis" });
-  expect(recommendedModel("domain_brief")).toBeNull();
-  expect(recommendedModel("article_summary")).toBeNull();
+  // Until 9 December 2026 it was advised nothing: Mistral was no fallback.
+  // A household may now think on Mistral alone, and its small work follows.
+  expect(recommendedModel("domain_brief")).toBe("mistral-large-latest");
+  expect(recommendedModel("article_summary")).toBe("mistral-large-latest");
 });
 
 test("a function added after the household was seeded gets its pin at the next start, once", () => {

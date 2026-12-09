@@ -11,7 +11,7 @@ export interface Model {
   name: string;
   tier: "cloud" | "local";
   vendor: string;
-  /** which API the model speaks: anthropic | openai | mistral | zai | scaleway | ollama */
+  /** which API the model speaks: anthropic | openai | mistral | zai | scaleway | lyceum | ollama */
   provider: string;
   ctx: number;
   ram: number | null;
@@ -38,7 +38,7 @@ export interface ModelInfo {
   id: string;
   name: string;
   tier: "cloud" | "local";
-  provider: string; // anthropic | openai | mistral | zai | scaleway | ollama — for grouping/logos
+  provider: string; // anthropic | openai | mistral | zai | scaleway | lyceum | ollama — for grouping/logos
   sub: string;      // vendor (+ size for local)
   desc: string;
   note: string;     // "metered" | "private"
@@ -99,7 +99,7 @@ export function toModelInfo(m: Model): ModelInfo {
  *  apps' model lists. */
 export function configuredProviders(): Set<string> {
   const row = db
-    .query(`SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key FROM households WHERE id = 'default'`)
+    .query(`SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, lyceum_api_key FROM households WHERE id = 'default'`)
     .get() as any;
   const s = new Set<string>(["ollama"]);
   if (row?.api_key) s.add("anthropic");
@@ -107,6 +107,7 @@ export function configuredProviders(): Set<string> {
   if (row?.mistral_api_key) s.add("mistral");
   if (row?.zai_api_key) s.add("zai");
   if (row?.scaleway_api_key) s.add("scaleway");
+  if (row?.lyceum_api_key) s.add("lyceum");
   for (const p of configuredPluginProviders()) s.add(p);
   return s;
 }

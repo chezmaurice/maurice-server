@@ -207,7 +207,7 @@ function hasColumn(db: Database, table: string, column: string): boolean {
  *  the Scaleway key every trial shares among them (chezmaurice-tower,
  *  stats.ts). */
 const PROVIDER_KEY_COLUMNS = [
-  "api_key", "fal_api_key", "openai_api_key", "mistral_api_key", "zai_api_key", "scaleway_api_key",
+  "api_key", "fal_api_key", "openai_api_key", "mistral_api_key", "zai_api_key", "scaleway_api_key", "lyceum_api_key",
   "tmdb_api_key", "google_books_api_key", "podcastindex_api_key", "podcastindex_api_secret", "igdb_client_secret",
 ];
 

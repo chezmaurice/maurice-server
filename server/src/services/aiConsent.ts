@@ -41,6 +41,8 @@ const LOCAL_PROVIDERS = new Set(["ollama"]);
 const KNOWN: Record<string, Omit<ProviderInfo, "id">> = {
   scaleway: { name: "Scaleway Generative APIs", region: "FR", city: "Paris" },
   mistral: { name: "Mistral AI", region: "FR", city: "Paris" },
+  // Lyceum Technology (Berlin): serverless models run in Paris and in Finland.
+  lyceum: { name: "Lyceum Technology", region: "EU", city: null },
   anthropic: { name: "Anthropic", region: "US", city: null },
   openai: { name: "OpenAI", region: "US", city: null },
   gemini: { name: "Google Gemini", region: "US", city: null },
@@ -71,6 +73,7 @@ export function embeddingProvider(): string | null {
   if (host.endsWith("scaleway.ai") || host.endsWith("scaleway.com") || host.endsWith("scw.cloud")) return "scaleway";
   if (host.endsWith("openai.com")) return "openai";
   if (host.endsWith("mistral.ai")) return "mistral";
+  if (host.endsWith("lyceum.technology")) return "lyceum";
   return host;
 }
 

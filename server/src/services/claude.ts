@@ -82,6 +82,7 @@ function getHouseholdConfig(): {
   zaiApiKey: string | null;
   scalewayApiKey: string | null;
   scalewayProjectId: string | null;
+  lyceumApiKey: string | null;
   falApiKey: string | null;
   defaultModel: string;
   maxTokens: number;
@@ -90,7 +91,7 @@ function getHouseholdConfig(): {
 } {
   const row = db
     .query(
-      `SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, scaleway_project_id, fal_api_key, default_model, max_tokens, everyday_thinking FROM households WHERE id = 'default'`
+      `SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, scaleway_project_id, lyceum_api_key, fal_api_key, default_model, max_tokens, everyday_thinking FROM households WHERE id = 'default'`
     )
     .get() as any;
 
@@ -101,6 +102,7 @@ function getHouseholdConfig(): {
     zaiApiKey: row.zai_api_key,
     scalewayApiKey: row.scaleway_api_key,
     scalewayProjectId: row.scaleway_project_id,
+    lyceumApiKey: row.lyceum_api_key,
     // fal.ai is switched off (9 November 2026): no image goes to it, whatever
     // key a household still holds. Image generation, its tool and its consent
     // row all follow from this being null.
@@ -1060,12 +1062,17 @@ export const OPENAI_STYLE_BASE_URL: Record<string, string> = {
   // Scaleway Generative APIs: OpenAI-shaped, served from Paris. The key is an
   // IAM secret key with GenerativeApisModelAccess on the project it bills.
   scaleway: "https://api.scaleway.ai/v1",
+  // Lyceum serverless inference: OpenAI-shaped, served from Paris and Finland.
+  // Its model ids carry their maker (`deepseek/deepseek-v4.1-flash`), so they
+  // never collide with another provider's row for the same weights.
+  lyceum: "https://api.lyceum.technology/openai/v1",
 };
 const OPENAI_STYLE_LABEL: Record<string, string> = {
   openai: "OpenAI",
   mistral: "Mistral",
   zai: "Z.ai",
   scaleway: "Scaleway",
+  lyceum: "Lyceum",
 };
 
 /** Whether a provider speaks Chat Completions — as opposed to Anthropic's
@@ -1102,6 +1109,7 @@ export function openaiStyleKey(
     case "mistral": return config.mistralApiKey;
     case "zai": return config.zaiApiKey;
     case "scaleway": return config.scalewayApiKey;
+    case "lyceum": return config.lyceumApiKey;
     default: return null;
   }
 }
@@ -1138,8 +1146,19 @@ export function thinkingBody(provider: string, thinking: boolean | undefined, mo
   if (provider === "anthropic") return model ? anthropicThinking(model, thinking) : undefined;
   if (provider === "zai") return { reasoning_effort: thinking ? "high" : "low" };
   if (provider === "scaleway" && thinking === false && model && REASONING_OFF[model]) return REASONING_OFF[model];
+  if (provider === "lyceum" && thinking === false && model && LYCEUM_REASONING_OFF.has(model)) return { reasoning_effort: "none" };
   return undefined;
 }
+
+/** Lyceum's models that answer cleanly without reasoning. Lyceum documents
+ *  `reasoning_effort: "none"` for all of them, but tried on 9 December 2026
+ *  it holds for these two only (no reasoning tokens, same answer, a fraction
+ *  of the time). GLM 5.3 and GLM 5.3 Flash then write their reasoning into
+ *  the answer itself ("The user wants…"), with `none`, with
+ *  `chat_template_kwargs` and under Lyceum's own `-instant` ids alike: their
+ *  rows say `always`, and nothing is sent. As for Scaleway, the field goes
+ *  only with a recorded "answer directly". */
+const LYCEUM_REASONING_OFF = new Set(["deepseek/deepseek-v4.1-flash", "qwen/qwen3.8-27b"]);
 
 /** Scaleway's models with a way to answer without reasoning, and the field. */
 const REASONING_OFF: Record<string, Record<string, unknown>> = {
@@ -1150,7 +1169,7 @@ const REASONING_OFF: Record<string, Record<string, unknown>> = {
   "glm-5.3": { reasoning_effort: "none" },
 };
 
-/** Agentic loop for an OpenAI-style provider (OpenAI, Mistral, Z.ai, Scaleway). Same shape as
+/** Agentic loop for an OpenAI-style provider (OpenAI, Mistral, Z.ai, Scaleway, Lyceum). Same shape as
  *  the others, but the Chat Completions message format (assistant tool_calls +
  *  role:"tool" results keyed by tool_call_id). */
 async function* runOpenAIAgentic(
@@ -1200,7 +1219,7 @@ async function* runOpenAIAgentic(
   // the whole answer was held and arrived in one block). What this lets
   // through is a note longer than that, shown above the answer as it was
   // before any holding. A turn that reasons is streamed from the first word.
-  const holdText = !!turnOpts.extraBody && provider === "scaleway" && thinking === false;
+  const holdText = !!turnOpts.extraBody && (provider === "scaleway" || provider === "lyceum") && thinking === false;
   let lastHeldSign = -Infinity;
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     if (signal?.aborted) { yield* reportUsage(); return; }

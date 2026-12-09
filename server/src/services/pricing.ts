@@ -58,6 +58,22 @@ const PRICES: Record<string, ModelPrice> = {
   // documented write premium, so a write is priced as ordinary input. Verify
   // both against https://mistral.ai/pricing before trusting the figure.
   "mistral-medium-latest": { input: 0.4, output: 2, cacheWrite: 1, cacheRead: 0.1 },
+  // https://mistral.ai/pricing, read 9 December 2026, in dollars. Large 4
+  // lists a cached-input price ($0.07 over $0.70); Small 4 lists none, and
+  // cacheRead 1 says so rather than inventing a discount.
+  "mistral-large-latest": { input: 0.7, output: 2.1, cacheWrite: 1, cacheRead: 0.1 },
+  "mistral-small-latest": { input: 0.15, output: 0.6, cacheWrite: 1, cacheRead: 1 },
+
+  // Lyceum serverless inference — the euro prices its own GET /models
+  // returns, read 9 December 2026, converted up like Scaleway's. Caching is
+  // automatic: no write price, and a cached read is the "cached prompt
+  // tokens" meter over the "prompt tokens" one.
+  "deepseek/deepseek-v4.1-flash": { input: 0.30 * EUR_USD, output: 1.20 * EUR_USD, cacheWrite: 1, cacheRead: 0.03 / 0.30 },
+  // Not seeded (it cannot answer without reasoning); priced so a row added
+  // by hand still meters.
+  "z-ai/glm-5.3-flash":           { input: 0.18 * EUR_USD, output: 0.45 * EUR_USD, cacheWrite: 1, cacheRead: 0.045 / 0.18 },
+  "qwen/qwen3.8-27b":             { input: 0.36 * EUR_USD, output: 2.20 * EUR_USD, cacheWrite: 1, cacheRead: 0.09 / 0.36 },
+  "z-ai/glm-5.3":                 { input: 1.30 * EUR_USD, output: 3.80 * EUR_USD, cacheWrite: 1, cacheRead: 0.20 / 1.30 },
 
   // Z.ai — https://docs.z.ai/guides/overview/pricing, read 2026-09-05. Caching
   // is implicit (no write, no storage fee), so a write is ordinary input; a

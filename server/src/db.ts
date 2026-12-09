@@ -788,6 +788,9 @@ try { db.run(`ALTER TABLE households ADD COLUMN scaleway_api_key TEXT`); } catch
 // project in the URL (api.scaleway.ai/<project>/v1); an organization-wide key
 // needs nothing. Empty = organization-wide.
 try { db.run(`ALTER TABLE households ADD COLUMN scaleway_project_id TEXT`); } catch {}
+// Lyceum (9 December 2026): a second European host for open models.
+try { db.run(`ALTER TABLE households ADD COLUMN lyceum_api_key TEXT`); } catch {}
+try { db.run(`ALTER TABLE households ADD COLUMN lyceum_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 try { db.run(`ALTER TABLE households ADD COLUMN providers_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 // The household's own daily spending cap (USD, rolling 24 hours, summed over
 // every member); null = none. The operator's env caps stay above it — budget.ts.
@@ -1866,6 +1869,48 @@ try {
   }
 } catch (e) {
   console.error("[db] Scaleway roster migration failed:", e);
+}
+
+// Lyceum's roster, and Mistral's brought up to date (9 December 2026): a
+// household may think on either instead of Scaleway. Lyceum's ids carry the
+// model's maker (`deepseek/deepseek-v4.1-flash`), so the same weights served
+// by Scaleway keep their own row and their own price. The windows are held at
+// 256k although Lyceum accepts 1M on three of them: the conversation is fitted
+// to this number, and a 1M history is a bill nobody asked for; the admin can
+// raise it. Mistral's two rows date from before its models read images or had
+// long windows: only a row still as the first seed wrote it is corrected.
+try {
+  const hh = db.query(`SELECT lyceum_seeded FROM households WHERE id = 'default'`).get() as { lyceum_seeded: number } | undefined;
+  if (!hh?.lyceum_seeded) {
+    // id, name, vendor, vision, thinking, descr, sort. GLM 5.3 is `always`:
+    // asked not to reason, it reasons in its answer (services/claude.ts,
+    // LYCEUM_REASONING_OFF). GLM 5.3 Flash, which does the same, is not seeded.
+    const LYCEUM: Array<[string, string, string, number, string, string, number]> = [
+      ["deepseek/deepseek-v4.1-flash", "DeepSeek V4.1 Flash", "DeepSeek", 1, "optional", "Fast reasoning, reads images, a cached-input price.", 60],
+      ["qwen/qwen3.8-27b",             "Qwen 3.8 27B",        "Qwen",     1, "optional", "Mid-size reasoning model with tool use and vision.",  61],
+      ["z-ai/glm-5.3",                 "GLM 5.3",             "Z.ai",     0, "always",   "Z.ai's flagship. Text only.",                         62],
+    ];
+    db.transaction(() => {
+      for (const [id, name, vendor, vision, thinking, descr, sort] of LYCEUM) {
+        db.run(
+          `INSERT OR IGNORE INTO models (id, name, tier, vendor, ctx, discovered, descr, sort, provider, vision, thinking)
+           VALUES (?, ?, 'cloud', ?, 256, 0, ?, ?, 'lyceum', ?, ?)`,
+          [id, name, vendor, descr, sort, vision, thinking],
+        );
+      }
+      db.run(
+        `UPDATE models SET name = 'Mistral Large 4', ctx = 256, vision = 1, descr = 'Mistral''s flagship, reads images.'
+         WHERE id = 'mistral-large-latest' AND provider = 'mistral' AND descr = 'Mistral''s flagship.'`,
+      );
+      db.run(
+        `UPDATE models SET name = 'Mistral Small 4', ctx = 256, vision = 1, descr = 'Fast, economical Mistral model, reads images.'
+         WHERE id = 'mistral-small-latest' AND provider = 'mistral' AND descr = 'Fast, economical Mistral model.'`,
+      );
+      db.run(`UPDATE households SET lyceum_seeded = 1 WHERE id = 'default'`);
+    })();
+  }
+} catch (e) {
+  console.error("[db] Lyceum roster seed failed:", e);
 }
 
 // One model for everyone (22 November 2026). A member — admin or not — uses
