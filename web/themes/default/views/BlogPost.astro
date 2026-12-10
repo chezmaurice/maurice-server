@@ -16,7 +16,7 @@ const contentHtml = await renderEntry(post);
 const alternatePath = await getAlternateContentPath("blog", post.data.translationKey, locale);
 ---
 
-<Base title={post.data.title} description={post.data.description || excerpt(contentHtml)} image={post.data.image} type="article" locale={locale} alternatePath={alternatePath}>
+<Base title={post.data.title} description={post.data.description || excerpt(contentHtml)} image={post.data.image} type="article" locale={locale} alternatePath={alternatePath} canonical={post.data.canonical}>
   <article>
     <header>
       <h1 class="title">{post.data.title}</h1>

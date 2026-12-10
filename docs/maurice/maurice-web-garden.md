@@ -1,6 +1,6 @@
 ---
 title: The site
-date: '2026-12-03'
+date: '2026-12-10'
 flags: []
 locale: en
 description: 'The Astro renderer: per-request theme engine, content collections, wiki-links,
@@ -69,6 +69,8 @@ Routing is locale-aware: English at `/`, French under `/fr/` (with localized seg
 Since 6 November 2026 every page carries what a messenger or a social network reads to show a link as a card rather than a bare address: Open Graph (`og:title`, `og:description`, `og:image`, `og:url`, `og:type`, `og:site_name`, `og:locale`), the Twitter card, and a canonical link. One component (`src/components/SocialMeta.astro`) writes them; every theme's `Base` puts it in its head and takes two more props for it, `image` and `type`. The detail views pass the entry's own picture (a note's image, a cover, a poster) and its `description`, or else the opening words of its text (`src/lib/excerpt.ts`, about 200 characters cut at a word); with a picture of its own a page asks for the large card, without one it shows the garden's avatar, small. An encrypted note gives neither its words nor its picture, and `encrypt-private` strips all of these tags from its page anyway.
 
 The addresses are absolute, so a build must know where it will be served: a member's public pages take the household's host (`SITE_URL`, set by `buildPublicPages`) and the `public-pages` integration adds their `/@<member>` prefix; `scripts/publish-web.sh` takes it from `GARDEN_SITE_URL` in `.env` (the address of the owner's site) and warns when it is missing. A build that has no address of its own — `localhost` — writes no absolute address at all (no canonical, no `og:url`, no picture) rather than one that leads nowhere. The leak test checks the tags on a member's pages: title, prefixed address, the card's picture as a large card, the avatar as a small one, the note's opening words.
+
+A blog post that was first published on another site can say so: `canonical: <https address>` in its frontmatter (10 December 2026) makes the page name that address as its canonical link and its `og:url`, instead of its own, so search engines credit the original. Only blog posts read the key, and only an `https://` address is taken; without it nothing changes.
 
 ## Build-time integrations
 

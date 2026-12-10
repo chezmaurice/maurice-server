@@ -21,9 +21,13 @@ interface Props {
   /** "article" for a piece of writing or a resource, "website" for the rest. */
   type?: "article" | "website";
   locale?: Locale;
+  /** Where the piece was first published, when that is another site: the
+   *  page then names that address as its canonical one (a post's `canonical`
+   *  frontmatter), so search engines credit the original. */
+  canonical?: string | null;
 }
 
-const { title, description, image, type = "website", locale = "en" } = Astro.props;
+const { title, description, image, type = "website", locale = "en", canonical } = Astro.props;
 const garden = gardenConfig();
 
 // A build knows its address only from SITE_URL (scripts/publish-web.sh takes
@@ -41,7 +45,8 @@ const absolute = (p: string) => {
   return new URL(path, origin).href;
 };
 
-const url = absolute(pagePath(Astro.url.pathname).replace(/\.html$/, ""));
+const elsewhere = typeof canonical === "string" && /^https:\/\//.test(canonical.trim()) ? canonical.trim() : null;
+const url = elsewhere ?? absolute(pagePath(Astro.url.pathname).replace(/\.html$/, ""));
 // A page without a picture of its own shows the garden's face, small.
 const own = image || garden.avatar;
 const picture = own ? absolute(own) : null;

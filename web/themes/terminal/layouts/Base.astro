@@ -15,12 +15,14 @@ interface Props {
   /** The picture a shared link shows (SocialMeta). */
   image?: string | null;
   type?: "article" | "website";
+  /** The piece's original address when it was first published elsewhere. */
+  canonical?: string | null;
   locale?: Locale;
   alternatePath?: string | null;
 }
 
 const garden = gardenConfig();
-const { title, description, image, type, locale = "en", alternatePath: contentAlternatePath } = Astro.props;
+const { title, description, image, type, canonical, locale = "en", alternatePath: contentAlternatePath } = Astro.props;
 const siteTitle = garden.title;
 const fullTitle = title ? `${title} · ${siteTitle}` : siteTitle;
 // On a member garden, Astro.url.pathname carries the base (/g/<member>/…). But
@@ -57,7 +59,7 @@ const cspNonce = Astro.locals.cspNonce;
     <meta name="api-base" content={`https://${Astro.url.hostname}:2077`} />
     {description && <meta name="description" content={description} />}
     <title>{fullTitle}</title>
-    <SocialMeta title={title} description={description} image={image} type={type} locale={locale} />
+    <SocialMeta title={title} description={description} image={image} type={type} locale={locale} canonical={canonical} />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
