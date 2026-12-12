@@ -76,6 +76,7 @@ export const ui: Record<Locale, Record<string, string>> = {
     "notes.categories": "Categories",
     "notes.recent": "Recent",
     "notes.noNotesYet": "No notes yet.",
+    "notes.inOtherLanguage": "The notes here are written in French: open them →",
     "notes.backToNotes": "← Back to notes",
     // A note Maurice seeded at a domain's adoption, not reviewed yet
     "notes.unreviewed.tag": "to review",
@@ -229,6 +230,7 @@ export const ui: Record<Locale, Record<string, string>> = {
     "notes.categories": "Catégories",
     "notes.recent": "Récentes",
     "notes.noNotesYet": "Aucune note pour le moment.",
+    "notes.inOtherLanguage": "Les notes d'ici sont écrites en anglais : les ouvrir →",
     "notes.backToNotes": "← Retour aux notes",
     "notes.unreviewed.tag": "à relire",
     "notes.unreviewed.title": "Écrite par Maurice, pas encore relue",

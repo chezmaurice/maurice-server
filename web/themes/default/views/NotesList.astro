@@ -16,6 +16,12 @@ const notes = listNotes(locale)
   .filter((n) => isNamedTo(n.data, Astro.locals.owner))
   .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 
+// A garden is one site per language. Empty here and not in the other one, it
+// says so: the notes are a link away, not missing.
+const otherLocale: Locale = locale === "en" ? "fr" : "en";
+const elsewhere = notes.length === 0
+  && listNotes(otherLocale).some((n) => isNamedTo(n.data, Astro.locals.owner));
+
 function isDraft(note: typeof notes[number]) {
   return !isPublic(note.data);
 }
@@ -101,7 +107,9 @@ const recent = notes;
         </section>
       </>
     ) : (
-      <p class="text-muted">{t(locale, "notes.noNotesYet")}</p>
+      elsewhere
+        ? <p class="text-muted"><a href={localizedPath(otherLocale, "/")}>{t(locale, "notes.inOtherLanguage")}</a></p>
+        : <p class="text-muted">{t(locale, "notes.noNotesYet")}</p>
     )}
   </article>
 </Base>

@@ -158,6 +158,14 @@ test("a turn that can write a note is told when, and in whose language", async (
   expect(fr).toContain("garden__update_note it rather than writing a second one");
   expect(fr).toContain("private until they say");
   expect(notesNotice(["garden__create_note"], "de")).toContain('`locale`: "en"');
+  // Where the notes are read, by the name the app gives the place — and that
+  // Carnet is not it (12 December 2026).
+  expect(fr).toContain("« Notes » (« Mes notes »)");
+  expect(fr).toContain("not in Carnet");
+  expect(fr).toContain("check that it exists (garden__list_notes)");
+  const bare = notesNotice(["garden__create_note"], "en");
+  expect(bare).toContain('"Notes" ("My notes")');
+  expect(bare).not.toContain("garden__list_notes");
 });
 
 test("INV-ISO-04 the gateway keeps back from a connected client every tool the server keeps for itself", async () => {

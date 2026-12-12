@@ -242,7 +242,13 @@ export function notesNotice(toolNames: string[], locale: string): string {
     `Only when they ask: never write a note on your own initiative, and never to remember something for yourself. ` +
     `Give it \`locale\`: "${locale === "fr" ? "fr" : "en"}", a short \`id\` in lowercase with hyphens, a plain \`title\`, and no \`flags\` — a note is private until they say they want it public. ` +
     (canUpdate ? `To add to or correct a note that exists, find it (garden__list_notes), read it (garden__get_note) and garden__update_note it rather than writing a second one. ` : "") +
-    `Then tell them, in a line, that it is in their notes and under what title.`
+    `Then tell them, in a line, that it is in their notes and under what title.` +
+    // 12 December 2026: asked for "a recipe book in Carnet", Maurice wrote
+    // notes, sent the member to look for them in Carnet, then described
+    // language sections and category filters that no screen has.
+    `\nWhere they read them: in the Maurice app, under ${locale === "fr" ? "« Notes » (« Mes notes »)" : "\"Notes\" (\"My notes\")"}, which opens their notes as pages. ` +
+    `Carnet is something else — the books, films, series, articles, music, podcasts, games and people they keep, with what they wrote about each — and a note you write does not appear there: when they ask for notes "in Carnet", write the notes and say that they are in their notes, not in Carnet. ` +
+    `If they cannot find a note, ${toolNames.includes("garden__list_notes") ? "check that it exists (garden__list_notes) and " : ""}tell them that place, and no more: you do not see their screen, so do not describe menus, filters or sections you have not been told about, and do not move or rewrite notes to make them appear.`
   );
 }
 
@@ -1221,6 +1227,9 @@ async function* runOpenAIAgentic(
   // before any holding. A turn that reasons is streamed from the first word.
   const holdText = !!turnOpts.extraBody && (provider === "scaleway" || provider === "lyceum") && thinking === false;
   let lastHeldSign = -Infinity;
+  // Whether a round of this turn has already been asked again for opening
+  // with a trail of its own (see stripCounterfeitTrail).
+  let forgedOnce = false;
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     if (signal?.aborted) { yield* reportUsage(); return; }
     // Past the cap: one round to answer, none to look anything else up.
@@ -1240,6 +1249,9 @@ async function* runOpenAIAgentic(
     let content = "";
     // Whether this round's held opening has been let go.
     let released = !holdText;
+    // Whether the round opens with a trail of its own making (see
+    // stripCounterfeitTrail): undecided for its first few characters.
+    let forged: "no" | "maybe" | "yes" = "maybe";
     let toolCalls: OpenAIToolCall[] = [];
     let failed = false;
     const roundOpts = answerOnly
@@ -1249,8 +1261,18 @@ async function* runOpenAIAgentic(
     for await (const ev of openaiTurn(baseUrl, apiKey, model, convo, tools, temperature, roundOpts)) {
       if (ev.type === "text") {
         content += ev.text;
-        if (released) yield { type: "text_delta", text: ev.text };
-        else if (content.length > HELD_OPENING_CHARS) {
+        const was = forged;
+        if (forged === "maybe") forged = counterfeitTrailState(content);
+        if (forged !== "no") {
+          // Held whole until the round ends; a sign of life meanwhile.
+          if (performance.now() - lastHeldSign > 1000) {
+            lastHeldSign = performance.now();
+            yield { type: "thinking" };
+          }
+        } else if (released) {
+          // The few characters held while it could still have been a trail.
+          yield { type: "text_delta", text: was === "maybe" ? content : ev.text };
+        } else if (content.length > HELD_OPENING_CHARS) {
           released = true;
           yield { type: "text_delta", text: content };
         } else if (performance.now() - lastHeldSign > 1000) {
@@ -1289,8 +1311,26 @@ async function* runOpenAIAgentic(
     }
     // Nothing usable from the answer round — it failed, stayed silent, or
     // asked for another tool, which does not run.
+    if (forged === "yes") {
+      console.log(`[claude] counterfeit tool trail from ${provider}/${model} in ${conversationId}, round ${round}${forgedOnce ? " (again: cut)" : ""}`);
+      if (!toolCalls.length && !answerOnly && !forgedOnce) {
+        // Asked again, once, knowing what it did.
+        forgedOnce = true;
+        convo.push({ role: "assistant", content });
+        convo.push({ role: "user", content: COUNTERFEIT_TRAIL_NOTICE });
+        continue;
+      }
+      content = stripCounterfeitTrail(content);
+      released = false;
+    } else if (forged === "maybe") {
+      // A round that ended inside the opening's first characters: plain text.
+      released = !holdText;
+      if (released && content) yield { type: "text_delta", text: content };
+    }
     if (answerOnly && (failed || toolCalls.length || !content)) break;
     if (!toolCalls.length) {
+      // Nothing left once the block is cut: the closing line, not a blank reply.
+      if (forged === "yes" && !content) break;
       if (!released && content) yield { type: "text_delta", text: content };
       yield* reportUsage();
       yield { type: "done", message_id: crypto.randomUUID() };
@@ -1408,11 +1448,54 @@ export function toolTrail(m: { role: string; data?: { tool: string; data: unknow
   return `[Tool results from this turn, for reference in later turns:\n${lines.join("\n")}]`;
 }
 
-/** An assistant turn's text with its trail ahead of it (see above). */
+/** An assistant turn's text with its trail ahead of it (see above). A trail
+ *  the model wrote itself in that text is not one, and is not sent back. */
 function withTrail(m: { role: string; data?: { tool: string; data: unknown }[] | null }, text: string): string {
   const trail = toolTrail(m);
+  if (m.role === "assistant") text = stripCounterfeitTrail(text);
   return trail ? `${trail}\n\n${text}` : text;
 }
+
+// ── A trail the model wrote itself ──────────────────────────────
+//
+// The trail is the server's: it is built from messages.data and is never part
+// of what a model answers. A model that reads it at the head of its earlier
+// turns can take it for the way a turn begins, and open its answer with one —
+// results of calls it did not make. On 9 December 2026 DeepSeek V4.1 Flash,
+// asked where eleven notes had gone, answered three turns running with such a
+// block and no tool call at all: a listing it had not read, eleven notes
+// "moved to English" that never moved, then an apology for having overwritten
+// one of them, which had not happened either. The member read all of it.
+//
+// So an answer that opens with the trail's first words is not shown. The
+// round is asked again once, with a line saying what went wrong; if the model
+// does it again, the block is cut and what follows it is what the member gets.
+
+const TRAIL_OPENING = "[Tool results from this turn";
+
+/** Whether a round's text, as far as it has come, is or may still become a
+ *  counterfeit trail: "no" as soon as it has diverged from the opening. */
+export function counterfeitTrailState(text: string): "no" | "maybe" | "yes" {
+  const head = text.trimStart();
+  if (head.startsWith(TRAIL_OPENING)) return "yes";
+  return TRAIL_OPENING.startsWith(head) ? "maybe" : "no";
+}
+
+/** The text without the trail it opens with, if it opens with one. The block
+ *  ends at its closing bracket before a blank line; a block that never closes
+ *  that way (cut short, or trailed by tool-call markup) takes the rest with it. */
+export function stripCounterfeitTrail(text: string): string {
+  if (counterfeitTrailState(text) !== "yes") return text;
+  const end = /\](?:[ \t]*\n[ \t]*\n|\s*$)/.exec(text);
+  return end ? text.slice(end.index + end[0].length).trimStart() : "";
+}
+
+/** What the model is told when a round is asked again. */
+const COUNTERFEIT_TRAIL_NOTICE =
+  "<system-reminder>Your last message began with a \"[Tool results from this turn…]\" block that you wrote yourself. " +
+  "No tool was called in it, so nothing in that block happened and the member was not shown it. " +
+  "Such blocks are added by the system to past turns; never write one. " +
+  "Answer the member's last message again: call the tools you need for real, or answer without claiming any result or action you did not obtain.</system-reminder>";
 
 /** The history as API messages, plus each one's database id (parallel array)
  *  so the context window can be anchored to a message. Starts at the

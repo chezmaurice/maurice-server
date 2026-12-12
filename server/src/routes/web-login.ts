@@ -6,6 +6,7 @@ import { createBrowserSession, revokeSession, sessionKey, validateSession } from
 import db from "../db";
 import { getUser } from "../services/users";
 import { userLocale } from "../services/i18n";
+import { scanNotes } from "../services/composer/notes";
 
 const webLogin = new Hono();
 
@@ -130,9 +131,29 @@ webLogin.get("/", async (c) => {
   // In the language the member reads in: the garden is one site per locale,
   // English at its root, and a member whose notes are all French landed on an
   // empty garden, their notes one language link away (6 October 2026).
-  const home = userLocale(user.id) === "fr" ? "fr/" : "";
+  //
+  // Where the notes are comes first, though: a member whose phone speaks
+  // English and whose notes are all French was English to this line, and
+  // opened an empty garden with eleven recipes behind it (12 December 2026).
+  const home = gardenHomeLocale(user.id) === "fr" ? "fr/" : "";
   return c.redirect(`/g/${user.username}/${home}${q}`);
 });
+
+/**
+ * The language a member's garden opens in: the one they read in, unless they
+ * have no note in it and some in the other — a garden is one site per
+ * language, and the one to open is the one that has something to show.
+ */
+export function gardenHomeLocale(userId: string): "en" | "fr" {
+  const reads = userLocale(userId) === "fr" ? "fr" : "en";
+  const other = reads === "fr" ? "en" : "fr";
+  let here = 0, there = 0;
+  for (const note of scanNotes(userId).values()) {
+    if (note.locale === reads) here++;
+    else if (note.locale === other) there++;
+  }
+  return here === 0 && there > 0 ? other : reads;
+}
 
 /** The API token a browser session was opened with, if it is one. */
 function sessionTokenId(token: string): string | null {

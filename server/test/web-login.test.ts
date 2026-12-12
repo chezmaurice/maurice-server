@@ -47,6 +47,42 @@ test("English, no choice, or a language the garden has no side for: the root", a
   expect(await land()).toBe("/g/wl-lea/");
 });
 
+// 12 December 2026: a member whose phone speaks English had asked for eleven
+// recipes, written in French as she had asked for them, and opened an empty
+// garden. Where the notes are decides, when the language she reads in has none.
+test("notes in one language only: the garden opens where they are", async () => {
+  const fs = await import("fs");
+  const path = await import("path");
+  const { gardensRoot } = await import("../src/services/gardensRoot");
+  const { invalidateNotes } = await import("../src/services/composer/notes");
+  const notes = path.join(gardensRoot(), "wl-lea", "notes");
+  const write = (locale: string, slug: string) => {
+    fs.mkdirSync(path.join(notes, locale), { recursive: true });
+    fs.writeFileSync(path.join(notes, locale, `${slug}.md`), `---\ntitle: ${slug}\ndate: 2026-12-09\nflags: []\nlocale: ${locale}\n---\n\nBody.\n`);
+    invalidateNotes("wl-lea");
+  };
+  try {
+    write("fr", "moussaka");
+    setLocale("en");
+    expect(await land()).toBe("/g/wl-lea/fr/");
+    setLocale(null);
+    expect(await land("&theme=manuscript")).toBe("/g/wl-lea/fr/?theme=manuscript");
+    // A note in the language she reads in: that side has something to show.
+    write("en", "hello");
+    setLocale("en");
+    expect(await land()).toBe("/g/wl-lea/");
+    setLocale("fr");
+    expect(await land()).toBe("/g/wl-lea/fr/");
+    // And the other way round: French reader, English notes only.
+    fs.rmSync(path.join(notes, "fr"), { recursive: true });
+    invalidateNotes("wl-lea");
+    expect(await land()).toBe("/g/wl-lea/");
+  } finally {
+    fs.rmSync(path.join(gardensRoot(), "wl-lea"), { recursive: true, force: true });
+    invalidateNotes("wl-lea");
+  }
+});
+
 test("a deep link is followed as it is, whatever the language", async () => {
   setLocale("fr");
   expect(await land("&to=%2Fg%2Fwl-lea%2Fnotes%2Fhello")).toBe("/g/wl-lea/notes/hello");
