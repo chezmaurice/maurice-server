@@ -6,6 +6,7 @@ import { slugify } from "../../data-api/services/articleExtract";
 import type { AncillaryResult } from "./ancillary";
 import type { ContactCard } from "./contactAccounts";
 import { LANGUAGE } from "./domainBriefs";
+import { mailNoteFiles } from "./mailNotes";
 import { parseJsonObject } from "./domainMapping";
 import {
   MAX_PER_NOTE, MIN_MESSAGES, UNTRUSTED, bare, displayName, materialBlock, pointer, shortDate, sourcedLine, wordsFor,
@@ -934,18 +935,9 @@ export async function writePerson(ctx: PersonContext, p: Person): Promise<Person
  *  exchanges section. Returns the paths removed or changed. */
 export function eraseMailFiles(garden: GardenRef): string[] {
   const removed: string[] = [];
-  const notes = path.join(garden.root, "notes");
-  for (const locale of fs.existsSync(notes) ? fs.readdirSync(notes) : []) {
-    const dir = path.join(notes, locale);
-    if (!fs.statSync(dir).isDirectory()) continue;
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".md"))) {
-      const file = path.join(dir, f);
-      const p = parseFiche(fs.readFileSync(file, "utf8"));
-      if (p?.frontmatter.meta?.origin === "mail") {
-        fs.rmSync(file, { force: true });
-        removed.push(file);
-      }
-    }
+  for (const file of mailNoteFiles(garden)) {
+    fs.rmSync(file, { force: true });
+    removed.push(file);
   }
   const people = path.join(garden.root, "people");
   for (const locale of fs.existsSync(people) ? fs.readdirSync(people) : []) {

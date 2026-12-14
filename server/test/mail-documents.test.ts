@@ -36,7 +36,8 @@ const ANNA = "md-anna";
 const BOSS = "md-admin";
 const NIGHT = "deepseek-v4-flash-0731";
 const gardenRoot = path.join(GARDENS, ANNA);
-const notesDir = path.join(gardenRoot, "notes", "fr");
+// The digests and the hub: mail/<locale>/, apart from the member's notes.
+const notesDir = path.join(gardenRoot, "mail", "fr");
 const peopleDir = path.join(gardenRoot, "people", "fr");
 
 let material: any[] = [];

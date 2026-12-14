@@ -26,6 +26,20 @@ export function notesDir(): string {
   return path.join(gardenRoot(), "notes");
 }
 
+/** Absolute path to the notes the mail pass wrote (gardens/<member>/mail):
+ *  a digest per thread and their hub, kept apart from the member's own notes
+ *  and served to the garden's owner only (pages/mail/[id].astro). */
+export function mailDir(): string {
+  return path.join(gardenRoot(), "mail");
+}
+
+/** The two folders that hold notes: the member's, and the mail's. */
+export type NoteSection = "notes" | "mail";
+
+export function sectionDir(section: NoteSection = "notes"): string {
+  return section === "mail" ? mailDir() : notesDir();
+}
+
 export interface GardenConfig {
   name: string;
   title: string;

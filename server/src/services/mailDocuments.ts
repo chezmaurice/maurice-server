@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { atomicWrite, autoCommit, dumpFrontmatter, gardenFor, isOpened, parseFiche, type GardenRef } from "../../data-api/services/gardenFiche";
 import { slugify } from "../../data-api/services/articleExtract";
@@ -14,6 +13,7 @@ import { mailToolCall } from "./mailScan";
 import { contactCards, type ContactCard } from "./contactAccounts";
 import { EXCHANGES_SHOWN, consolidate, eraseMailFiles, indexPeopleFiches, resolvePeople, writePerson, type Exchanges } from "./mailPeople";
 import { indexGardenPaths, unindexGardenPath } from "../../data-api/services/gardenIndex";
+import { mailNoteFile, mailNoteFiles, mailNoteWebPath, migrateMailNotes, trackedPaths } from "./mailNotes";
 import { getModel } from "./models";
 import { getUser } from "./users";
 
@@ -26,7 +26,8 @@ import { getUser } from "./users";
 // when, who they are, what is going on, what was promised, what is left
 // open) and **a digest per thread** (a dated timeline, the decisions, the
 // open questions), written as **drafts in the member's own garden** —
-// notes under a hub "My mail", tagged, private by construction, marked
+// notes of their own folder, `mail/<locale>/` (services/mailNotes.ts), under
+// a hub "My mail", tagged, private by construction, marked
 // `meta.opened: false` and `meta.author: maurice` like the domain seeding
 // (services/domainSeeding.ts), with a "where it comes from" section and a
 // disclaimer the member reads on the page: part of this was written by a
@@ -456,13 +457,10 @@ function renderThread(text: string, g: Group, w: Words, locale: string, labels: 
 
 // ── The garden ───────────────────────────────────────────────────────────
 
-function noteWebPath(username: string, locale: string, slug: string): string {
-  return `/g/${username}${locale === "en" ? "" : `/${locale}`}/notes/${slug}`;
-}
-
-function noteFile(garden: GardenRef, locale: string, slug: string): string {
-  return path.join(garden.root, "notes", locale, `${slug}.md`);
-}
+// The digests and the hub live in `mail/<locale>/`, apart from the notes the
+// member writes (services/mailNotes.ts).
+const noteWebPath = mailNoteWebPath;
+const noteFile = mailNoteFile;
 
 function provenance(w: Words, msgs: MaterialMessage[], model: string, locale: string, now: Date, labels: Map<string, string>): string {
   const lines = msgs.map((m) => `- ${pointer(m, locale, labels)}`);
@@ -619,6 +617,9 @@ async function documentsPass(memberId: string, d: MailDocumentsDeps): Promise<Do
 
   const garden = gardenFor(memberId);
   if (!garden) return fail("failed", "the member has no notes");
+  // What an earlier version left in `notes/` is moved first: a digest looked
+  // for in `mail/` and not found would be taken for one the member threw away.
+  migrateMailNotes(memberId);
   const locale = memberLocale(memberId);
   const language = LANGUAGE[locale] ?? "English";
   const w = wordsFor(locale);
@@ -919,16 +920,7 @@ export function syncCorpus(memberId: string, files: string[]): void {
 export function indexMailFiles(memberId: string): number {
   const garden = gardenFor(memberId);
   if (!garden) return 0;
-  const files: string[] = [];
-  const notes = path.join(garden.root, "notes");
-  for (const locale of fs.existsSync(notes) ? fs.readdirSync(notes) : []) {
-    const dir = path.join(notes, locale);
-    if (!fs.statSync(dir).isDirectory()) continue;
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".md"))) {
-      const file = path.join(dir, f);
-      if (parseFiche(fs.readFileSync(file, "utf8"))?.frontmatter.meta?.origin === "mail") files.push(file);
-    }
-  }
+  const files: string[] = mailNoteFiles(garden);
   const people = path.join(garden.root, "people");
   for (const locale of fs.existsSync(people) ? fs.readdirSync(people) : []) {
     const dir = path.join(people, locale);
@@ -946,15 +938,6 @@ export function indexMailFiles(memberId: string): number {
 }
 
 // ── Erasing ──────────────────────────────────────────────────────────────
-
-/** The paths of a list that git tracks in the garden's repo — all of them
- *  when the garden is not a repo (autoCommit then does nothing anyway). */
-function trackedPaths(garden: GardenRef, paths: string[]): string[] {
-  const r = spawnSync("git", ["ls-files", "-z", "--", ...paths], { cwd: garden.root });
-  if (r.status !== 0) return paths;
-  const known = new Set(String(r.stdout).split("\0").filter(Boolean).map((p) => path.resolve(garden.root, p)));
-  return paths.filter((p) => known.has(path.resolve(p)));
-}
 
 /** Remove everything the mail pass wrote in a member's garden — the notes,
  *  the fiches it created, the mail fragments on the member's own fiches —

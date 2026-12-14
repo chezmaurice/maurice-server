@@ -1,6 +1,6 @@
 ---
 title: The site
-date: '2026-12-12'
+date: '2026-12-14'
 flags: []
 locale: en
 description: 'The Astro renderer: per-request theme engine, content collections, wiki-links,
@@ -39,6 +39,7 @@ Collections are read straight from the member's notes (`web/src/lib/content-fs.t
 
 - **notes**, **blog**, **essays** (MDX), **pages**
 - **resources**: books, articles, movies, series, podcasts, games, music (albums; `/resources/music`, `/fr/trouvailles/musique`), people — the *cards*
+- **mail** — the notes the mail pass writes (a digest per thread, their hub; `mail/<locale>/`, since 14 December 2026): a note's page at `/mail/<slug>` (`/fr/mail/<slug>`), rendered by the note view among its own (the hub lists the digests, a digest leads back to the hub), **served to the garden's owner only** whatever its flags say, absent from the list of notes and from the navigation, found by the owner's search, and never part of a published build. The toolbar offers no publishing there; keeping and throwing away work as on a note
 - **fiches** — the working faces (`<slug>-fiche.md`), rendered on the member's private view of their site with everything the fiche knows about itself (provider metadata, fragments, résonances); left out of the production build. What a member keeps is fiches and cards too, not only notes — the list of everything is built a page at a time.
 
 A note Maurice wrote at a domain's adoption and the owner has not reviewed yet (`meta.opened: false` in its frontmatter, see [[maurice-knowledge]]) opens on a **banner** — *Written by Maurice, not reviewed yet · From 16 conversations, with deepseek-v4-flash-0731* — with, for the owner, the two gestures that are not the toolbar's: **Keep** (`POST /api/v1/garden-tools/review-note`, the mark goes and the banner fades) and **Throw away** (the toolbar's delete, then back to the notes index; correcting is the toolbar's *Edit*). The notes index and a MOC's child list show *to review* beside such a note. Both are in the default theme's `NoteDetail` and `NotesList`, which every shipped theme inherits; a non-owner sees the banner without the buttons.

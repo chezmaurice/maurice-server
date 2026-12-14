@@ -11,7 +11,7 @@ import { sanitizeHtml } from "@app/lib/sanitize";
 import fs from "node:fs";
 import path from "node:path";
 import { scanSubtree, countNodes } from "@app/lib/subtree-scan";
-import { notesDir } from "@app/lib/garden";
+import { sectionDir, type NoteSection } from "@app/lib/garden";
 import { listNotes } from "@app/lib/notes-fs";
 import SubtreeViz from "@app/components/SubtreeViz.astro";
 import { excerpt } from "@app/lib/excerpt";
@@ -27,8 +27,12 @@ const { note, locale = "en" } = Astro.props;
 // either way.
 const contentHtml: string = note.html ?? (await renderEntry(note));
 
+// A note of the mail's (gardens/<member>/mail/, pages/mail/[id].astro) is a
+// note among its own: its hub, its siblings and its address are the mail's.
+const section: NoteSection = note.collection === "mail" ? "mail" : "notes";
+
 // Read fragments from _fragments/ directory next to the parent note
-const contentBase = notesDir();
+const contentBase = sectionDir(section);
 const parentDir = path.join(contentBase, note.id);
 const fragmentsDir = path.join(parentDir, "_fragments");
 
@@ -52,7 +56,7 @@ function parseFragments(dir: string): Fragment[] {
 }
 
 const fragments = parseFragments(fragmentsDir);
-const alternatePath = await getAlternateContentPath("notes", note.data.translationKey, locale);
+const alternatePath = section === "mail" ? null : await getAlternateContentPath("notes", note.data.translationKey, locale);
 const isDream = note.data.tags?.some((t: string) => t.toLowerCase() === "rêve");
 // A note Maurice seeded at a domain's adoption carries `meta.opened: false`
 // — the unopened-fiche convention — until its owner keeps it (the mark goes),
@@ -78,7 +82,7 @@ const withBase = (p?: string) =>
   p && p.startsWith("/") && !p.startsWith(gardenBase + "/") ? `${gardenBase}${p}` : p;
 // A reader is told only of the maps they may see: a private map's title,
 // description and picture stay out of the pages around it.
-const allMocs = listNotes(locale).filter((n) => isMocFlag(n.data) && isNamedTo(n.data, Astro.locals.owner));
+const allMocs = listNotes(locale, section).filter((n) => isMocFlag(n.data) && isNamedTo(n.data, Astro.locals.owner));
 const mocMeta: Record<string, { title: string; description?: string; image?: string }> = {};
 for (const moc of allMocs) {
   const slug = stripLocalePrefix(moc.id);
@@ -95,7 +99,7 @@ let childNotes: any[] = [];
 const childSlugs = new Set<string>();
 if (isMocFlag(note.data) && note.body) {
   const slugs = [...note.body.matchAll(WIKI_RE)].map(m => m[1]);
-  const allNotes = listNotes(locale).filter(
+  const allNotes = listNotes(locale, section).filter(
     (n) => !isMocFlag(n.data) && isNamedTo(n.data, Astro.locals.owner)
   );
   const notesBySlug = new Map(allNotes.map(n => [stripLocalePrefix(n.id), n]));
@@ -137,7 +141,7 @@ for (const moc of allMocs) {
 }
 
 // Subtree visualization for MOCs
-const subtree = isMocFlag(note.data) ? scanSubtree(thisSlug, locale as string, Astro.locals.owner) : null;
+const subtree = isMocFlag(note.data) ? scanSubtree(thisSlug, locale as string, Astro.locals.owner, section) : null;
 const subtreeNodeCount = subtree ? countNodes(subtree) : 0;
 
 // Journal/dream MoCs show date cards instead of icons
@@ -164,7 +168,7 @@ const cspNonce = Astro.locals.cspNonce;
   <article {...(isEncrypted(note.data) ? {"data-private": ""} : {})} {...(isDream ? {"data-dream": ""} : {})}>
     {parentNote && (
       <nav class="breadcrumb">
-        <a href={localizedPath(locale, `/notes/${stripLocalePrefix(parentNote.id)}`)}>← {parentNote.data.title}</a>
+        <a href={localizedPath(locale, `/${section}/${stripLocalePrefix(parentNote.id)}`)}>← {parentNote.data.title}</a>
       </nav>
     )}
 
@@ -228,7 +232,8 @@ const cspNonce = Astro.locals.cspNonce;
             try {
               const res = await call("delete-note");
               if (!res.ok) throw new Error((await res.json()).error || res.statusText);
-              location.href = location.pathname.replace(/\/notes\/[^/]+\/?$/, "/notes");
+              // A note of the mail's has no list page of its own: back to the notes.
+              location.href = location.pathname.replace(/\/(notes|mail)\/[^/]+\/?$/, "/notes");
             } catch (err) { status.textContent = String(err); btn.disabled = false; }
           });
         })();
@@ -279,7 +284,7 @@ const cspNonce = Astro.locals.cspNonce;
               {Astro.locals.owner && isBacklog && (
                 <span class="drag-handle" draggable="true" title="Drag to reorder">⠿</span>
               )}
-              <a href={localizedPath(locale, `/notes/${stripLocalePrefix(child.id)}`)} class="child-link">
+              <a href={localizedPath(locale, `/${section}/${stripLocalePrefix(child.id)}`)} class="child-link">
                 {isJournalMoc && child.data.date ? (() => {
                   const dc = dateCard(new Date(child.data.date));
                   return (
@@ -318,7 +323,7 @@ const cspNonce = Astro.locals.cspNonce;
             <ul class="child-notes__list done-notes" id="done-list">
               {doneNotes.map((child, i) => (
                 <li data-slug={stripLocalePrefix(child.id)} data-order={child.data.order ?? ""} data-done-index={i} hidden={i >= 5} data-archived={hasFlag(child.data, "archived") ? "true" : undefined}>
-                  <a href={localizedPath(locale, `/notes/${stripLocalePrefix(child.id)}`)} class="child-link">
+                  <a href={localizedPath(locale, `/${section}/${stripLocalePrefix(child.id)}`)} class="child-link">
                     {child.data.icon && (
                       <span class="child-link__icon">
                         <LucideIcon name={child.data.icon} size={36} />
@@ -649,7 +654,9 @@ const cspNonce = Astro.locals.cspNonce;
     )}
 
     <footer>
-      <p><a href={localizedPath(locale, "/notes")}>{t(locale, "notes.backToNotes")}</a></p>
+      {section === "mail" && parentNote
+        ? <p><a href={localizedPath(locale, `/mail/${stripLocalePrefix(parentNote.id)}`)}>← {parentNote.data.title}</a></p>
+        : <p><a href={localizedPath(locale, "/notes")}>{t(locale, "notes.backToNotes")}</a></p>}
     </footer>
   </article>
 </Base>

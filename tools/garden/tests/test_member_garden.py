@@ -65,3 +65,21 @@ def test_inv_iso_04_an_unreadable_database_is_a_refusal_and_is_not_remembered(ho
         g._garden_member()
     monkeypatch.setattr(g, "_MAURICE_DB", household)
     assert g._garden_member() == "anna"
+
+
+def test_a_note_of_the_mail_is_found_by_its_id(household, as_member, tmp_path, monkeypatch):
+    """The mail's notes live in mail/<locale>/ (server/src/services/mailNotes.ts):
+    a name not among the member's notes is looked up there, and nowhere else."""
+    monkeypatch.setattr(g, "GARDENS_ROOT", tmp_path / "gardens")
+    as_member("m-anna")
+    root = tmp_path / "gardens" / "anna"
+    (root / "notes" / "fr").mkdir(parents=True)
+    (root / "mail" / "fr").mkdir(parents=True)
+    (root / "notes" / "fr" / "a-moi.md").write_text("---\ntitle: A\n---\n")
+    (root / "mail" / "fr" / "jeudi.md").write_text("---\ntitle: Jeudi\n---\n")
+    assert g._resolve_note_path("a-moi", "fr") == root / "notes" / "fr" / "a-moi.md"
+    assert g._resolve_note_path("jeudi", "fr") == root / "mail" / "fr" / "jeudi.md"
+    # A new note is created among the notes; another locale's mail is not this one's.
+    assert g._resolve_note_path("nouvelle", "fr") == root / "notes" / "fr" / "nouvelle.md"
+    assert g._resolve_note_path("jeudi", "en") == root / "notes" / "en" / "jeudi.md"
+    assert g._corpus_source_for(root / "mail" / "fr" / "jeudi.md") == "garden-cards"

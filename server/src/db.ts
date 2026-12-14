@@ -1487,7 +1487,8 @@ db.run(`
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_domain_proposals_member ON domain_proposals(member_id, state)`);
 // The mail's thread digests a proposal carries beside its conversations
-// (27 September 2026): garden-relative note paths, `notes/<locale>/<slug>.md`.
+// (27 September 2026): garden-relative note paths, `mail/<locale>/<slug>.md`
+// (`notes/…` until 14 December 2026, rewritten by services/mailNotes.ts).
 try { db.run(`ALTER TABLE domain_proposals ADD COLUMN mail_json TEXT NOT NULL DEFAULT '[]'`); } catch {}
 
 // The thread digests a domain reads (services/domainMail.ts): those of the

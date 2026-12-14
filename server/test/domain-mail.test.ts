@@ -77,7 +77,7 @@ async function mapMail(_member: string, threads: Array<{ path: string; title: st
 }
 
 function digest(member: string, slug: string, title: string, dates: string[]) {
-  const dir = join(GARDENS, member, "notes", "fr");
+  const dir = join(GARDENS, member, "mail", "fr");
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, `${slug}.md`),
@@ -136,14 +136,14 @@ beforeEach(() => {
 test("a digest is read for its title, what it is about, and the dates of its timeline", () => {
   digest(MAILY, "copro-roi", "Copro ROI amendé", ["2026-02-10", "2026-02-11", "2026-05-03"]);
   const [t] = mail.listMailThreads(MAILY);
-  expect(t!.path).toBe("notes/fr/copro-roi.md");
+  expect(t!.path).toBe("mail/fr/copro-roi.md");
   expect(t!.title).toBe("Copro ROI amendé");
   expect(t!.dates).toEqual(["2026-02-10", "2026-02-11", "2026-05-03"]); // not the note's own date
   expect(t!.about).toBe("Copro ROI amendé, en détail."); // the pointers stripped
   // Not a thread: a person's fiche, a plain note.
   expect(mail.parseThread("---\ntitle: X\nmeta:\n  origin: mail\n  kind: person\n---\n\n- 2026-01-01 — x", "a.md", "/a.md")).toBeNull();
   expect(mail.parseThread("# no frontmatter", "b.md", "/b.md")).toBeNull();
-  const ex = mail.mailExcerpt(MAILY, "notes/fr/copro-roi.md")!;
+  const ex = mail.mailExcerpt(MAILY, "mail/fr/copro-roi.md")!;
   expect(ex).toContain('Mail thread "Copro ROI amendé" (2026-02-10 → 2026-05-03)');
   expect(ex).toContain("## Chronologie");
   expect(ex).not.toContain("maurice-mail:");

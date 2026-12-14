@@ -22,7 +22,7 @@ import {
 } from "@astrojs/markdown-remark";
 import remarkCrossRef from "@app/plugins/remark-cross-ref.mjs";
 import { sanitizeNotePlugins } from "@app/lib/sanitize";
-import { notesDir } from "@app/lib/garden";
+import { sectionDir, type NoteSection } from "@app/lib/garden";
 
 export interface NoteData {
   title: string;
@@ -46,7 +46,9 @@ export interface NoteEntry {
   id: string;
   /** slug only (no locale prefix). */
   slug: string;
-  collection: "notes";
+  /** "notes", or "mail" for a note the mail pass wrote: same shape, its own
+   *  folder (`mail/<locale>/`) and its own address (`/mail/<slug>`). */
+  collection: NoteSection;
   data: NoteData;
   /** Raw markdown body (frontmatter stripped). */
   body: string;
@@ -92,14 +94,15 @@ function parseNote(text: string, id: string): { data: NoteData; body: string } |
   return { data, body };
 }
 
-/** Absolute path to a locale's notes directory (gardens/<member>/notes/<locale>). */
-function localeDir(locale: string): string {
-  return path.join(notesDir(), locale);
+/** Absolute path to a locale's notes directory (gardens/<member>/notes/<locale>,
+ *  or gardens/<member>/mail/<locale> for the mail's notes). */
+function localeDir(locale: string, section: NoteSection = "notes"): string {
+  return path.join(sectionDir(section), locale);
 }
 
 /** Absolute path of a note's file. */
-export function noteFilePath(locale: string, slug: string): string {
-  return path.join(localeDir(locale), `${slug}.md`);
+export function noteFilePath(locale: string, slug: string, section: NoteSection = "notes"): string {
+  return path.join(localeDir(locale, section), `${slug}.md`);
 }
 
 /**
@@ -107,8 +110,8 @@ export function noteFilePath(locale: string, slug: string): string {
  * directory fresh on every call so an MCP edit is visible immediately. A note
  * that fails to parse is skipped, not fatal.
  */
-export function listNotes(locale: string): NoteEntry[] {
-  const dir = localeDir(locale);
+export function listNotes(locale: string, section: NoteSection = "notes"): NoteEntry[] {
+  const dir = localeDir(locale, section);
   let files: string[];
   try {
     files = fs.readdirSync(dir);
@@ -131,7 +134,7 @@ export function listNotes(locale: string): NoteEntry[] {
       console.warn(`[notes-fs] skipping unparseable note: ${id}`);
       continue;
     }
-    out.push({ id, slug, collection: "notes", data: parsed.data, body: parsed.body });
+    out.push({ id, slug, collection: section, data: parsed.data, body: parsed.body });
   }
   return out;
 }
@@ -146,8 +149,8 @@ export function listAllNotes(): NoteEntry[] {
  * or unparseable. `fileURL` is passed to the markdown processor so remarkCrossRef
  * can detect the locale from the path.
  */
-export async function getNote(locale: string, slug: string): Promise<NoteEntry | null> {
-  const file = path.join(localeDir(locale), `${slug}.md`);
+export async function getNote(locale: string, slug: string, section: NoteSection = "notes"): Promise<NoteEntry | null> {
+  const file = path.join(localeDir(locale, section), `${slug}.md`);
   let text: string;
   try {
     text = fs.readFileSync(file, "utf8");
@@ -161,7 +164,7 @@ export async function getNote(locale: string, slug: string): Promise<NoteEntry |
   return {
     id,
     slug,
-    collection: "notes",
+    collection: section,
     data: parsed.data,
     body: parsed.body,
     html: code,

@@ -230,14 +230,18 @@ function noteWebPath(username: string, locale: string, slug: string): string {
   return `/g/${username}${locale === "en" ? "" : `/${locale}`}/notes/${slug}`;
 }
 
-/** A slug no note of the garden holds yet, in any locale. */
+/** A slug no note of the garden holds yet, in any locale — among the
+ *  member's notes or the mail's (`mail/`, services/mailNotes.ts): a wiki-link
+ *  resolves by file name, so the two folders share their names. */
 export function freeSlug(garden: GardenRef, base: string, taken: Set<string>): string {
   const exists = (slug: string) => {
     if (taken.has(slug)) return true;
-    const notes = path.join(garden.root, "notes");
-    if (!fs.existsSync(notes)) return false;
-    for (const locale of fs.readdirSync(notes)) {
-      for (const ext of [".md", ".mdx"]) if (fs.existsSync(path.join(notes, locale, slug + ext))) return true;
+    for (const folder of ["notes", "mail"]) {
+      const root = path.join(garden.root, folder);
+      if (!fs.existsSync(root)) continue;
+      for (const locale of fs.readdirSync(root)) {
+        for (const ext of [".md", ".mdx"]) if (fs.existsSync(path.join(root, locale, slug + ext))) return true;
+      }
     }
     return false;
   };

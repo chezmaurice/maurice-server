@@ -32,7 +32,7 @@ import path from "node:path";
 import { createMarkdownProcessor, parseFrontmatter, type MarkdownProcessor } from "@astrojs/markdown-remark";
 import remarkCrossRef from "@app/plugins/remark-cross-ref";
 import { sanitizeNotePlugins } from "@app/lib/sanitize";
-import { gardenRoot } from "@app/lib/garden";
+import { gardenRoot, type NoteSection } from "@app/lib/garden";
 import { listAllNotes, listNotes, noteFilePath } from "@app/lib/notes-fs";
 
 export interface Entry {
@@ -190,10 +190,11 @@ function fiches(): Entry[] {
 }
 
 /** Notes keep their own reader — the one that has served the garden all along. */
-function notes(): Entry[] {
-  return listAllNotes().map((n) => ({
-    id: n.id, slug: n.slug, collection: "notes", data: n.data as Record<string, any>,
-    body: n.body, filePath: noteFilePath(n.data.locale as string, n.slug),
+function notes(section: NoteSection = "notes"): Entry[] {
+  const all = section === "notes" ? listAllNotes() : [...listNotes("en", section), ...listNotes("fr", section)];
+  return all.map((n) => ({
+    id: n.id, slug: n.slug, collection: section, data: n.data as Record<string, any>,
+    body: n.body, filePath: noteFilePath(n.data.locale as string, n.slug, section),
   }));
 }
 
@@ -209,6 +210,9 @@ export async function getCollection(
 ): Promise<Entry[]> {
   let all: Entry[];
   if (name === "notes") all = notes();
+  // The notes the mail pass wrote (gardens/<member>/mail/): the owner's alone,
+  // and only the mail's own pages ask for them.
+  else if (name === "mail") all = notes("mail");
   else if (name === "fiches") all = fiches();
   else {
     const dir = DIRS[name];

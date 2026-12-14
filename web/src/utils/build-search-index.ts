@@ -72,6 +72,23 @@ export async function buildSearchIndex(locale: Locale, owner = false): Promise<S
     });
   }
 
+  // The mail's notes (gardens/<member>/mail/): the owner's alone, found by
+  // the same search as their notes, at their own address.
+  if (owner) {
+    for (const note of listNotes(locale, "mail")) {
+      entries.push({
+        id: note.id,
+        title: note.data.title,
+        collection: "notes",
+        tags: note.data.tags,
+        description: note.data.description,
+        url: localizedPath(locale, `/mail/${stripLocalePrefix(note.id)}`),
+        public: false,
+        isMoc: isMocFlag(note.data),
+      });
+    }
+  }
+
   // Resource collections
   const resourceCollections = ["books", "articles", "podcasts", "movies", "games", "music", "series", "people"] as const;
   for (const col of resourceCollections) {

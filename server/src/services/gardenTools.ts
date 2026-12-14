@@ -32,6 +32,9 @@ const REPO_ROOT = path.resolve(import.meta.dir, "../../..");
 
 const URL_PREFIX_MAP: Record<string, string> = {
   blog: "blog", essays: "essays", essais: "essays", notes: "notes",
+  // The mail's notes (services/mailNotes.ts): notes in every gesture but
+  // one — they are never published.
+  mail: "mail",
 };
 
 const RESOURCE_PREFIX_MAP: Record<string, string> = {
@@ -140,7 +143,7 @@ function resolveUnchecked(garden: GardenRef, rawPath: string): ContentFile | nul
   const dir = path.join(contentRoot, collection, locale);
   let filePath = path.join(dir, `${id}.md`);
   if (!fs.existsSync(filePath)) filePath = path.join(dir, `${id}.mdx`); // essays
-  return fs.existsSync(filePath) ? { filePath, isNotes: collection === "notes", collection } : null;
+  return fs.existsSync(filePath) ? { filePath, isNotes: collection === "notes" || collection === "mail", collection } : null;
 }
 
 /** A path the client handed back (social publish) is only usable inside the garden. */
@@ -215,14 +218,15 @@ export function publicState(garden: GardenRef, urlPath: string): { file: string;
   const found = resolveContentFile(garden, urlPath);
   // Standalone pages have no publication state — their route renders them
   // either way — so the toggle stays hidden there.
-  if (!found || found.collection === "pages") return null;
+  // Nor do the mail's notes: only their owner is ever served them.
+  if (!found || found.collection === "pages" || found.collection === "mail") return null;
   const flags = parseFlagsArray(fs.readFileSync(found.filePath, "utf-8"));
   return { file: found.filePath, public: flags.includes("public") };
 }
 
 export function togglePublic(garden: GardenRef, urlPath: string): { file: string; public: boolean } | null {
   const found = resolveContentFile(garden, urlPath);
-  if (!found) return null;
+  if (!found || found.collection === "mail") return null;
   const { content, enabled } = toggleFlag(fs.readFileSync(found.filePath, "utf-8"), "public");
   atomicWrite(found.filePath, content);
   autoCommit(garden, [found.filePath], `Set public ${enabled ? "on" : "off"}: ${path.basename(found.filePath)}`);
@@ -340,8 +344,8 @@ export function deleteNote(garden: GardenRef, urlPath: string): { deleted: strin
   // A wiki-link alone on its line is an index entry and goes with the note; an
   // inline mention is prose and is left for its author to deal with.
   const linkLine = new RegExp(`^\\[\\[${noteId}(\\|[^\\]]*)?\\]\\]\\s*\\n?`, "gm");
-  for (const locale of ["en", "fr"]) {
-    const dir = path.join(garden.root, "notes", locale);
+  for (const [folder, locale] of [["notes", "en"], ["notes", "fr"], ["mail", "en"], ["mail", "fr"]] as const) {
+    const dir = path.join(garden.root, folder, locale);
     if (!fs.existsSync(dir)) continue;
     for (const file of fs.readdirSync(dir)) {
       if (!file.endsWith(".md") && !file.endsWith(".mdx")) continue;

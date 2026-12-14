@@ -1,0 +1,19 @@
+---
+// A note the mail pass wrote — a thread's digest, or the hub that lists them
+// (gardens/<member>/mail/<locale>/<slug>.md). The same page as a note, with
+// one difference: it is served to the garden's owner and to nobody else,
+// whatever its flags say. Nothing of `mail/` is ever part of a published
+// site — a static build is handed no path at all.
+import NoteDetail from "../../components/NoteDetail.astro";
+import { getNote } from "../../lib/notes-fs";
+
+export const prerender = process.env.WEB_SSR !== "1";
+
+export async function getStaticPaths() {
+  return [];
+}
+
+const note = Astro.locals.owner ? await getNote("en", Astro.params.id!, "mail") : null;
+if (!note) return new Response("Not found", { status: 404 });
+---
+<NoteDetail note={note} locale="en" />

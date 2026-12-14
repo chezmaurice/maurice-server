@@ -550,7 +550,10 @@ class SqliteVecStore:
         sql = (
             "SELECT c.unit_key, v.embedding "
             "FROM chunks c JOIN vec_chunks v ON v.rowid = c.id "
-            "WHERE c.source_type = 'note' "
+            # The mail's digests live in <member>/mail/ since 14 December 2026,
+            # where the cards' source indexes them; those an earlier version
+            # left among the notes are still notes until they are moved.
+            "WHERE c.source_type IN ('note', 'card') "
             "AND json_extract(c.payload, '$.origin') = ? AND json_extract(c.payload, '$.kind') = ?"
         )
         with self._lock:

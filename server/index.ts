@@ -57,6 +57,7 @@ import { localiseRemoteImages } from "./src/services/gardenImages";
 import { scheduleDocsRefresh } from "./src/services/mauriceDocsRefresh";
 import { loadProviderPlugins } from "./src/services/providerPluginLoader";
 import { scheduleCorpusNightly } from "./src/services/corpusNightly";
+import { migrateAllMailNotes } from "./src/services/mailNotes";
 import { retryPendingErasures } from "./src/services/memberErase";
 import { scheduleMailNightly } from "./src/services/mailScan";
 import { scheduleDomainBriefsNightly } from "./src/services/domainBriefs";
@@ -247,6 +248,16 @@ scheduleDocsRefresh();
 // walk of the garden: look for them once the server is up, then daily, and
 // say so (see services/strayLinks.ts).
 scheduleGardenLinkSweep();
+// The mail's notes an earlier version wrote among the member's own move to
+// their folder, `mail/` — once the gateway has had time to come up, for the
+// corpus to follow (see services/mailNotes.ts).
+setTimeout(() => {
+  try {
+    migrateAllMailNotes();
+  } catch (err) {
+    console.error("[mail] notes migration failed:", (err as Error).message);
+  }
+}, 45_000).unref?.();
 // An erasure whose index step found the gateway down is finished here, once
 // it has had time to come up (see services/memberErase.ts).
 setTimeout(() => {

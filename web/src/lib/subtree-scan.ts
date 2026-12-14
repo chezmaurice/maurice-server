@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { notesDir } from "./garden";
+import { sectionDir, type NoteSection } from "./garden";
 // @ts-ignore — a plain .mjs remark plugin, with no types of its own
 import { resolveWikiTarget } from "../plugins/remark-cross-ref.mjs";
 
@@ -73,9 +73,10 @@ function buildNode(
   contentBase: string,
   visited: Set<string>,
   owner: boolean,
+  section: NoteSection = "notes",
 ): SubtreeNode | null {
   if (visited.has(slug)) {
-    return { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, children: [] };
+    return { slug, title: slug, isMoc: false, url: `/${locale}/${section}/${slug}`, children: [] };
   }
   visited.add(slug);
 
@@ -85,7 +86,7 @@ function buildNode(
     // links resolve it (the mail index lists the people's fiches, which live
     // in people/). Its address is that collection's, its title its own.
     const elsewhere = resolveWikiTarget(slug, locale, path.join(contentBase, locale, `${slug}.md`));
-    if (elsewhere && elsewhere.hit.collection !== "notes") {
+    if (elsewhere && elsewhere.hit.collection !== section) {
       let title = slug;
       let flags: string[] = [];
       try {
@@ -101,13 +102,13 @@ function buildNode(
     }
     // A name that leads nowhere is still a name the owner wrote.
     if (!owner) return null;
-    return { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, missing: true, children: [] };
+    return { slug, title: slug, isMoc: false, url: `/${locale}/${section}/${slug}`, missing: true, children: [] };
   }
 
   const raw = fs.readFileSync(filePath, "utf-8");
   const parsed = parseFrontmatter(raw);
   if (!parsed) {
-    return owner ? { slug, title: slug, isMoc: false, url: `/${locale}/notes/${slug}`, children: [] } : null;
+    return owner ? { slug, title: slug, isMoc: false, url: `/${locale}/${section}/${slug}`, children: [] } : null;
   }
 
   const { fm, body } = parsed;
@@ -119,7 +120,7 @@ function buildNode(
     title: fm.title,
     isMoc: fm.isMoc,
     icon: fm.icon,
-    url: `/${locale}/notes/${slug}`,
+    url: `/${locale}/${section}/${slug}`,
     children: [],
   };
 
@@ -131,7 +132,7 @@ function buildNode(
       if (!childSlugs.includes(m[1])) childSlugs.push(m[1]);
     }
     node.children = childSlugs
-      .map((s) => buildNode(s, locale, contentBase, visited, owner))
+      .map((s) => buildNode(s, locale, contentBase, visited, owner, section))
       .filter((n): n is SubtreeNode => n !== null);
   }
 
@@ -139,10 +140,10 @@ function buildNode(
 }
 
 /** `owner`: the garden's owner is reading; anyone else gets the published part of the tree. */
-export function scanSubtree(rootSlug: string, locale: string, owner = false): SubtreeNode | null {
-  const contentBase = notesDir();
+export function scanSubtree(rootSlug: string, locale: string, owner = false, section: NoteSection = "notes"): SubtreeNode | null {
+  const contentBase = sectionDir(section);
   if (!resolveFile(contentBase, locale, rootSlug)) return null;
-  return buildNode(rootSlug, locale, contentBase, new Set(), owner);
+  return buildNode(rootSlug, locale, contentBase, new Set(), owner, section);
 }
 
 export function countNodes(node: SubtreeNode): number {

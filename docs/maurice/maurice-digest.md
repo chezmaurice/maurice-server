@@ -1,6 +1,6 @@
 ---
 title: Maurice — the digest
-date: '2026-12-12'
+date: '2026-12-14'
 flags: []
 locale: en
 description: 'The system documentation condensed to what a user needs: everything
@@ -20,7 +20,7 @@ covers:
   maurice-carnet: '2026-12-10'
   maurice-chat: '2026-12-10'
   maurice-composer: '2026-12-01'
-  maurice-data-model: '2026-12-09'
+  maurice-data-model: '2026-12-14'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
   maurice-files: '2026-11-28'
@@ -29,8 +29,8 @@ covers:
   maurice-personas-hats: '2026-09-19'
   maurice-server: '2026-12-12'
   maurice-shared-gardens: '2026-11-29'
-  maurice-tools: '2026-12-12'
-  maurice-web-garden: '2026-12-12'
+  maurice-tools: '2026-12-14'
+  maurice-web-garden: '2026-12-14'
 ---
 
 # Maurice — the digest
@@ -275,7 +275,7 @@ Each member has folders and files (5 GB each), in **Settings**: text, images, PD
 - **What you can ask:** find a message, read it, read an attachment (text, PDF, Word, OpenDocument; scanned pages and photos transcribed by a vision model, read once and cached — a PDF whose own text is unreadable noise counts as a scan), everything exchanged with a person or a domain, who writes most.
 - **For free, without a model:** when a mailbox is added and each night, Maurice walks the **headers only** into a private store and sorts bulk mail from correspondence.
 - **Reading on consent:** the mailbox's card in *Settings → Mail* shows what reading would take (messages, time — never money). **Yes** is given per mailbox and can be withdrawn. The default is an **overview** — the people the member really corresponds with and the last 90 days — and the member may read further back (5 or 10 years, everything). Reading runs at night, or at once with *Read now*.
-- **What it writes:** under a **My mail** hub in the member's notes, marked as written by Maurice and not reviewed: **person fiches** (relationship, what was promised, what is open, the exchanges) and **thread digests** (timeline, decisions, open questions), each line linked to its source message, in the language of the mail. A note thrown away is never written again. **Forget** erases a mailbox's store and what was written from it.
+- **What it writes:** marked as written by Maurice and not reviewed: **person fiches** (relationship, what was promised, what is open, the exchanges), among the member's people, and **thread digests** (timeline, decisions, open questions), in a folder of their own (`mail/`), apart from the notes the member writes and never listed among them — the app's garden list shows one entry, the **My mail** hub, which leads to all of them. Each line is linked to its source message, in the language of the mail. A note thrown away is never written again. The digests' pages are the owner's alone: they cannot be published or shared, and Maurice still finds and reads them. **Forget** erases a mailbox's store and what was written from it.
 
 *Gaps:* no OAuth, so no Outlook.com and no Google contacts; no full-text index of bodies; some formats (spreadsheets, slides, HEIC, protected files) cannot be read; scan transcriptions are close, not certified.
 

@@ -4,6 +4,7 @@ import db from "../db";
 import { getUser, listUsers, type User } from "./users";
 import { scanNotes, scanResources, resourceWebPath, type NoteMeta, type GardenItemKind } from "./composer/notes";
 import { gardensRoot } from "./gardensRoot";
+import { MAIL_DIR, mailHub, mailNoteWebPath } from "./mailNotes";
 
 // Shared gardens — the per-NOTE sharing model (Claude Design handoff,
 // "Shared Gardens - Sidebar"). Sharing is a fact about a note: the note's
@@ -261,6 +262,23 @@ export function gardensFor(memberId: string): Garden[] {
     // the notes namespace, so consulting it here could hand another member a
     // card that merely shares a slug with a note shared with them.
     if (owner.id !== memberId) continue;
+    // The mail's notes are not listed one by one — several hundred digests
+    // nobody wrote by hand. Their hub is, and leads to all of them.
+    // The root is read now, as scanNotes reads it.
+    const hub = mailHub({ root: path.join(gardensRoot(), owner.username), username: owner.username });
+    if (hub) {
+      buckets.get(mineKey)!.push({
+        owner_id: owner.id,
+        owner_username: owner.username,
+        slug: hub.slug,
+        locale: hub.locale,
+        title: hub.title,
+        updated_at: fileMtime(hub.file),
+        web_path: mailNoteWebPath(owner.username, hub.locale, hub.slug),
+        kind: "card",
+        collection: MAIL_DIR,
+      });
+    }
     for (const item of scanResources(owner.id)) {
       buckets.get(mineKey)!.push({
         owner_id: owner.id,

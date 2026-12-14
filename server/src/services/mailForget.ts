@@ -6,6 +6,7 @@ import { invalidateNotes } from "./composer/notes";
 import { mailboxLabels, syncCorpus, wordsFor } from "./mailDocuments";
 import { listMailAccounts } from "./mailAccounts";
 import { fragmentHash, sectionOf, withSection, withoutSection } from "./mailPeople";
+import { mailNoteFiles } from "./mailNotes";
 import { mailToolCall } from "./mailScan";
 
 // Forgetting a mailbox — lot 6 of specs/contacts.md, 27 September 2026.
@@ -115,13 +116,9 @@ export function pruneGarden(garden: GardenRef, locale: string, gone: Set<string>
   const addr = address.toLowerCase();
 
   // The notes: digests and the hub.
-  const notesRoot = path.join(garden.root, "notes");
   const hubs: string[] = [];
-  for (const loc of fs.existsSync(notesRoot) ? fs.readdirSync(notesRoot) : []) {
-    const dir = path.join(notesRoot, loc);
-    if (!fs.statSync(dir).isDirectory()) continue;
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".md"))) {
-      const file = path.join(dir, f);
+  {
+    for (const file of mailNoteFiles(garden)) {
       const p = parseFiche(fs.readFileSync(file, "utf8"));
       if (!p || p.frontmatter.meta?.origin !== "mail") continue;
       if (p.frontmatter.meta?.kind === "hub") { hubs.push(file); continue; }

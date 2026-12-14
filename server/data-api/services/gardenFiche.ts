@@ -350,7 +350,10 @@ export function autoCommit(garden: GardenRef, paths: string[], message: string, 
     // `git commit -- <paths>` refuse the lot.
     let scope: string[] = [];
     if (opts.only) {
-      const staged = String(spawnSync("git", ["diff", "--cached", "--name-only", "-z", "--", ...rel], { cwd: root }).stdout ?? "")
+      // `--no-renames`: a file moved is two paths, the one that went and the
+      // one that came. Paired as a rename, only the new name is listed, and
+      // the commit left the removal staged for someone else's.
+      const staged = String(spawnSync("git", ["diff", "--cached", "--no-renames", "--name-only", "-z", "--", ...rel], { cwd: root }).stdout ?? "")
         .split("\0").filter(Boolean);
       if (!staged.length) return false;
       scope = ["--", ...staged];

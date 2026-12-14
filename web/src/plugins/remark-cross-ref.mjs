@@ -49,17 +49,21 @@ const WIKI_LINK_RE = /\[\[([^\]|]+?)(?:\|([^\]]+?))?\]\]/g;
 // basename → {collection, locale, slug, isFiche}; unresolved targets keep
 // the historical /notes/ fallback so nothing that worked before breaks.
 
-/** Collection directory → URL path per locale (cards; fiches go to /fiches). */
+/** Collection directory → URL path per locale (cards; fiches go to /fiches).
+ *  `mail` holds the notes the mail pass wrote: a link to a digest, from the
+ *  hub or from a person's fiche, leads to /mail/<slug>. */
 const COLLECTION_PATH = {
   en: {
     books: "/resources/books", articles: "/resources/articles", movies: "/resources/movies",
     games: "/resources/games", music: "/resources/music", series: "/resources/series", podcasts: "/resources/podcasts",
     people: "/resources/people", essays: "/essays", blog: "/blog", notes: "/notes",
+    mail: "/mail",
   },
   fr: {
     books: "/trouvailles/livres", articles: "/trouvailles/articles", movies: "/trouvailles/films",
     games: "/trouvailles/jeux", music: "/trouvailles/musique", series: "/trouvailles/series", podcasts: "/trouvailles/podcasts",
     people: "/trouvailles/personnes", essays: "/essais", blog: "/blog", notes: "/notes",
+    mail: "/mail",
   },
 };
 

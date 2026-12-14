@@ -185,9 +185,12 @@ def test_store_note_centroids():
             rec("/g/notes/fr/n.md", {}, a, 0),
         ]
         recs.append({**rec("/g/notes/fr/t3.md", thread, a, 0), "source_type": "conversation"})
+        # A digest in mail/, where the cards' source indexes it (14 December 2026).
+        recs.append({**rec("/g/mail/fr/t4.md", thread, b, 0), "source_type": "card"})
+        recs.append({**rec("/g/books/fr/c.md", {}, b, 0), "source_type": "card"})
         store.bulk_load(recs, member_id="m1")
         got = store.note_centroids(origin="mail", kind="thread", member_id="m1")
-        assert set(got) == {"/g/notes/fr/t1.md", "/g/notes/fr/t2.md"}, got.keys()
+        assert set(got) == {"/g/notes/fr/t1.md", "/g/notes/fr/t2.md", "/g/mail/fr/t4.md"}, got.keys()
         assert float(got["/g/notes/fr/t1.md"] @ a) > 0.99
         only = store.note_centroids(origin="mail", kind="thread", paths=["/g/notes/fr/t2.md"], member_id="m1")
         assert set(only) == {"/g/notes/fr/t2.md"}

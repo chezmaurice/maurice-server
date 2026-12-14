@@ -363,9 +363,23 @@ _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)", re.DOTALL)
 
 
 def _resolve_note_path(note_id: str, locale: str = "en") -> Path:
+    """Path of a note by its id.
+
+    The notes the mail pass writes — a digest per thread, their hub — live in
+    mail/<locale>/, apart from the member's own (server/src/services/
+    mailNotes.ts). They are read, corrected and thrown away by the same tools
+    and the same id: a name not found among the notes is looked up there. The
+    two folders share their names, so there is never a choice to make; a new
+    note is always created in notes/.
+    """
     note_id = _safe_slug(note_id, "note_id")
     locale = _safe_locale(locale)
-    return _assert_within(content_root() / locale / f"{note_id}.md", member_root())
+    path = _assert_within(content_root() / locale / f"{note_id}.md", member_root())
+    if not path.exists():
+        mail = _assert_within(member_root() / "mail" / locale / f"{note_id}.md", member_root())
+        if mail.exists():
+            return mail
+    return path
 
 
 # The five the Astro schema accepts. An unknown flag doesn't fail one file — it
@@ -461,7 +475,8 @@ def _corpus_source_for(path: Path) -> str:
     if path.stem.endswith("-fiche"):
         return "garden-fiches"
     # <member>/notes/<locale>/<slug>.md — anything else at that depth is a
-    # published card (a resource entry, a blog post, an essay, a page).
+    # card (a resource entry, a blog post, an essay, a page, or a note of the
+    # mail's in mail/).
     if path.parent.parent.name == "notes":
         return "garden-notes"
     return "garden-cards"

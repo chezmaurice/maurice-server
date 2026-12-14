@@ -3,11 +3,12 @@ import path from "node:path";
 import db from "../db";
 import { gardenFor } from "../../data-api/services/gardenFiche";
 import { corpusCall } from "./mcpClient";
+import { mailNoteFiles } from "./mailNotes";
 
 // The mail as a source of domains (27 September 2026).
 //
 // The mail import writes one digest per thread in the member's garden
-// (services/mailDocuments.ts): a note under "My mail", `meta.origin: mail`,
+// (services/mailDocuments.ts): a note of `mail/<locale>/` under "My mail", `meta.origin: mail`,
 // `meta.kind: thread`, whose timeline lines carry the dates of the exchange.
 // Those digests are what the night's mapping reads of the mail — not the
 // messages, which stay sealed in the mail store, and not the fiches of
@@ -23,7 +24,8 @@ import { corpusCall } from "./mcpClient";
 // mapping later found to be about it.
 
 export interface MailThread {
-  /** Garden-relative: `notes/<locale>/<slug>.md`. What proposals and domains keep. */
+  /** Garden-relative: `mail/<locale>/<slug>.md` (`notes/…` until 14 December
+   *  2026; the migration rewrote what was kept). What proposals and domains keep. */
   path: string;
   /** Absolute, as the corpus indexes it. */
   file: string;
@@ -87,33 +89,16 @@ export function parseThread(text: string, rel: string, file: string): MailThread
 export function listMailThreads(memberId: string): MailThread[] {
   const garden = gardenFor(memberId);
   if (!garden) return [];
-  const notes = path.join(garden.root, "notes");
-  let locales: string[] = [];
-  try {
-    locales = fs.readdirSync(notes, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-  } catch {
-    return [];
-  }
   const out: MailThread[] = [];
-  for (const locale of locales) {
-    let names: string[] = [];
+  for (const file of mailNoteFiles(garden)) {
+    let text: string;
     try {
-      names = fs.readdirSync(path.join(notes, locale)).filter((n) => n.endsWith(".md"));
+      text = fs.readFileSync(file, "utf8");
     } catch {
       continue;
     }
-    for (const n of names) {
-      const file = path.join(notes, locale, n);
-      let text: string;
-      try {
-        text = fs.readFileSync(file, "utf8");
-      } catch {
-        continue;
-      }
-      if (!text.includes("origin: mail")) continue;
-      const t = parseThread(text, `notes/${locale}/${n}`, file);
-      if (t && t.dates.length) out.push(t);
-    }
+    const t = parseThread(text, path.relative(garden.root, file).split(path.sep).join("/"), file);
+    if (t && t.dates.length) out.push(t);
   }
   return out;
 }
