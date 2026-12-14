@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import db from "../db";
 import { autoCommit, gardenFor, parseFiche, type GardenRef } from "../../data-api/services/gardenFiche";
-import { indexGardenPaths, unindexGardenPath } from "../../data-api/services/gardenIndex";
+import { corpusCall } from "./mcpClient";
 import { invalidateNotes } from "./composer/notes";
 import { listUsers } from "./users";
 
@@ -146,7 +146,8 @@ function rewriteDomainPaths(memberId: string, moved: Map<string, string>): void 
 
 /** Move the mail's notes an earlier version left in `notes/` to `mail/`:
  *  the files (and a note's own folder of fragments, if it has one), in one
- *  commit; the paths the domains keep; the corpus. Returns how many moved. */
+ *  commit; the paths the domains keep; the corpus, told in the background.
+ *  Returns how many moved. */
 export function migrateMailNotes(memberId: string): number {
   const garden = gardenFor(memberId);
   if (!garden) return 0;
@@ -200,10 +201,28 @@ export function migrateMailNotes(memberId: string): number {
     console.warn(`[mail] ${garden.username}: the domains' paths were not rewritten: ${(err as Error).message}`);
   }
   invalidateNotes(memberId);
-  for (const f of gone) if (/\.(md|frag)$/.test(f)) unindexGardenPath(memberId, f);
-  indexGardenPaths(memberId, there);
+  void followInCorpus(memberId, garden.username);
   console.log(`[mail] ${garden.username}: ${moved.size} mail note(s) moved from notes/ to ${MAIL_DIR}/`);
   return moved.size;
+}
+
+/** The corpus after a move: one walk of the cards' source, which embeds the
+ *  notes under their new path (a file it already holds is skipped by its
+ *  hash), then a prune of the member's store, which drops the old ones. Two
+ *  calls, one after the other: a push per file — more than a thousand at once
+ *  on the owner's garden, 14 December 2026 — closed the gateway's door on most
+ *  of them. What fails here the night's reconciliation does again
+ *  (services/corpusNightly.ts). */
+async function followInCorpus(memberId: string, username: string): Promise<void> {
+  try {
+    const w = await corpusCall(memberId, "reindex", { sources: ["garden-cards"] });
+    if (w?.error || w?.raw) throw new Error(String(w.error ?? w.raw));
+    const p = await corpusCall(memberId, "prune", {});
+    if (p?.error || p?.raw) throw new Error(String(p.error ?? p.raw));
+    console.log(`[mail] ${username}: the corpus followed the move (${Number(w?.indexed ?? 0)} file(s) indexed, ${Number(p?.removed ?? 0)} stale entr${Number(p?.removed ?? 0) === 1 ? "y" : "ies"} pruned)`);
+  } catch (err) {
+    console.warn(`[mail] ${username}: the corpus did not follow the move, the night's reconciliation will: ${(err as Error).message}`);
+  }
 }
 
 /** The migration for every member of the household. Never throws. */
