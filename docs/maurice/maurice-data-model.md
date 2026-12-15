@@ -1,6 +1,6 @@
 ---
 title: The data model
-date: '2026-12-14'
+date: '2026-12-15'
 flags: []
 locale: en
 description: 'The SQLite schema behind the chat engine: identity, conversations, files,
@@ -64,7 +64,10 @@ Anthropic's key stays in `households.api_key`; the other providers got their own
 | `ai_reply_reports` | a reply of Maurice's reported from any conversation (29 October 2026): reporter, conversation and message ids, reason, note, and a **copy** of the reply and of the question before it | What the operator reads instead of the conversation; handling it removes nothing. |
 | `ai_consent` | one row per member (29 October 2026): `accepted` or `declined`, the providers a yes covers (JSON), when | The member's answer about AI providers; read by the server and the Python tools before sending their data out (`services/aiConsent.ts`). No row = not asked yet, refused like a no (since 1 December 2026). |
 
-Index: `messages(conversation_id, created_at)` and `conversations(user_id, updated_at DESC)`.
+| `conversation_documents` | `id` (`doc_…`), `conversation_id` (cascades), `title`, `content` (Markdown), `version`, `created_by`, `updated_by`, `updated_via` ∈ `maurice`/`member`, `editing_by`, `editing_until` | A conversation's documents (15 December 2026, `services/conversationDocuments.ts`): the text Maurice writes and revises beside the thread. `editing_*` is the hold of whoever is changing it by hand, two minutes unless renewed. At most ten per conversation, 200 000 characters each. |
+| `conversation_document_versions` | `document_id` + `version` (PK, cascades), `title`, `content`, `author_id`, `via`, `created_at` | Each state a document went through, the last fifty kept; who wrote in one by hand is read from here when deciding whether the document may go to a provider. |
+
+Index: `messages(conversation_id, created_at)` and `conversations(user_id, updated_at DESC)`. The schema version is 2 since the documents' tables.
 
 | Table | Key columns | Notes |
 |---|---|---|

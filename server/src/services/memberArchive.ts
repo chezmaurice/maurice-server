@@ -160,7 +160,7 @@ function exportMail(memberId: string, staging: string): number {
 
 type Prepared = { staging: string; manifest: MemberManifest; filename: string; tarArgs: string[]; cleanup: () => void };
 
-export type MemberConversation = Record<string, any> & { id: string; room: boolean; messages: Record<string, any>[] };
+export type MemberConversation = Record<string, any> & { id: string; room: boolean; messages: Record<string, any>[]; documents: Record<string, any>[] };
 
 /** Which conversations are a member's to take away — theirs and every room
  *  they sit in — without their messages: each row of `conversations`, and
@@ -191,9 +191,18 @@ export function memberConversations(memberId: string): MemberConversation[] {
     const messages = db.query(
       `SELECT * FROM messages WHERE conversation_id = ? ${room ? "AND author_id = ?" : ""} ORDER BY created_at, rowid`,
     ).all(...(room ? [c.id, memberId] : [c.id])) as Record<string, any>[];
-    return { ...c, id: String(c.id), room, messages };
+    // The documents written beside a conversation of one's own, as they read
+    // now (services/conversationDocuments.ts). A room's document is everyone's
+    // work, written from what each asked and typed: like the others' messages,
+    // it does not travel — anyone in the room exports it as a file instead.
+    const documents = room || !hasDocuments() ? [] : db.query(
+      `SELECT id, title, content, version, created_at, updated_via, updated_at FROM conversation_documents WHERE conversation_id = ? ORDER BY created_at, rowid`,
+    ).all(c.id) as Record<string, any>[];
+    return { ...c, id: String(c.id), room, messages, documents };
   });
 }
+
+const hasDocuments = () => !!db.query(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'conversation_documents'`).get();
 
 function prepare(memberId: string): Prepared {
   const user = db.query(`SELECT * FROM users WHERE id = ?`).get(memberId) as Record<string, any> | null;
@@ -599,7 +608,7 @@ export async function importMember(archivePath: string, memberId: string): Promi
 
       const convDir = join(work, "conversations");
       for (const f of existsSync(convDir) ? readdirSync(convDir).filter((x) => x.endsWith(".json")) : []) {
-        const { messages = [], room, ...conv } = readJson(join(convDir, f)) as Record<string, any>;
+        const { messages = [], documents = [], room, ...conv } = readJson(join(convDir, f)) as Record<string, any>;
         // A room is not the member's to bring: its other voices are not in here.
         if (room || typeof conv.id !== "string") continue;
         insert(db, "conversations", { ...conv, user_id: memberId });
@@ -611,6 +620,16 @@ export async function importMember(archivePath: string, memberId: string): Promi
           if (insert(db, "messages", { ...m, conversation_id: conv.id, author_id: m.author_id === old ? memberId : null })) added++;
         }
         report.messages += added;
+        // Its documents, as they read when the archive was made; their past
+        // states stayed behind. A document already here is left as it is.
+        for (const doc of Array.isArray(documents) ? documents as Record<string, any>[] : []) {
+          if (typeof doc?.id !== "string" || typeof doc.content !== "string") continue;
+          const row = { ...doc, conversation_id: conv.id, created_by: memberId, updated_by: memberId, editing_by: null, editing_until: null };
+          if (insert(db, "conversation_documents", row)) {
+            insert(db, "conversation_document_versions", { document_id: doc.id, version: doc.version ?? 1, title: doc.title ?? "", content: doc.content, author_id: memberId, via: doc.updated_via ?? "member", created_at: doc.updated_at });
+            report.rows++;
+          }
+        }
         if (added || !messages.length) report.conversations++;
       }
 

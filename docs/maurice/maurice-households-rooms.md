@@ -1,6 +1,6 @@
 ---
 title: Households, rooms & devices
-date: '2026-12-03'
+date: '2026-12-15'
 flags: []
 locale: en
 description: Members and roles, guests, multi-person rooms, device pairing and PINs,
@@ -98,6 +98,8 @@ Liveness uses two WebSocket channels off `roomBus` (`server/src/services/roomBus
 **Who removes whom, and who hears** (26 November 2026, `routes/conversations.ts`, `server/test/room-membership.test.ts`). Anyone leaves a room (`POST /:id/leave`, or `DELETE /:id/participants/<themselves>`); removing someone else is for whoever opened it — or an administrator of the household who is in it — and answers 403 `not_owner` to anyone else. When a member leaves or is removed, the sockets they hold on the room are closed at once (code 1008, `closeRoomSockets` in `roomBus.ts`) and a new one is refused: nothing said afterwards reaches them.
 
 **Whose choice opens whose data** (26 November 2026, `toolFamilies.roomToolAllowed`, `server/test/room-tools.test.ts`). A turn runs on the data of whoever summoned Maurice. In a room, a family that reads the member's own data (calendar, contacts, notes, mail…) is held by a turn only when the member it runs for switched it on themselves in that conversation: whoever opened it by the conversation's own choice, anyone else by a choice kept with their participation (`conversation_participants.tool_families`, forgotten when they leave). `PATCH /api/conversations/:id/tool-families` sets the caller's own; `GET` answers, in a room, with the caller's choice plus what a room holds for everyone (`room: true`). The household's default and the persona's open nothing personal in a room; the web, and a tool that declares itself shared (the household's library does), are held by every turn; the corpus and the mailboxes never (`PRIVATE_ONLY`), nor a tool the server does not know that declares nothing about itself ([[maurice-tools]]). Not verified: whether the apps show the tool picker to a participant who did not open the room.
+
+**A room's document** (15 December 2026). A room can hold documents that Maurice writes and revises at the request of whoever summons him, and that participants may change by hand one at a time — the shared draft that replaces "each with their own assistant, then a shared file". Described in [[maurice-chat]]; the room's socket carries `{type:"document"}` and `{type:"document_removed"}`, and a participant who leaves or is removed lets go of any document they were holding.
 
 The household guards how often Maurice may open one: "Days between two conversations Maurice opens" in the console's settings (`households.maurice_opens_min_days`, fifteen by default), never for a child, never for a guest; the operator's route (`POST /api/admin/conversations/open`) can pass `force` to step over it, the night never will.
 

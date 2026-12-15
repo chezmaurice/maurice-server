@@ -42,6 +42,7 @@ import auth from "./src/routes/auth";
 import users from "./src/routes/users";
 import files from "./src/routes/files";
 import conversations from "./src/routes/conversations";
+import conversationDocuments from "./src/routes/conversationDocuments";
 import reports from "./src/routes/reports";
 import admin from "./src/routes/admin";
 import me from "./src/routes/me";
@@ -423,6 +424,8 @@ app.route("/api/auth", auth);
 app.route("/api/users", users);
 app.route("/api/files", files);
 app.route("/api/conversations", conversations);
+// A conversation's documents, beside it (services/conversationDocuments.ts).
+app.route("/api/conversations", conversationDocuments);
 app.route("/api/reports", reports);
 app.route("/api/maurices", maurices);
 app.route("/api/domains", domains);

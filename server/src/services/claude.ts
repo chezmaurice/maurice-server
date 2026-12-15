@@ -20,6 +20,7 @@ import { type FileAttachment } from "./composer/files";
 import { getConversationMaurice, resolveMauriceContext, resolveMauriceAttachments } from "./maurices";
 import { briefsForPrompt, memberLocale } from "./domainBriefs";
 import { domainBriefTool, isDomainBriefTool, runDomainBriefTool } from "./domainTools";
+import { documentTools, documentsNote, handAuthors, isDocumentTool, listDocuments, runDocumentTool } from "./conversationDocuments";
 import { factsForPrompt, isRememberFactTool, rememberFactTool, runRememberFactTool } from "./lifeFacts";
 import { importHintSection } from "./chatImport";
 import { MAURICE_DOCS_TOOL_NAME, askMauriceDocs, mauriceDocsTool } from "./mauriceDocsTool";
@@ -341,6 +342,13 @@ function toolRosterNotice(toolNames: string[], web: boolean, pages: boolean): st
   }
   return `\n\n## Your tools\nThis turn you have exactly these, and nothing else: ${names.join(", ")}, and maurice_docs, Maurice's own documentation. Use them when they help, and prefer them over guessing for anything about the people here. Every other capability — whatever isn't in that list — is unavailable to you right now, whether or not it exists elsewhere in the household: if asked for it, say you don't have it here rather than pretending to look. When asked what you can do, answer from this list, not from what an assistant like you usually has. Use them quietly: the app shows the member every search you run, so "let me check", "I'm looking into this" and "one more search to be sure" are lines they read between the question and the answer, and a turn of several rounds accumulates them into a running commentary. Say what you found, not that you are about to look. ${docs}`;
 }
+
+/** Beside the roster: writing a document next to the thread
+ *  (services/conversationDocuments.ts). Constant text, so the cached prefix
+ *  does not move when a document appears; the documents themselves ride at
+ *  the tail of the messages. */
+const DOCUMENT_TOOLS_NOTICE =
+  `\n\n## Documents\nBesides the tools above, you can write a document beside this conversation with write_document — for a text meant to be kept and worked on (a letter, an application, a report, a plan), when you are asked to draft one — and change it afterwards. Everyone in the conversation reads it next to the thread. When the conversation holds one, its current text is given to you at the end of the messages.`;
 
 /** The roster notice of a turn that holds nothing at all — a plugin provider
  *  that takes no tools (services/providerPlugins.ts), not even maurice_docs. */
@@ -761,6 +769,11 @@ export async function executeTool(
       // and scoped to the member taking the turn.
       if (isDomainBriefTool(name)) {
         return runDomainBriefTool(input || {}, ctx.memberId ?? undefined);
+      }
+      // The conversation's documents (services/conversationDocuments.ts):
+      // native, written in the name of the member whose turn this is.
+      if (isDocumentTool(name)) {
+        return runDocumentTool(name, input || {}, { conversationId: ctx.conversationId, memberId: ctx.memberId });
       }
       // A small lasting fact about the member, proposed for their approval
       // (services/lifeFacts.ts). The count is the turn's, not the day's: a
@@ -1616,6 +1629,20 @@ export function withholdWords(
   return withheld;
 }
 
+/**
+ * May what this member writes by hand in a conversation's document be read by
+ * the model on a later turn? A document goes to the turn's provider whole,
+ * whoever asks (services/conversationDocuments.ts): someone whose own turn
+ * here would be refused for want of their yes does not write in it by hand.
+ * Returns the provider that stands in the way, or null when nothing does.
+ */
+export function providerBarringHandWriting(memberId: string, conversationId: string): string | null {
+  const rec = getModel(turnModelId(memberId, getConversationMaurice(conversationId), getHouseholdConfig()) ?? "");
+  if (!rec || rec.tier === "local") return null;
+  const provider = rec.provider ?? "anthropic";
+  return aiAllowed(memberId, provider) ? null : provider;
+}
+
 // ── Context window ──────────────────────────────────────────────
 //
 // The model's window bounds what we send. When the history outgrows it, the
@@ -1964,7 +1991,17 @@ function trackedBooks(
   // `card` keeps a client from drawing it among the turn's tool results.
   if (recognised && carriesDomainIndex) yield { type: "tool_data", tool: DOMAIN_RECOGNISED_TOOL, data: { card: DOMAIN_RECOGNISED_TOOL, ...recognised } };
   const incite = recognised?.strong && carriesDomainIndex && !briefAlreadyRead(conversationId, recognised.domain_id);
-  messages.push(timeReminder(incite ? recognitionNote(recognised!, userDisplayName) : ""));
+  // The conversation's documents, as they read now (services/
+  // conversationDocuments.ts): at the tail too, since they change with every
+  // edit. Someone who wrote in one by hand decides, like for what they put on
+  // the table, whether this turn's provider reads it (INV-IA-01).
+  const hasDocuments = !!memberId && listDocuments(conversationId).length > 0;
+  const documentsWithheld = hasDocuments && handAuthors(conversationId).some((id) => !mayShare(id));
+  const tailNotes = [
+    incite ? recognitionNote(recognised!, userDisplayName) : "",
+    hasDocuments ? documentsNote(conversationId, documentsWithheld) : "",
+  ].filter(Boolean);
+  messages.push(timeReminder(tailNotes.join("\n\n")));
 
   // Resolve the model for this turn, honouring the member's access: the
   // persona's preference if allowed, else the household default if allowed,
@@ -2084,10 +2121,19 @@ function trackedBooks(
     mcpTools = [...mcpTools, ...memberToolsFor(memberId).filter((t) => !taken.has(t.name))];
   }
 
+  // Writing a document beside the thread, and changing one once there is one
+  // (services/conversationDocuments.ts). Last of all: the roster of a
+  // conversation without a document moves nobody's cached prefix.
+  if (memberId && !documentsWithheld) mcpTools = [...mcpTools, ...documentTools(hasDocuments)];
+
   if (textOnly) mcpTools = [];
 
   // Now that the roster is settled, tell the model what it really holds.
-  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name), wantsWeb && hasWebSearch(), wantsPages);
+  // The document tools are said in a line of their own: they belong to no
+  // family, and the roster's "nothing else" would deny them.
+  const holdsDocumentTools = mcpTools.some((t) => isDocumentTool(t.name));
+  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n)), wantsWeb && hasWebSearch(), wantsPages);
+  if (holdsDocumentTools) systemPrompt += DOCUMENT_TOOLS_NOTICE;
   systemPrompt += corpusNotice(mcpTools.map((t) => t.name));
   systemPrompt += notesNotice(mcpTools.map((t) => t.name), userLang);
   systemPrompt += mailNotice(mcpTools.map((t) => t.name), memberId, userDisplayName);

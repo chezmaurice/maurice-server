@@ -9,6 +9,10 @@ bundled third-party assets are under their own terms.
   beside each copy as `OFL.txt`:
   - `logos/Young_Serif/`
   - `server/assets/brand/`
+- **Liberation Sans** and **Liberation Mono** — SIL Open Font License 1.1 (OFL),
+  with its `OFL.txt` and `AUTHORS` beside the files: `server/assets/fonts/liberation/`.
+  Embedded in the PDF a conversation's document is exported to
+  (`server/src/services/documentExport.ts`).
 
 ## Vendor / provider marks
 

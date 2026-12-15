@@ -1,6 +1,6 @@
 ---
 title: Maurice — the digest
-date: '2026-12-14'
+date: '2026-12-15'
 flags: []
 locale: en
 description: 'The system documentation condensed to what a user needs: everything
@@ -18,16 +18,16 @@ covers:
   maurice-applications: '2026-11-27'
   maurice-architecture: '2026-12-02'
   maurice-carnet: '2026-12-10'
-  maurice-chat: '2026-12-10'
+  maurice-chat: '2026-12-15'
   maurice-composer: '2026-12-01'
-  maurice-data-model: '2026-12-14'
+  maurice-data-model: '2026-12-15'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
   maurice-files: '2026-11-28'
-  maurice-households-rooms: '2026-12-03'
+  maurice-households-rooms: '2026-12-15'
   maurice-knowledge: '2026-12-05'
   maurice-personas-hats: '2026-09-19'
-  maurice-server: '2026-12-12'
+  maurice-server: '2026-12-15'
   maurice-shared-gardens: '2026-11-29'
   maurice-tools: '2026-12-14'
   maurice-web-garden: '2026-12-14'
@@ -184,6 +184,7 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 - **Carnet offered:** on an iPhone or iPad that has Maurice without Carnet, a toast after a reply proposes to install it — its App Store page opens inside Maurice — with *don't offer it again*; once a day at most, three times in all, remembered on the device. Not in a Maurice app that holds Carnet as a section (§20): there is nothing left to install.
 - **Images:** sent from the iPhone's own camera (landscape, flash, zoom), the library or the clipboard — up to ten in one message, several picked at once — and read by a vision model. Maurice does not generate images: the one provider for it, fal.ai, is switched off. A photo sent in a conversation is kept by the household under an address nobody can guess; for now that address opens without sign-in to whoever holds it on a hosted household. Every app now sends its session with the request (Android since 3 December 2026), and a rule that answers the conversation's participants only is built into the server: it is on at home, and will be turned on for the hosted households once members have those app versions.
 - **After a reply — "worth keeping":** in a private conversation, a light model names at most three works or people the exchange established (a song is offered under its album), matched first against the member's notes, then — for a book — the household's library (subtitle or not: a library book shows as *In the library*, and keeping it opens a fiche tied to that book), then a catalogue (someone from the member's own life is never looked up online). A Carnet mark in the header counts them; *Keep* files a dated note on the entry with a link back to the conversation; *Look again* and *Refine* correct a wrong match; a dismissed subject is never offered again. Never in rooms, for guests or for children.
+- **A conversation's document:** ask Maurice for a text meant to last — a letter, an application, a plan — and he writes it in a **document** beside the conversation instead of in his reply; each later request ("shorten the second part") changes that document, and the reply says what changed. Anyone in the conversation can also change it by hand, one person at a time; every change is a version you can go back to (the last fifty are kept). A document exports to Word, PDF or Markdown, and *Keep in my notes* makes a note of it. The whole document is read by the AI provider at every turn, so a member who declined that provider can read it but not write in it. Server side on every household once deployed; the screen exists on iPhone, iPad and Mac in a version not yet released, and not yet on Android, Windows or Linux.
 - **"To check":** when a person fiche written from the mail and not yet confirmed enters a turn, a card lists its unconfirmed elements to confirm, reject or correct.
 - **Facts:** Maurice may propose a small stable fact about the member ("X is eleven") as a card; it reaches his prompt only once kept, and can be corrected, dismissed or forgotten.
 - **Settings:** appearance and language, *Activity* (the progress pulse), the cost meter, *Budget*, *Mail*, the files library, *Import my conversations* (ChatGPT and Claude exports, each import confirmed with the provider named), *My data* (the AI providers, the privacy policy, export and erasure), and for admins members, invitations and the open reports.
@@ -197,10 +198,11 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 ## 11. Rooms and safety
 
 - A **room** is a conversation with more than one person. Humans talk freely; **Maurice answers only when summoned** (`@maurice`, or the ➤ button; 💬 posts to humans only). Each item of context added in a room is either **put on the table** — everyone sees it, and Maurice reads it whoever speaks — or **kept for oneself**, read only on one's own turns; the app asks at every addition, and a domain's notes always stay private. A conversation goes on the table only when everyone in it is in the room, and stops being read there if one of them leaves. A line in the thread says who put what on the table, who joined and who left; an article, a film, a series or any other Carnet entry put there shows as a card with its cover, which opens it in one's own Carnet or offers to add it there. No one's briefs, memory search, mail or suggestions are used there. Maurice opens someone's own data in a room — calendar, contacts, notes, mail — only if that person switched the tool on themselves in that conversation, and then only when they are the one asking; the web and the household's library are there for everyone. Anyone leaves a room; only whoever opened it, or an administrator who is in it, removes someone else, and a member who left or was removed stops receiving it at once.
+- **A shared document:** in a room, the document Maurice writes is everyone's — whoever summons him has him revise the same text, one turn after another, and a line in the thread says who changed it by hand. It replaces "each with their own assistant, then a shared file".
 - Live updates over WebSocket, push when no socket is connected.
 - **Moderation:** in shared rooms, long-press a message to **Report** (child safety first) or **Block** a participant; reports reach the household's operator. **Any reply of Maurice's**, private conversations included, has a flag to report it: the operator receives a copy of that reply and of the message before it — the member is told so before sending — never the conversation, and the sheet gives the publisher's address. Before connecting to a household as a non-admin, the app shows a notice about who runs the server; the settings link to Apple and to child-protection authorities, and the terms of use forbid objectionable content.
 
-*Gaps:* a mail message cannot be put on a room's table yet; the table needs the latest app versions — on Android, Maurice 0.5.22 on Obtainium; not yet on Play nor the desktop.
+*Gaps:* no simultaneous editing of a room's document (one person by hand at a time, and Maurice between them); a mail message cannot be put on a room's table yet; the table needs the latest app versions — on Android, Maurice 0.5.22 on Obtainium; not yet on Play nor the desktop.
 
 *Detail:* `households-rooms`, `chat`, `server`.
 
@@ -388,6 +390,7 @@ Each member has folders and files (5 GB each), in **Settings**: text, images, PD
 - **…open my notes in Obsidian?** Settings → *My data* → *Clone my notes*: copy the address, username and key. In Obsidian, install the community plugin *Git* and run *Clone an existing remote repo*; on an iPad, Working Copy clones it too; on a computer, `git clone` the address and open the folder as a vault. Edit there, commit and push: the notes on the server follow, and so does search; pull first when Maurice has written in the meantime.
 - **…take my data with me, or leave?** Settings → *My data*: export an archive, erase your data, or delete your account (Carnet: member sheet → Privacy → *Delete my account*). The owner of a hosted Maurice can also take the whole household as one archive, or erase it entirely, from the account page.
 - **…move my household to another machine or address?** Export it from the console (at home) or the account page (hosted), and import it on the new machine. Keep the same name if you can and point it at the new machine: nothing changes for anyone. If the name changes, publish `_maurice.<old name>  TXT  "v=maurice1; moved=https://<new address>"` and keep the old domain for a few months; a machine of your own must know its new public name (`MAURICE_PUBLIC_HOST`; a hosted household does). Apple devices and Android from Obtainium follow, others are paired again. With the hosted archive everyone signs in again with a code.
+- **…write a text with others, with Maurice?** Open a room with them, and ask Maurice (➤) to write it: it appears as a document beside the conversation. Each of you asks for changes in turn, or edits it by hand from the document's menu; export it to Word or PDF when it is done.
 - **…run Maurice myself?** Run the container on a machine of yours (Docker), make it reachable (Tailscale or Cloudflare Tunnel), and set the provider keys in the admin console. Or be hosted: a household on Maurice's own Scaleway machines, with models included.
 - **…give Maurice a tool of my own?** Settings → *Your own tools* → give the server a name, paste its address (it must start with `https://`), then *Connect*. If the service has you sign in, your browser opens on its page; come back to the app afterwards. If it works with a token, paste the token in the same form. Maurice lists the tools it found. Switch the server off to keep it without using it; *Remove* forgets it and its token.
 

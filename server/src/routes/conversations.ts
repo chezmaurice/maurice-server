@@ -35,6 +35,7 @@ import { getModel, householdDefaultModel } from "../services/models";
 import { resolveFamilies, listFamilies, roomChoice, sharedInRoom } from "../services/toolFamilies";
 import { announcePicture, generateImage, editImage, saveUploadedImage, loadImageAsDataUri } from "../services/images";
 import { closeRoomSockets, publishToRoom, publishToUser, userHasSocket } from "../services/roomBus";
+import { listDocuments, releaseAllEditing } from "../services/conversationDocuments";
 import { pushToUser } from "../services/push";
 import { indexConversationInBackground } from "../services/mcpClient";
 import { searchConversations } from "../services/conversationSearch";
@@ -242,7 +243,10 @@ conversations.get("/:id", (c) => {
   // taken off, someone joining or leaving (services/conversationEvents.ts).
   // The app places them among the messages by date; older apps ignore the key.
   const events = listEvents(convo.id);
-  return c.json({ ...convo, messages, participants, entry, events });
+  // The documents written beside it (services/conversationDocuments.ts),
+  // without their text: an app reads one when it shows it.
+  const documents = listDocuments(convo.id).map(({ content, ...meta }) => meta);
+  return c.json({ ...convo, messages, participants, entry, events, documents });
 });
 
 // ── GET /api/conversations/:id/export ───────────────────────────
@@ -364,6 +368,8 @@ conversations.delete("/:id/participants/:memberId", (c) => {
     }
   }
   const gone = getParticipants(convo.id).find((p) => p.member_id === target);
+  // A document they were changing by hand is let go of (conversationDocuments.ts).
+  releaseAllEditing(convo.id, target);
   removeParticipant(convo.id, target);
   closeRoomSockets(convo.id, target);
   if (gone) {
@@ -380,6 +386,7 @@ conversations.delete("/:id/participants/:memberId", (c) => {
 conversations.post("/:id/leave", (c) => {
   const convo = getConversation(c.req.param("id"), c.get("userId"));
   if (!convo) return c.json({ error: "Not found" }, 404);
+  releaseAllEditing(convo.id, c.get("userId"));
   removeParticipant(convo.id, c.get("userId"));
   closeRoomSockets(convo.id, c.get("userId"));
   recordRoomEvent(convo.id, c.get("userId"), "left");

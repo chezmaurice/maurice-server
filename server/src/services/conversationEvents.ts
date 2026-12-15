@@ -12,7 +12,13 @@
 import db from "../db";
 import { publishToRoom } from "./roomBus";
 
-export type EventKind = "table_added" | "table_removed" | "joined" | "left" | "removed";
+export type EventKind =
+  | "table_added" | "table_removed" | "joined" | "left" | "removed"
+  // A conversation's document, when a person — not Maurice, whose reply says
+  // it — added one, changed it by hand or took it away
+  // (services/conversationDocuments.ts). An app that does not know these
+  // kinds shows nothing for them.
+  | "document_added" | "document_edited" | "document_removed";
 
 export interface ConversationEvent {
   id: string;
@@ -20,7 +26,8 @@ export interface ConversationEvent {
   kind: EventKind;
   /** Who did it: who put the item there, who added the newcomer, who left. */
   actor: { id: string; display_name: string; avatar_color: string | null } | null;
-  /** table_*: { item: { type, id, title }, added_by? }; joined/removed: { member: { id, display_name } }. */
+  /** table_*: { item: { type, id, title }, added_by? }; joined/removed: { member: { id, display_name } };
+   *  document_*: { document: { id, title, version? } }. */
   data: Record<string, unknown>;
   created_at: string;
 }

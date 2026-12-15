@@ -652,6 +652,47 @@ db.run(`
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_events_convo ON conversation_events(conversation_id, created_at)`);
 
+// A conversation's documents (14 December 2026): a text Maurice writes and
+// revises beside the thread, at the request of whoever speaks — alone with
+// him or in a room, where everyone reads the same one. It lives with the
+// conversation and goes with it. `updated_by` is the member who changed it by
+// hand, or at whose request Maurice did (`updated_via`). `editing_by` until
+// `editing_until`: one person at a time changes it by hand, and Maurice waits
+// meanwhile (services/conversationDocuments.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS conversation_documents (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    title           TEXT NOT NULL DEFAULT '',
+    content         TEXT NOT NULL DEFAULT '',
+    version         INTEGER NOT NULL DEFAULT 1,
+    created_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_via     TEXT NOT NULL DEFAULT 'member',
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    editing_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+    editing_until   TEXT
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_documents_convo ON conversation_documents(conversation_id, created_at)`);
+
+// Every state a document went through, so that a change — Maurice's or a
+// member's — can be looked at again and undone. The latest ones only
+// (conversationDocuments.KEPT_VERSIONS).
+db.run(`
+  CREATE TABLE IF NOT EXISTS conversation_document_versions (
+    document_id TEXT NOT NULL REFERENCES conversation_documents(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL,
+    title       TEXT NOT NULL DEFAULT '',
+    content     TEXT NOT NULL DEFAULT '',
+    author_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    via         TEXT NOT NULL DEFAULT 'member',
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (document_id, version)
+  )
+`);
+
 // A link's card (30 November 2026): what the household's server read of an
 // address a member pasted or shared — title, site, cover — once for everyone,
 // keyed by the address's canonical form (services/linkCards.ts): what the
@@ -1990,7 +2031,7 @@ try { db.run(`ALTER TABLE households ADD COLUMN ring_full_eur REAL`); } catch {}
 // see from /healthz which shape of database an instance runs. Bump it by hand
 // whenever a migration above changes the schema; the number is descriptive,
 // nothing branches on it yet.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export default db;

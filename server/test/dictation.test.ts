@@ -89,7 +89,10 @@ test("Whisper's lines and spacing come back as one clean paragraph", () => {
 });
 
 test("the vocabulary carries the household's names", () => {
-  db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES ('dict-coline', 'coline-dict', 'Coline', 'standard')`);
+  // Dated first: the prompt is bounded, the suites share one database, and
+  // every member another suite made before this one would otherwise stand
+  // between Coline and the bound.
+  db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role, created_at) VALUES ('dict-coline', 'coline-dict', 'Coline', 'standard', '2000-01-01 00:00:00')`);
   const prompt = vocabularyPrompt();
   expect(prompt).toContain("Maurice");
   expect(prompt).toContain("Coline");
