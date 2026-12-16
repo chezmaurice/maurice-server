@@ -90,6 +90,20 @@ export function preview(content: string): string {
   return t.length > 140 ? t.slice(0, 140) + "…" : t;
 }
 
+/** Tell members' devices that their list of conversations is no longer what
+ *  they hold: one was started, renamed, deleted, or left. It goes to every
+ *  socket of each member — the device that made the change included, which
+ *  reloads a list it already has right — and carries nothing of the
+ *  conversation but its id: the device asks for the list again. No push, no
+ *  notification: this is the member's own doing, or a room's housekeeping. */
+function tellListChanged(
+  memberIds: Iterable<string>,
+  conversationId: string,
+  change: "created" | "renamed" | "deleted" | "left",
+): void {
+  for (const id of new Set(memberIds)) publishToUser(id, { type: "conversations_changed", conversationId, change });
+}
+
 /** Notify every participant except `excludeId` about room activity, on their
  *  global socket → unread badge + a system notification. */
 function notifyActivity(
@@ -182,6 +196,8 @@ conversations.post("/", async (c) => {
   // passage: that one is the passage's own.
   const unused = entryRef && !passage && !articlePassage ? emptyEntryConversation(uid, entryRef, maurice_id ?? null) : null;
   const convo = unused ?? createConversation(uid, maurice_id ?? null, { entryRef });
+  // The member's other devices, already open, show it too.
+  if (!unused) tellListChanged([uid], convo.id, "created");
   if (passage) attachConversation(uid, passage.id, convo.id);
   if (articlePassage) attachArticleConversation(uid, articlePassage.id, convo.id);
   // The composer names a fiche by its file's stem, `-fiche` included: under
@@ -378,6 +394,7 @@ conversations.delete("/:id/participants/:memberId", (c) => {
   }
   const participants = getParticipants(convo.id);
   publishToRoom(convo.id, { type: "participants", participants });
+  if (gone) tellListChanged([target], convo.id, "left");
   return c.json(participants);
 });
 
@@ -391,6 +408,7 @@ conversations.post("/:id/leave", (c) => {
   closeRoomSockets(convo.id, c.get("userId"));
   recordRoomEvent(convo.id, c.get("userId"), "left");
   publishToRoom(convo.id, { type: "participants", participants: getParticipants(convo.id) });
+  tellListChanged([c.get("userId")], convo.id, "left");
   return c.json({ ok: true });
 });
 
@@ -457,6 +475,7 @@ conversations.patch("/:id", async (c) => {
     title
   );
   if (!convo) return c.json({ error: "Not found" }, 404);
+  tellListChanged(getParticipants(convo.id).map((p) => p.member_id), convo.id, "renamed");
   return c.json(convo);
 });
 
@@ -507,8 +526,12 @@ conversations.patch("/:id/tool-families", async (c) => {
 // ── DELETE /api/conversations/:id ───────────────────────────────
 
 conversations.delete("/:id", (c) => {
-  const ok = deleteConversation(c.req.param("id"), c.get("userId"));
+  const id = c.req.param("id");
+  // Who was in it, read before it goes: their lists lose it too.
+  const were = getParticipants(id).map((p) => p.member_id);
+  const ok = deleteConversation(id, c.get("userId"));
   if (!ok) return c.json({ error: "Not found" }, 404);
+  tellListChanged([c.get("userId"), ...were], id, "deleted");
   return c.json({ ok: true });
 });
 
@@ -590,7 +613,8 @@ conversations.post("/:id/messages", async (c) => {
     // for each while it was being written), kept with the message.
     const links = await cardsForMessage(reqBody.links, messageContent, { memberId: userId, conversationId: convoId });
     const stored = addMessage(convoId, "user", messageContent, { authorId: userId, links });
-    autoTitle(convoId);
+    // Its first message names it: the lists that showed it untitled follow.
+    if (autoTitle(convoId)) tellListChanged(getParticipants(convoId).map((p) => p.member_id), convoId, "renamed");
     // An article shared from the app's share sheet is offered at once, behind
     // the Carnet mark, as an entry of the member's garden (entrySuggestions.ts).
     offerSharedArticle(userId, convoId, stored.id, messageContent)

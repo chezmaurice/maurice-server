@@ -1,6 +1,6 @@
 ---
 title: Households, rooms & devices
-date: '2026-12-15'
+date: '2026-12-16'
 flags: []
 locale: en
 description: Members and roles, guests, multi-person rooms, device pairing and PINs,
@@ -93,7 +93,7 @@ A conversation is a **room**; a 1:1 chat is just a room with one human. Membersh
 
 Maurice's role shifts with the room: in a 1:1 every message summons him; in a multi-human room he answers **only when mentioned** — `mentionsMaurice()` matches `@claude` / `@maurice` (the ➤ button posts a summon, 💬 posts a human-only message). The composer follows that: in a room 💬 is the **default button** — last in the row, at the far right, filled with the member's accent; ➤ sits to its left and keeps ⌘Return. A 1:1 has no 💬 at all. **Return always breaks the line**, on every device — the on-screen keyboard's, a hardware keyboard's on iPad and the Mac, with or without Shift — so a formatted, multi-line message can be typed: a message leaves only by its button, or by ⌘Return for ➤. Read state (`last_read_at` per participant) drives the per-foyer unread roll-up, which counts rooms where someone else wrote since you last read — and, since 19 September 2026, the conversations [[maurice-chat|Maurice opened on his own]] that you have not opened yet (his replies in a thread you started never count).
 
-Liveness uses two WebSocket channels off `roomBus` (`server/src/services/roomBus.ts`): a per-room channel for live messages, and a **per-user channel** (`/api/me/ws`) for activity — "someone is chatting with you" — even when you're not in that room. Its events: `activity` (a message in a room you are in), `conversation_added` (someone added you), and `conversation_opened` (Maurice opened a conversation for you, with his first message). See [[maurice-server]].
+Liveness uses two WebSocket channels off `roomBus` (`server/src/services/roomBus.ts`): a per-room channel for live messages, and a **per-user channel** (`/api/me/ws`) for activity — "someone is chatting with you" — even when you're not in that room. Its events: `activity` (a message in a room you are in), `conversation_added` (someone added you), `conversation_opened` (Maurice opened a conversation for you, with his first message), and `conversations_changed` (16 December 2026): the member's list of conversations is no longer what their devices hold — `{ conversationId, change: "created" | "renamed" | "deleted" | "left" }`, nothing of the conversation itself. It goes to every socket of the member who started a conversation, to everyone in a conversation that is renamed (by hand, or by its first message giving it its title) or deleted, and to the member who left a room or was removed from it; the device that made the change hears it too. No push goes with it. The Apple apps re-read the list on `created` and `renamed` (keeping the older rows already paged in) and drop the row on `deleted` and `left`, leaving the conversation if it was the one open; they also re-read it when pulled down (iPhone, iPad) or from the round-arrow button at the head of the Mac's sidebar. See [[maurice-server]].
 
 **Who removes whom, and who hears** (26 November 2026, `routes/conversations.ts`, `server/test/room-membership.test.ts`). Anyone leaves a room (`POST /:id/leave`, or `DELETE /:id/participants/<themselves>`); removing someone else is for whoever opened it — or an administrator of the household who is in it — and answers 403 `not_owner` to anyone else. When a member leaves or is removed, the sockets they hold on the room are closed at once (code 1008, `closeRoomSockets` in `roomBus.ts`) and a new one is refused: nothing said afterwards reaches them.
 
@@ -124,6 +124,8 @@ The console's section 07, "Export this household" (`GET /admin/export`), streams
 All of this — members, roles, guests, rooms, device enrollment, PINs, foyer switching, push, the archive — is **core chat-engine functionality and ships**. None of it needs the experimental [[maurice-tools|tools]].
 
 ## Gaps & notes
+
+- **The list following across devices is in the Apple apps only** (in source since 16 December 2026, not yet in a released build). Android and the desktop re-read the list when their socket reconnects, as before, and have no manual refresh.
 
 - **The server is single-tenant.** There is one hardcoded `'default'` household per server; "multiple households" is a *client* capability (one device, many servers). The schema carries `household_id` everywhere, but a single server doesn't host multiple households. At home this is literal: each extra household is its own launchd agent, on its own port, with its own data directory and its own root for the members' notes (see [[maurice-architecture]]).
 - **On Android the two apps share their households only since Maurice 0.5.13 and Carnet 0.1.14** (Obtainium; the Play build and the desktop with their next release). A member who joined once per app before that has two accounts there (one per invitation); someone must delete one.

@@ -495,12 +495,13 @@ export function deleteLastAssistantMessage(conversationId: string): boolean {
 }
 
 // Auto-generate title from first user message if title is null
-export function autoTitle(conversationId: string): void {
+// Returns whether it gave the conversation a title just now.
+export function autoTitle(conversationId: string): boolean {
   const convo = db
     .query(`SELECT title FROM conversations WHERE id = ?`)
     .get(conversationId) as any;
 
-  if (convo?.title) return; // already titled
+  if (convo?.title) return false; // already titled
 
   const firstMsg = db
     .query(
@@ -527,5 +528,7 @@ export function autoTitle(conversationId: string): void {
       title,
       conversationId,
     ]);
+    return true;
   }
+  return false;
 }
