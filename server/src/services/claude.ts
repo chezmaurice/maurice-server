@@ -12,7 +12,7 @@ import { narrowCorpusResults } from "./corpusResults";
 import { newSearchLedger, allowSearch, recordSearch, filterMissNotice, type SearchLedger } from "./searchBudget";
 import { McpSession, type McpTool } from "./mcpClient";
 import { resolveToText, resolveAttachments, getSpec } from "./composer/specs";
-import { resolveTableToText, resolveTableAttachments, tableItemsWithOwner } from "./composer/roomTable";
+import { resolveTableToText, resolveTableAttachments, tableItemsWithOwner, tableChangesSinceLastReply } from "./composer/roomTable";
 import { noteComposer, noteTool, startReview } from "./reviewFooter";
 import { attachPeople, fichesForExchanges } from "./personContext";
 import { resolveBookItem } from "./composer/weights";
@@ -1907,6 +1907,25 @@ function trackedBooks(
             `\n\n## Loaded context\nThe following material has been loaded into this conversation${maurice ? ` (some baked into ${maurice.name})` : ""}. Treat it as authoritative background and draw on it when relevant.\n\n${block}`;
         }
       }
+      // The table moved since Maurice last replied here: said, because the
+      // thread the model reads shows no trace of it — its own earlier "I have
+      // nothing on this" would otherwise stand (the room's events are lines
+      // for the members, not turns). Counts only: what is there is named
+      // above, under the rule that lets it reach this turn's provider.
+      const moved = tableChangesSinceLastReply(conversationId, mayShare);
+      if (moved.added || moved.removed) {
+        const parts: string[] = [];
+        if (moved.added) parts.push(`${moved.added} item${moved.added > 1 ? "s were" : " was"} put on the room's table`);
+        if (moved.removed) parts.push(`${moved.removed} ${moved.removed > 1 ? "were" : "was"} taken off it`);
+        systemPrompt +=
+          `\n\n## The room's table changed since your last reply\nSince you last replied in this room, ${parts.join(" and ")}. ` +
+          (table.length
+            ? `What is on it now is under "On the room's table" above: read it again before you answer. `
+            : `Nothing is on it now. `) +
+          `Whatever you said earlier in this thread about what you had or did not have in front of you may no longer hold` +
+          (moved.removed ? `; do not draw on what was taken off` : ``) + `.`;
+      }
+
       // What in a loaded person fiche the member has not confirmed yet — of
       // their own fiches, not of those someone else put on the table.
       if (own.length) systemPrompt += noteComposer(conversationId, memberId, own);

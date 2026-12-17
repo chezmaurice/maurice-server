@@ -19,7 +19,7 @@
 
 import db from "../../db";
 import { getParticipants, isParticipant } from "../conversations";
-import { recordEvent } from "../conversationEvents";
+import { listEvents, recordEvent } from "../conversationEvents";
 import { publishToRoom } from "../roomBus";
 import { validateItems, weighItems } from "./weights";
 import {
@@ -183,6 +183,30 @@ export function resolveTableToText(conversationId: string, may?: (adderId: strin
     out.push({ ...r, text: `(Put on the table by ${e.added_by.display_name}.)\n\n${r.text}`, added_by: e.added_by.display_name });
   }
   return out;
+}
+
+/** How the table moved since Maurice last replied in the room: how many of the
+ *  items a turn may carry were put there, and how many were taken off. Counts
+ *  only — no title, no name: a turn that follows a change says that something
+ *  changed, and the table's own section says what is there. Nothing before a
+ *  first reply: there is no earlier answer for the change to contradict. */
+export function tableChangesSinceLastReply(
+  conversationId: string,
+  may?: (adderId: string) => boolean,
+): { added: number; removed: number } {
+  const last = db
+    .query(`SELECT MAX(created_at) AS at FROM messages WHERE conversation_id = ? AND role = 'assistant'`)
+    .get(conversationId) as { at: string | null } | null;
+  if (!last?.at) return { added: 0, removed: 0 };
+  const since = last.at;
+  const added = listTable(conversationId).filter((e) => e.added_at >= since && (!may || may(e.added_by.id))).length;
+  const removed = listEvents(conversationId).filter((e) => {
+    if (e.kind !== "table_removed" || e.created_at < since) return false;
+    const adder = (e.data.added_by as { id?: string } | undefined)?.id ?? e.actor?.id;
+    // Not knowing who had put it there, nothing is said of it.
+    return !may || (!!adder && may(adder));
+  }).length;
+  return { added, removed };
 }
 
 /** The table's binaries (images, PDFs), read where they live. */

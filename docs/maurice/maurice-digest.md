@@ -19,7 +19,7 @@ covers:
   maurice-architecture: '2026-12-02'
   maurice-carnet: '2026-12-17'
   maurice-chat: '2026-12-17'
-  maurice-composer: '2026-12-01'
+  maurice-composer: '2026-12-17'
   maurice-data-model: '2026-12-17'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'

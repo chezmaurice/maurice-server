@@ -200,3 +200,63 @@ test("a member who never answered is told to update the app; one who said no, wh
   expect(no).not.toContain("Update the Maurice app");
   db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
 });
+
+// ── The table moved since Maurice last replied ──────────────────
+//
+// The thread a model reads shows no trace of the table: without a word, its
+// own earlier "I have nothing on this" stands after a note was put there.
+
+const CHANGED = "The room's table changed since your last reply";
+
+/** A room where Maurice replied an hour ago; `before` runs before that reply, `after` after it. */
+async function movedTurn(before: (room: string) => void, after: (room: string) => void): Promise<string> {
+  const room = createConversation(ANNA);
+  addParticipant(room.id, BEN);
+  before(room.id);
+  db.run(`UPDATE room_table SET added_at = datetime('now', '-2 hours') WHERE conversation_id = ?`, [room.id]);
+  db.run(`UPDATE conversation_events SET created_at = datetime('now', '-2 hours') WHERE conversation_id = ?`, [room.id]);
+  addMessage(room.id, "user", "Maurice, où en est-on ?", { authorId: ANNA });
+  const reply = addMessage(room.id, "assistant", "Je n'ai aucune note sous les yeux.");
+  db.run(`UPDATE messages SET created_at = datetime('now', '-1 hours') WHERE id = ?`, [reply.id]);
+  after(room.id);
+  addMessage(room.id, "user", "Et maintenant ?", { authorId: ANNA });
+  handed.length = 0;
+  for await (const _ of streamResponse(room.id, "X", null, ANNA)) { /* drain */ }
+  return handed.join("\n");
+}
+
+const put = (room: string) => { expect(table.putOnTable(room, BEN, { type: "note", id: "potager", recurse: false }).ok).toBe(true); };
+
+test("a turn that follows a note put on the table says the table changed, by a count and nothing else", async () => {
+  setConsent(BEN, "accepted", ["roomspy"]);
+  const sent = await movedTurn(() => {}, put);
+  expect(sent).toContain(CHANGED);
+  expect(sent).toContain("1 item was put on the room's table");
+  expect(sent).toContain(BENS_NOTE);
+  // The word about the change names neither the note nor who put it there.
+  const word = sent.slice(sent.indexOf(CHANGED));
+  expect(word.slice(0, 400)).not.toContain("Potager");
+  expect(word.slice(0, 400)).not.toContain("Ben");
+});
+
+test("nothing is said of a change the turn's provider may not be told of", async () => {
+  db.run(`DELETE FROM ai_consent WHERE user_id = ?`, [BEN]);
+  const sent = await movedTurn(() => {}, put);
+  expect(sent).not.toContain(CHANGED);
+  expect(sent).not.toContain(BENS_NOTE);
+  setConsent(BEN, "accepted", ["roomspy"]);
+});
+
+test("nor when the table has not moved since the last reply", async () => {
+  const sent = await movedTurn(put, () => {});
+  expect(sent).toContain(BENS_NOTE);
+  expect(sent).not.toContain(CHANGED);
+});
+
+test("what was taken off the table is said to be gone, and is", async () => {
+  const sent = await movedTurn(put, (room) => { expect(table.takeOffTable(room, BEN, "note:potager")).toBe("ok"); });
+  expect(sent).toContain(CHANGED);
+  expect(sent).toContain("1 was taken off it");
+  expect(sent).toContain("Nothing is on it now");
+  expect(sent).not.toContain(BENS_NOTE);
+});
