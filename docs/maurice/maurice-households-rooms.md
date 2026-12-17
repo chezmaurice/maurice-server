@@ -125,7 +125,7 @@ All of this — members, roles, guests, rooms, device enrollment, PINs, foyer sw
 
 ## Gaps & notes
 
-- **The list following across devices is not in a store version yet**: on iPhone, iPad and Mac it is in the TestFlight build (1.0.5, 17 December 2026), not yet in the App Store version; on Android and the desktop it is in source and in no released version, where the list is still re-read only when the socket reconnects, with no manual refresh.
+- **The list following across devices is not in a store version yet**: on iPhone, iPad and Mac it is in the TestFlight build (1.0.5, 17 December 2026), not yet in the App Store version; on Android it is in Maurice 0.5.30 on Obtainium (17 December 2026), with a pull to refresh, and waits for the Play build to be uploaded; on Windows and Linux it is in source, in no released build.
 
 - **The server is single-tenant.** There is one hardcoded `'default'` household per server; "multiple households" is a *client* capability (one device, many servers). The schema carries `household_id` everywhere, but a single server doesn't host multiple households. At home this is literal: each extra household is its own launchd agent, on its own port, with its own data directory and its own root for the members' notes (see [[maurice-architecture]]).
 - **On Android the two apps share their households only since Maurice 0.5.13 and Carnet 0.1.14** (Obtainium; the Play build and the desktop with their next release). A member who joined once per app before that has two accounts there (one per invitation); someone must delete one.
