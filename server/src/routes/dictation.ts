@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth";
 import {
-  DictationError, MAX_BYTES, MAX_SECONDS, dictationEngine, transcribe,
+  DictationError, MAX_BYTES, MAX_SECONDS, dictationEngine, liveDictationOffered, transcribe,
 } from "../services/dictation";
 import { aiAllowed } from "../services/aiConsent";
 
@@ -20,7 +20,10 @@ dictation.use("/*", requireAuth);
 dictation.get("/", (c) => {
   const engine = dictationEngine();
   const allowed = engine === "scaleway" || engine === "mistral" ? aiAllowed(c.get("userId"), engine) : engine != null;
-  return c.json({ available: engine != null && allowed, engine, realtime: engine === "mistral" && allowed, allowed, max_seconds: MAX_SECONDS });
+  // `realtime`: the words can be previewed while the member speaks (GET …/live),
+  // whatever engine makes the text that stays.
+  const realtime = engine != null && allowed && liveDictationOffered() && aiAllowed(c.get("userId"), "mistral");
+  return c.json({ available: engine != null && allowed, engine, realtime, allowed, max_seconds: MAX_SECONDS });
 });
 
 // ── POST /api/dictation?duration=12.4 ───────────────────────────

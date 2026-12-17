@@ -26,7 +26,7 @@ import { ancillaryTable } from "../services/ancillary";
 import {
   embeddingProvider, getConsent, isLocalProvider, providerInfo, setConsent, uncovered,
 } from "../services/aiConsent";
-import { dictationEngine } from "../services/dictation";
+import { dictationEngine, liveDictationOffered } from "../services/dictation";
 import { getHouseholdConfig } from "../services/claude";
 import { webSearchProvider } from "../services/webSearch";
 import { configuredProviders, getModel, householdDefaultModel } from "../services/models";
@@ -338,6 +338,8 @@ export function providerUses(userId: string): Map<string, ProviderUse[]> {
   for (const row of ancillaryTable()) viaModel(row.effective);
   const dictationProvider = dictationEngine();
   if (dictationProvider === "scaleway" || dictationProvider === "mistral") add(dictationProvider, "dictation");
+  // The preview while the member speaks goes to Mistral, whoever makes the final text.
+  if (liveDictationOffered()) add("mistral", "dictation");
   add(embeddingProvider(), "notes_search");
   if (getHouseholdConfig().falApiKey) add("fal", "images");
   add(webSearchProvider(), "web_search");

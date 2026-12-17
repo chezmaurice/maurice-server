@@ -2,7 +2,7 @@ import { test, expect, afterEach } from "bun:test";
 import { MEMBER } from "./_member";
 import db from "../src/db";
 import { setConsent } from "../src/services/aiConsent";
-import { dictationEngine } from "../src/services/dictation";
+import { dictationEngine, liveDictationOffered } from "../src/services/dictation";
 import { LiveDictation, liveDictationStatus } from "../src/services/liveDictation";
 const Native = globalThis.WebSocket;
 let upstream: Fake;
@@ -30,9 +30,16 @@ function setup() {
   const session = new LiveDictation({ send: (s: string) => messages.push(JSON.parse(s)), close: () => {} }, MEMBER.id);
   return { session, messages };
 }
-test('Mistral defaults when configured and requires its own consent', () => {
+test('a Mistral key offers the live preview without taking over the whole clip, and requires its own consent', () => {
   db.run("UPDATE households SET mistral_api_key = 'test-key'");
+  expect(liveDictationOffered()).toBe(true);
+  expect(dictationEngine()).not.toBe('mistral');
+  process.env.MAURICE_DICTATION_ENGINE = 'mistral';
   expect(dictationEngine()).toBe('mistral');
+  delete process.env.MAURICE_DICTATION_ENGINE;
+  process.env.MAURICE_DICTATION_LIVE = 'off';
+  expect(liveDictationOffered()).toBe(false);
+  delete process.env.MAURICE_DICTATION_LIVE;
   setConsent(MEMBER.id, 'accepted', ['scaleway']);
   expect(liveDictationStatus(MEMBER.id)).toBe(403);
 });

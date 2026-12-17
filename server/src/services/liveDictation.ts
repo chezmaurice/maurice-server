@@ -1,13 +1,13 @@
 import { getHouseholdConfig } from "./claude";
 import { aiAllowed } from "./aiConsent";
 import { verdict, recordSpend } from "./budget";
-import { dictationEngine, MAX_SECONDS, vocabularyPrompt } from "./dictation";
+import { liveDictationOffered, MAX_SECONDS, vocabularyPrompt } from "./dictation";
 
 export const LIVE_MODEL = "voxtral-mini-transcribe-realtime-3";
 const RATE = 0.008 * 1.1 / 1.1537; // EUR/min, including EU regional surcharge
 const active = new Set<string>();
 export function liveDictationStatus(user: string): number | null {
-  if (dictationEngine() !== "mistral") return 503;
+  if (!liveDictationOffered()) return 503;
   if (!aiAllowed(user, "mistral")) return 403;
   if (active.has(user)) return 409;
   if (!verdict("mistral", null, MAX_SECONDS / 60 * RATE, user).ok) return 402;

@@ -131,7 +131,21 @@ export function vadModel(): string | null {
   return silero ? join(modelsDir(), silero) : null;
 }
 
-/** Which engine would transcribe a clip now, or null when none can. */
+/**
+ * Whether the words can be shown while the member speaks (liveDictation.ts):
+ * a household with a Mistral key, unless dictation is off or
+ * `MAURICE_DICTATION_LIVE=off`. It is a preview only: the text that stays is
+ * the one `dictationEngine()` makes of the whole recording at the stop, which
+ * hears the sentence to its end before it punctuates.
+ */
+export function liveDictationOffered(): boolean {
+  if (process.env.MAURICE_DICTATION_ENGINE?.trim().toLowerCase() === "off") return false;
+  if (process.env.MAURICE_DICTATION_LIVE?.trim().toLowerCase() === "off") return false;
+  return !!getHouseholdConfig().mistralApiKey;
+}
+
+/** Which engine would transcribe a clip now, or null when none can. Mistral
+ *  only when asked for by name: the whole clip stays where it was heard before. */
 export function dictationEngine(): DictationEngine | null {
   const forced = process.env.MAURICE_DICTATION_ENGINE?.trim().toLowerCase();
   if (forced === "off") return null;
@@ -140,7 +154,6 @@ export function dictationEngine(): DictationEngine | null {
   if (forced === "local") return local ? "local" : null;
   if (forced === "scaleway") return scaleway ? "scaleway" : null;
   if (forced === "mistral") return getHouseholdConfig().mistralApiKey ? "mistral" : null;
-  if (getHouseholdConfig().mistralApiKey) return "mistral";
   if (local) return "local";
   if (scaleway) return "scaleway";
   return null;
