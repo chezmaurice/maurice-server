@@ -527,7 +527,8 @@ test("erasing a member takes what they wrote by hand out of the documents of the
   expect(docs.saveDocument(id, cId!, DORA, { content: "Un. ZQDORA deux.", base: 1 }, "member").ok).toBe(true);
   expect(docs.saveDocument(id, cId!, ANNA, { content: "Un. Deux, par Maurice." }, "maurice").ok).toBe(true);
 
-  purgeMauriceDb(db, DORA, "account");
+  // Said in the result: two documents she wrote in are still there.
+  expect(purgeMauriceDb(db, DORA, "account").documents_kept).toBe(2);
 
   const left = docs.listDocuments(id);
   expect(left.map((d) => [d.title, d.content, d.updated_via])).toEqual([

@@ -134,6 +134,10 @@ export interface MauricePurge {
   images: string[];
   /** `files.storage` of the removed library files. */
   files: string[];
+  /** Documents of rooms that stay in which the member wrote by hand and
+   *  which are still there afterwards: their text may hold words of theirs
+   *  that someone else, or Maurice, wrote over or around. */
+  documents_kept: number;
 }
 
 /**
@@ -142,7 +146,7 @@ export interface MauricePurge {
  * do part of the work.
  */
 export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope): MauricePurge {
-  const out: MauricePurge = { conversations: 0, handed_over: 0, messages: 0, rows: 0, images: [], files: [] };
+  const out: MauricePurge = { conversations: 0, handed_over: 0, messages: 0, rows: 0, images: [], files: [], documents_kept: 0 };
   const tables = new Set(tablesOf(d));
   const run = (sql: string, params: any[] = []) => { d.run(sql, params); };
   // Counted before, not read from `changes`: that also counts what the
@@ -203,6 +207,12 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
     // another member or Maurice later rewrote from their words is that
     // author's text and stays, as Maurice's replies to them do.
     if (tables.has("conversation_documents") && tables.has("conversation_document_versions")) {
+      // Every document they wrote in by hand, read before any trace of it goes.
+      const listed = has(d, "conversation_documents", "hand_authors");
+      const wroteIn = (d.query(
+        `SELECT id FROM conversation_documents WHERE (updated_by = ?1 AND updated_via = 'member')${listed ? ` OR hand_authors LIKE ?2` : ""}
+         UNION SELECT document_id AS id FROM conversation_document_versions WHERE author_id = ?1 AND via = 'member'`,
+      ).all(...(listed ? [memberId, `%"${memberId}"%`] : [memberId])) as { id: string }[]).map((r) => r.id);
       const theirs = d.query(
         `SELECT id, version FROM conversation_documents WHERE updated_by = ? AND updated_via = 'member'`,
       ).all(memberId) as { id: string; version: number }[];
@@ -230,13 +240,16 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
         );
       }
       out.rows += del("conversation_document_versions", "author_id = ? AND via = 'member'", [memberId]);
-      if (has(d, "conversation_documents", "hand_authors")) {
-        const listed = d.query(`SELECT id, hand_authors FROM conversation_documents WHERE hand_authors LIKE ?`).all(`%"${memberId}"%`) as { id: string; hand_authors: string }[];
-        for (const doc of listed) {
+      if (listed) {
+        const named = d.query(`SELECT id, hand_authors FROM conversation_documents WHERE hand_authors LIKE ?`).all(`%"${memberId}"%`) as { id: string; hand_authors: string }[];
+        for (const doc of named) {
           let ids: unknown[] = [];
           try { ids = JSON.parse(doc.hand_authors); } catch {}
           run(`UPDATE conversation_documents SET hand_authors = ? WHERE id = ?`, [JSON.stringify((Array.isArray(ids) ? ids : []).filter((x) => x !== memberId)), doc.id]);
         }
+      }
+      for (const id of wroteIn) {
+        if (d.query(`SELECT 1 FROM conversation_documents WHERE id = ?`).get(id)) out.documents_kept++;
       }
     }
     if (rooms) run(`DELETE FROM conversation_participants WHERE member_id = ?`, [memberId]);
@@ -622,6 +635,10 @@ export interface EraseResult {
     household_archives: number;
     /** Rows of the data-api that carry the member's id but are the household's. */
     shared_rows: number;
+    /** Documents of rooms that stay in which the member had written by hand:
+     *  the states of their hand are gone, but the text others or Maurice
+     *  wrote since may still hold words of theirs. */
+    shared_documents: number;
     /** Always true: an operator's off-site backups expire on their schedule. */
     offsite_backups: true;
   };
@@ -729,6 +746,7 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
       published_site: !!(user.notes_domain || user.cloudflare_account),
       household_archives: existsSync(archives) ? readdirSync(archives).filter((f) => f.endsWith(".tar.gz")).length : 0,
       shared_rows: shared,
+      shared_documents: purge.documents_kept,
       offsite_backups: true,
     },
   };
