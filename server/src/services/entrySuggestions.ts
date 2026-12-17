@@ -962,15 +962,17 @@ export function textRefusal(memberId: string, text: string): TextRefusal | null 
   }
   const modelId = ancillaryModel("entry_suggest");
   const model = getModel(modelId);
-  const provider = model?.provider ?? "anthropic";
-  if (model?.tier !== "local" && !aiAllowed(memberId, provider)) {
+  // A model the household's list does not hold has no provider to ask about.
+  if (!model) return { status: 403, code: "not_eligible", error: "no model available for this" };
+  const provider = model.provider;
+  if (model.tier !== "local" && !aiAllowed(memberId, provider)) {
     return {
       status: 403, code: "ai_consent_required",
       error: t(userLocale(memberId), getConsent(memberId) ? "chat.ai_consent_required" : "chat.ai_consent_unanswered", providerInfo(provider).name),
     };
   }
   // The refusal's prose is the chat's own: no member's spending in it.
-  const v = verdict(model?.provider ?? null, modelId, 0, memberId);
+  const v = verdict(provider, modelId, 0, memberId);
   if (!v.ok) return { status: 402, code: "budget", error: v.reason ?? "budget reached" };
   return null;
 }

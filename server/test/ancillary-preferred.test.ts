@@ -176,10 +176,14 @@ test("an Anthropic-only household is advised nothing, and is told why", () => {
   // Home's shape after 18 September: an Anthropic key and no small model
   // anywhere. Nothing is advised rather than reaching for Claude, and the
   // functions stay on the household model until a Scaleway key arrives.
-  household("claude-opus-4-8", { api_key: "k-ant" });
+  household("claude-sonnet-5-5", { api_key: "k-ant" });
   expect(hasRecommendations()).toBe(false);
   expect(recommendedModel("conversation_summary")).toBe(null);
-  expect(ancillaryModel("conversation_summary")).toBe("claude-opus-4-8");
+  expect(ancillaryModel("conversation_summary")).toBe("claude-sonnet-5-5");
+  // A chat default the list no longer holds: a model the household can call,
+  // not an id nothing answers to.
+  household("claude-opus-4-8", { api_key: "k-ant" });
+  expect(ancillaryModel("conversation_summary")).toBe("claude-opus-5-5");
 });
 
 test("a pin this file chose follows the advice; a pin a person chose does not", () => {

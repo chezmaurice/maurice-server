@@ -1641,8 +1641,7 @@ export function withholdWords(
 export function providerBarringHandWriting(memberId: string, conversationId: string): string | null {
   const rec = getModel(turnModelId(memberId, getConversationMaurice(conversationId), getHouseholdConfig()) ?? "");
   if (!rec || rec.tier === "local") return null;
-  const provider = rec.provider ?? "anthropic";
-  return aiAllowed(memberId, provider) ? null : provider;
+  return aiAllowed(memberId, rec.provider) ? null : rec.provider;
 }
 
 // ── Context window ──────────────────────────────────────────────
@@ -1857,7 +1856,7 @@ function trackedBooks(
   // whoever put it there (INV-IA-01): the model is known before the prompt is.
   const turnRec = getModel(turnModelId(memberId, maurice, config) ?? "");
   const mayShare = (adderId: string) =>
-    adderId === memberId || turnRec?.tier === "local" || aiAllowed(adderId, turnRec?.provider ?? "anthropic");
+    adderId === memberId || turnRec?.tier === "local" || (!!turnRec && aiAllowed(adderId, turnRec.provider));
   if (maurice && maurice.prompt.trim()) {
     systemPrompt +=
       `\n\n## You are "${maurice.name}"\nFor this conversation you take on a specialized role. Follow these instructions, which take precedence over your general defaults:\n\n${maurice.prompt.trim()}`;

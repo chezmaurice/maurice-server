@@ -27,6 +27,7 @@ import { existsSync } from "fs";
 import { join } from "path";
 import db from "../db";
 import { getModel, ancillaryProviders, householdDefaultModel } from "./models";
+import { everyonesModel } from "./modelAccess";
 import { getHouseholdConfig, isOpenAIStyle, openaiStyleBaseUrl, openaiStyleKey } from "./claude";
 import { openaiTurn, PROMPT_CACHE_KEY_PROVIDERS, type BillingErrorKind } from "./openaiChat";
 import { ollamaTurn } from "./ollama";
@@ -419,6 +420,9 @@ export function ancillaryModel(invocation: string): string {
     usable(ANCILLARY_INVOCATIONS.find((i) => i.id === invocation)?.defaultModel?.()) ??
     usable(householdAncillaryModel()) ??
     usable(householdDefaultModel()) ??
+    // A chat default the household has no key for: what its members converse
+    // on instead (services/modelAccess.ts), before giving up on the setting.
+    usable(everyonesModel()) ??
     householdDefaultModel()
   );
 }
@@ -686,8 +690,10 @@ function billingMessage(provider: string, kind: BillingErrorKind): string {
 export async function ancillaryComplete(req: AncillaryRequest): Promise<AncillaryResult> {
   const modelId = requestedModel(req);
   const model = getModel(modelId);
-  const provider = model?.provider ?? "anthropic";
-  if (model?.tier !== "local" && !aiAllowed(req.memberId, provider)) {
+  // No provider is guessed for a model the household's list does not hold.
+  if (!model) throw new AncillaryError(`"${modelId}" is not in this household's list of models: "${req.invocation}" has no model to run on`, 422);
+  const provider = model.provider;
+  if (model.tier !== "local" && !aiAllowed(req.memberId, provider)) {
     throw new AncillaryError(`the member has not agreed to send their data to ${provider}`, 403);
   }
   const config = getHouseholdConfig();

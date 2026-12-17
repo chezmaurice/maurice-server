@@ -133,7 +133,8 @@ export async function askMauriceDocs(
   // that provokes a sub-turn is two billed requests, and the second must not
   // walk through a cap the first was checked against.
   const modelId = ancillaryModel(MAURICE_DOCS_INVOCATION);
-  const provider = getModel(modelId)?.provider ?? "anthropic";
+  const provider = getModel(modelId)?.provider;
+  if (!provider) return { text: "No model is available for this in this household.", isError: true, ...none };
   const fuse = verdict(provider, modelId, 0, memberId);
   if (!fuse.ok) return { text: fuse.reason ?? "Spending limit reached.", isError: true, ...none };
 

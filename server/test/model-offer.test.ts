@@ -188,7 +188,9 @@ test("an existing household comes back to the default once, and keeps what its a
   }
 });
 
-test("a default the household has no key for does not stand in anyone's way while another provider can be called", () => {
+const getModelProvider = (id: string) => (db.query(`SELECT provider FROM models WHERE id = ?`).get(id) as { provider: string } | null)?.provider;
+
+test("a default the household has no key for does not stand in anyone's way while another provider can be called", async () => {
   const before = db.query(`SELECT default_model, api_key, scaleway_api_key FROM households WHERE id = 'default'`).get() as any;
   setOfferedModels([]);
   for (const u of [ADMIN, ANNA, BEN]) db.run(`DELETE FROM user_model_access WHERE user_id = ?`, [u]);
@@ -198,6 +200,18 @@ test("a default the household has no key for does not stand in anyone's way whil
     expect(everyonesModel()).toBe(RECOMMENDED_DEFAULT);
     expect(allowedModelIds(ANNA)).toEqual([RECOMMENDED_DEFAULT]);
     expect(resolveUsableModel(ANNA, null, "claude-sonnet-5-5")).toBe(RECOMMENDED_DEFAULT);
+    // Background work follows: no pin, no ancillary model of its own to call.
+    const ancillaryBefore = (db.query(`SELECT ancillary_model FROM households WHERE id = 'default'`).get() as any).ancillary_model;
+    const pins = db.query(`SELECT * FROM ancillary_models`).all() as any[];
+    db.run(`DELETE FROM ancillary_models`);
+    db.run(`UPDATE households SET ancillary_model = 'no-such-model' WHERE id = 'default'`);
+    try {
+      const { ancillaryModel } = await import("../src/services/ancillary");
+      expect(getModelProvider(ancillaryModel("conversation_summary"))).toBe("scaleway");
+    } finally {
+      db.run(`UPDATE households SET ancillary_model = ? WHERE id = 'default'`, [ancillaryBefore]);
+      for (const p of pins) db.run(`INSERT OR REPLACE INTO ancillary_models (invocation, model_id, updated_at, source) VALUES (?, ?, ?, ?)`, [p.invocation, p.model_id, p.updated_at, p.source]);
+    }
     // The setting is not rewritten: with its provider's key, the default is the default again.
     db.run(`UPDATE households SET api_key = 'k-ant' WHERE id = 'default'`);
     expect(everyonesModel()).toBe("claude-sonnet-5-5");
