@@ -180,3 +180,29 @@ describe("the people layer, a lookup on its own scale", () => {
     expect(narrowCorpusResults({ results }, "raw", { people: true }).rows.map((r: any) => r.title)).toEqual(["celine", "samia-cherif", "barbara"]);
   });
 });
+
+describe("the floor follows the embedding model that made the hits", () => {
+  const bge = (title: string, score: number) =>
+    hit({ chunk_id: title, file_path: `/gardens/marit/notes/en/${title}.md`, title, score, embedding_model: "bge-multilingual-gemma2" });
+
+  test("on the hosted households' model, the right note is kept at the score it gets there", () => {
+    // "Where are we with the kitchen renovation?", the demonstration household, 17 December 2026.
+    const results = [bge("kitchen-renovation", 0.374), bge("kitchen-quotes", 0.325), bge("home", 0.291)];
+    const n = narrowCorpusResults({ results }, "raw");
+    expect(n.rows.map((r: any) => r.title)).toEqual(["kitchen-renovation", "kitchen-quotes"]);
+    expect(parse(n.text).note).toBeUndefined();
+  });
+
+  test("and what the index does not hold is still nothing", () => {
+    // "Where are we with the bathroom renovation?": the kitchen's note, 0.282.
+    const n = narrowCorpusResults({ results: [bge("kitchen-renovation", 0.282), bge("kitchen-quotes", 0.246)] }, "raw");
+    expect(n.rows).toEqual([]);
+    expect(parse(n.text).note).toBe("nothing in the corpus answers this");
+  });
+
+  test("a model nobody measured keeps the general floor", () => {
+    const other = (score: number) => hit({ score, embedding_model: "some-new-model" });
+    expect(narrowCorpusResults({ results: [other(0.374)] }, "raw").rows).toEqual([]);
+    expect(narrowCorpusResults({ results: [hit({ score: 0.374 })] }, "raw").rows).toEqual([]);
+  });
+});

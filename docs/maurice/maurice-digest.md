@@ -25,7 +25,7 @@ covers:
   maurice-domains: '2026-11-27'
   maurice-files: '2026-11-28'
   maurice-households-rooms: '2026-12-17'
-  maurice-knowledge: '2026-12-05'
+  maurice-knowledge: '2026-12-17'
   maurice-personas-hats: '2026-09-19'
   maurice-server: '2026-12-17'
   maurice-shared-gardens: '2026-11-29'

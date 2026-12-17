@@ -96,6 +96,43 @@ export interface NarrowOptions {
 const PEOPLE_FLOOR = 0.40;
 const PEOPLE_SPREAD = 0.06;
 
+/** The scale moves with the embedding model, and a household's index says
+ *  which one made it (`embedding_model` on every hit). The numbers above are
+ *  Qwen3-Embedding 8B's; they stay the default for a model not listed here.
+ *
+ *  `bge-multilingual-gemma2` is what the hosted households index with, and it
+ *  scores far lower: under 0.55 every real answer was thrown away there, and a
+ *  model that does not insist said "nothing in your notes" with the right note
+ *  in hand (17 December 2026, the demonstration household: "Where are we with
+ *  the kitchen renovation?" found the note at 0.374). Measured that day on
+ *  its 38 notes, sixteen questions they answer and sixteen they do not, the
+ *  garden layer only:
+ *
+ *    a real answer  0.328 … 0.521   (lowest: gift ideas, a book's fiche)
+ *    nothing to say 0.089 … 0.333   (highest: next week's weather in Lisbon,
+ *                                    against the Lisbon notes; then a
+ *                                    bathroom renovation against the
+ *                                    kitchen's, 0.282)
+ *
+ *  The floor sits at the lowest real answer: the one row above it is a note
+ *  about the right city, which the model can read and set aside. The
+ *  conversation layer and the people layer were not measured on this model;
+ *  the people floor is the general one scaled by the same ratio. Re-run
+ *  `server/scripts/corpus-floor.ts` on a hosted index when one can be read. */
+const SCALES: Record<string, { floor: number; spread: number; peopleFloor: number; peopleSpread: number }> = {
+  "bge-multilingual-gemma2": { floor: 0.32, spread: 0.15, peopleFloor: 0.23, peopleSpread: 0.06 },
+};
+const DEFAULT_SCALE = { floor: SCORE_FLOOR, spread: SCORE_SPREAD, peopleFloor: PEOPLE_FLOOR, peopleSpread: PEOPLE_SPREAD };
+
+/** The scale of the model that made these hits: the first one that names it. */
+function scaleOf(rows: any[]): typeof DEFAULT_SCALE {
+  for (const r of rows) {
+    const m = typeof r?.embedding_model === "string" ? r.embedding_model.trim().toLowerCase() : "";
+    if (m) return SCALES[m] ?? DEFAULT_SCALE;
+  }
+  return DEFAULT_SCALE;
+}
+
 export interface NarrowedCorpus {
   /** What the model reads: the JSON it is handed in the tool result. */
   text: string;
@@ -172,7 +209,8 @@ export function narrowCorpusResults(data: unknown, raw: string, opts: NarrowOpti
   // 3. A floor, and a distance from the best.
   let rows = [...kept.values()];
   const best = rows.reduce((m, r) => Math.max(m, Number(r?.score ?? 0)), 0);
-  const cut = opts.people ? Math.max(PEOPLE_FLOOR, best - PEOPLE_SPREAD) : Math.max(SCORE_FLOOR, best - SCORE_SPREAD);
+  const scale = scaleOf(rows);
+  const cut = opts.people ? Math.max(scale.peopleFloor, best - scale.peopleSpread) : Math.max(scale.floor, best - scale.spread);
   // And when that leaves nothing, nothing is the answer. This used to keep the
   // best hit regardless — "an empty list the model cannot read" — which is
   // exactly backwards: the model reads an empty list fine, it is the one false
