@@ -546,3 +546,40 @@ test("erasing a member takes what they wrote by hand out of the documents of the
   // The document she had changed reads on, and can be changed again.
   expect(docs.saveDocument(id, aId!, ANNA, { content: "Salaires. Loyer.", base: docs.getDocument(id, aId!)!.version }, "member").ok).toBe(true);
 });
+
+// The limit of the erasure above, stated rather than hidden (INV-STOCK-05,
+// finding D17-02): a shared text has no authorship by passage. When someone
+// else — a member, or Maurice changing one passage — wrote in a document
+// after the member, the document's current state is no longer of their hand
+// and is left as it reads, their words in it included. What the erasure does
+// about it today: it removes the states they wrote, drops them from the
+// document's hand authors, and counts the document in its result so that the
+// answer says what it did not reach. Decided on 17 December 2026: the text is
+// left as it reads — a text written by several is not cut up, and going back
+// to before the member's first change would undo the others' work.
+test("words of an erased member that someone else wrote around stay in the document, and the result counts it", async () => {
+  const { purgeMauriceDb } = await import("../src/services/memberErase");
+  const EMIL = "cd-emil";
+  db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, 'Emil', 'standard')`, [EMIL, EMIL]);
+  setConsent(EMIL, "accepted", [PROVIDER]);
+  const id = createConversation(ANNA).id;
+  addParticipant(id, EMIL);
+  const made = docs.createDocument(id, ANNA, { title: "Lettre", content: "Bonjour." }, "maurice");
+  const docId = made.ok ? made.value.id : "";
+  // Emil adds a paragraph by hand; Maurice then changes the greeting only.
+  expect(docs.saveDocument(id, docId, EMIL, { content: "Bonjour.\n\nZQEMIL écrit ceci.", base: 1 }, "member").ok).toBe(true);
+  expect(docs.saveDocument(id, docId, ANNA, { content: "Chère Madame,\n\nZQEMIL écrit ceci." }, "maurice").ok).toBe(true);
+  expect(docs.handAuthors(id)).toEqual([EMIL]);
+
+  const purge = purgeMauriceDb(db, EMIL, "account");
+
+  // Said in the result: one document he wrote in is still there.
+  expect(purge.documents_kept).toBe(1);
+  // The state of his hand is gone, and nothing names him any more…
+  const versions = db.query(`SELECT author_id, via, content FROM conversation_document_versions WHERE document_id = ? ORDER BY version`).all(docId) as { author_id: string | null; via: string; content: string }[];
+  expect(versions.some((v) => v.via === "member")).toBe(false);
+  expect(JSON.stringify(db.query(`SELECT * FROM conversation_documents WHERE id = ?`).get(docId))).not.toContain(EMIL);
+  expect(docs.handAuthors(id)).toEqual([]);
+  // …but the text Maurice wrote around his paragraph still holds it, word for word.
+  expect(docs.getDocument(id, docId)!.content).toBe("Chère Madame,\n\nZQEMIL écrit ceci.");
+});
