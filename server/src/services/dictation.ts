@@ -38,6 +38,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordSpend, verdict } from "./budget";
 import { getHouseholdConfig, openaiStyleBaseUrl } from "./claude";
+import { getModel, householdDefaultModel } from "./models";
 import { listMaurices } from "./maurices";
 import type { TurnUsage } from "./pricing";
 import { householdName, listUsers } from "./users";
@@ -155,8 +156,23 @@ export function dictationEngine(): DictationEngine | null {
   if (forced === "scaleway") return scaleway ? "scaleway" : null;
   if (forced === "mistral") return getHouseholdConfig().mistralApiKey ? "mistral" : null;
   if (local) return "local";
+  // The recording stays with the provider the household already thinks with,
+  // when that one transcribes: no third party more than there was. Lyceum
+  // does not; such a household's clip goes to Scaleway, and the app says so.
+  const mistral = !!getHouseholdConfig().mistralApiKey;
+  if (mistral && householdProvider() === "mistral") return "mistral";
   if (scaleway) return "scaleway";
+  if (mistral) return "mistral";
   return null;
+}
+
+/** The provider of the model the household thinks with, when it is known. */
+function householdProvider(): string | null {
+  try {
+    return getModel(householdDefaultModel())?.provider ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // ── What Whisper should expect to hear ──────────────────────────────────────
