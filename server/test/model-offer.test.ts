@@ -187,3 +187,25 @@ test("an existing household comes back to the default once, and keeps what its a
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a default the household has no key for does not stand in anyone's way while another provider can be called", () => {
+  const before = db.query(`SELECT default_model, api_key, scaleway_api_key FROM households WHERE id = 'default'`).get() as any;
+  setOfferedModels([]);
+  for (const u of [ADMIN, ANNA, BEN]) db.run(`DELETE FROM user_model_access WHERE user_id = ?`, [u]);
+  try {
+    // Set up by hand: the factory default, a key for another provider only.
+    db.run(`UPDATE households SET default_model = 'claude-sonnet-5-5', api_key = NULL, scaleway_api_key = 'k-scw' WHERE id = 'default'`);
+    expect(everyonesModel()).toBe(RECOMMENDED_DEFAULT);
+    expect(allowedModelIds(ANNA)).toEqual([RECOMMENDED_DEFAULT]);
+    expect(resolveUsableModel(ANNA, null, "claude-sonnet-5-5")).toBe(RECOMMENDED_DEFAULT);
+    // The setting is not rewritten: with its provider's key, the default is the default again.
+    db.run(`UPDATE households SET api_key = 'k-ant' WHERE id = 'default'`);
+    expect(everyonesModel()).toBe("claude-sonnet-5-5");
+    expect(resolveUsableModel(ANNA, null, "claude-sonnet-5-5")).toBe("claude-sonnet-5-5");
+    // No key at all: nothing better to offer, the default stays what it says.
+    db.run(`UPDATE households SET api_key = NULL, scaleway_api_key = NULL WHERE id = 'default'`);
+    expect(everyonesModel()).toBe("claude-sonnet-5-5");
+  } finally {
+    db.run(`UPDATE households SET default_model = ?, api_key = ?, scaleway_api_key = ? WHERE id = 'default'`, [before.default_model, before.api_key, before.scaleway_api_key]);
+  }
+});

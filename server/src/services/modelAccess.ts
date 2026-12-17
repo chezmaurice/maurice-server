@@ -1,6 +1,7 @@
 import db from "../db";
 import { getUser } from "./users";
-import { listModels, availableModels, toModelInfo, getModel, householdDefaultModel, type ModelInfo } from "./models";
+import { listModels, availableModels, configuredProviders, toModelInfo, getModel, householdDefaultModel, type ModelInfo } from "./models";
+import { RECOMMENDED_DEFAULT } from "./recommendedModel";
 
 // Which models a member may use. One rule for everyone, admin or not, since
 // 22 November 2026: the household's default, the models the admin offers to
@@ -41,14 +42,24 @@ function grantedModelIds(userId: string): string[] {
 }
 
 /** The model everyone has. The household's default — or, when that names a
- *  model the roster no longer holds, the first one the household can call
- *  (a cloud one by preference), so that a stale setting leaves nobody without
- *  a model. */
+ *  model the roster no longer holds, or one of a provider the household has
+ *  no key for while it has another's, a cloud model it can call (the
+ *  recommended one by preference), so that a stale or never-made setting
+ *  leaves nobody without a model. The setting itself is not rewritten: a
+ *  household that later gets the key of its default's provider is back on it.
+ *  The second case is a household set up by hand whose default stayed the
+ *  factory one (17 December 2026): its members were refused every turn, in
+ *  the name of a provider nobody there had ever chosen. */
 export function everyonesModel(): string | null {
   const def = householdDefaultModel();
-  if (getModel(def)) return def;
+  const rec = getModel(def);
+  if (rec && configuredProviders().has(rec.provider)) return def;
   const callable = availableModels();
-  const pick = callable.find((x) => x.tier === "cloud") ?? callable[0];
+  const cloud = callable.find((x) => x.id === RECOMMENDED_DEFAULT) ?? callable.find((x) => x.tier === "cloud");
+  if (cloud) return cloud.id;
+  // Nothing else to call: the default as it is set, whatever it needs.
+  if (rec) return def;
+  const pick = callable[0];
   if (pick) return pick.id;
   const all = listModels();
   return (all.find((x) => x.tier === "cloud") ?? all[0])?.id ?? null;

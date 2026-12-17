@@ -2018,8 +2018,17 @@ function trackedBooks(
     return;
   }
   const rec = getModel(resolved);
-  const isLocal = rec?.tier === "local";
-  const provider = rec?.provider ?? (isLocal ? "ollama" : "anthropic");
+  // A model the roster does not hold has no provider to speak of: said as
+  // such, rather than sent — or refused — in the name of a provider nobody
+  // chose here.
+  if (!rec) {
+    console.warn(`[claude] turn for ${conversationId}: model ${resolved} is not in this household's list`);
+    yield { type: "text_delta", text: t(userLang, "chat.no_model_access") };
+    yield { type: "done", message_id: crypto.randomUUID() };
+    return;
+  }
+  const isLocal = rec.tier === "local";
+  const provider = rec.provider;
   trace.provider = provider;
   trace.model = resolved;
   // The member said no to this provider, or has not been asked about it yet
