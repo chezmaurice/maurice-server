@@ -1,7 +1,7 @@
 {
   "format": "maurice-docs",
   "version": 1,
-  "generated_at": "2026-12-17T11:05:00Z",
+  "generated_at": "2026-12-17T11:11:00Z",
   "notes": [
     { "file": "maurice-applications.md", "slug": "maurice-applications", "date": "2026-11-27", "bytes": 13968, "sha256": "0ab65d77300a00c15eb09099a806cc89750aeebdd80f420ddb8ea9e990c27feb" },
     { "file": "maurice-architecture.md", "slug": "maurice-architecture", "date": "2026-12-05", "bytes": 50262, "sha256": "a0d26e768abf84561da10c1f7767027b79b0a9fda7ca86bf2875371b8dd014d9" },
@@ -16,7 +16,7 @@
     { "file": "maurice-households-rooms.md", "slug": "maurice-households-rooms", "date": "2026-12-17", "bytes": 46811, "sha256": "12c2ebf969498f420724ceb35157072869cccc7349564aaad6fb6543b0ccda26" },
     { "file": "maurice-knowledge.md", "slug": "maurice-knowledge", "date": "2026-12-05", "bytes": 48871, "sha256": "feaa126931025e094feb647102b98b644eabdcc08541b0f582c41386d8362efe" },
     { "file": "maurice-personas-hats.md", "slug": "maurice-personas-hats", "date": "2026-09-19", "bytes": 10367, "sha256": "614e09adfab99ff0457eb9f2eb9937e6a3e38838a981e1867dd5eebfebe1a9a0" },
-    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2026-12-17", "bytes": 173999, "sha256": "1c0ac522e937354b73e587a511718fa1235df401e18dbc8bb56d3883b97f17fa" },
+    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2026-12-17", "bytes": 174222, "sha256": "a40b08fc82dd2c1bb308308933cf51357f31508434684d7ea8b517e78004d5d2" },
     { "file": "maurice-shared-gardens.md", "slug": "maurice-shared-gardens", "date": "2026-11-29", "bytes": 5754, "sha256": "508ff4581335d6ba8e92252ea8e1be95d76652b7729344451504f59071d57886" },
     { "file": "maurice-tools.md", "slug": "maurice-tools", "date": "2026-12-14", "bytes": 123298, "sha256": "a0f2087d87f88d396660d49d6d53339223a562e8b398bf3cb7baa1b84e6b47ff" },
     { "file": "maurice-web-garden.md", "slug": "maurice-web-garden", "date": "2026-12-14", "bytes": 53741, "sha256": "4777ffa8d2a575af6e6df5e69032f5c46e2ccd9e164326e30730c4ed220b7211" }
