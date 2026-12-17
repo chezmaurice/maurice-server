@@ -196,6 +196,49 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
     }
     // Their words in the rooms that stay, then their seat there.
     if (authored) out.messages = del("messages", "author_id = ?", [memberId]);
+    // What they wrote by hand in the documents of those rooms (the documents
+    // of their own conversations went with them, above). A document whose
+    // current text is of their hand goes back to the last state someone else
+    // gave it, or goes altogether; the states they wrote are removed. What
+    // another member or Maurice later rewrote from their words is that
+    // author's text and stays, as Maurice's replies to them do.
+    if (tables.has("conversation_documents") && tables.has("conversation_document_versions")) {
+      const theirs = d.query(
+        `SELECT id, version FROM conversation_documents WHERE updated_by = ? AND updated_via = 'member'`,
+      ).all(memberId) as { id: string; version: number }[];
+      for (const doc of theirs) {
+        const back = d.query(
+          `SELECT title, content, author_id, via, created_at FROM conversation_document_versions
+            WHERE document_id = ?1 AND NOT (via = 'member' AND author_id IS ?2)
+            ORDER BY version DESC LIMIT 1`,
+        ).get(doc.id, memberId) as { title: string; content: string; author_id: string | null; via: string; created_at: string } | null;
+        if (!back) {
+          out.rows += del("conversation_documents", "id = ?", [doc.id]);
+          continue;
+        }
+        run(
+          `UPDATE conversation_documents
+              SET title = ?, content = ?, version = version + 1, updated_by = ?, updated_via = ?, updated_at = datetime('now'),
+                  editing_by = NULL, editing_until = NULL
+            WHERE id = ?`,
+          [back.title, back.content, back.author_id, back.via, doc.id],
+        );
+        run(
+          `INSERT INTO conversation_document_versions (document_id, version, title, content, author_id, via, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`,
+          [doc.id, doc.version + 1, back.title, back.content, back.author_id, back.via],
+        );
+      }
+      out.rows += del("conversation_document_versions", "author_id = ? AND via = 'member'", [memberId]);
+      if (has(d, "conversation_documents", "hand_authors")) {
+        const listed = d.query(`SELECT id, hand_authors FROM conversation_documents WHERE hand_authors LIKE ?`).all(`%"${memberId}"%`) as { id: string; hand_authors: string }[];
+        for (const doc of listed) {
+          let ids: unknown[] = [];
+          try { ids = JSON.parse(doc.hand_authors); } catch {}
+          run(`UPDATE conversation_documents SET hand_authors = ? WHERE id = ?`, [JSON.stringify((Array.isArray(ids) ? ids : []).filter((x) => x !== memberId)), doc.id]);
+        }
+      }
+    }
     if (rooms) run(`DELETE FROM conversation_participants WHERE member_id = ?`, [memberId]);
 
     for (const [table, column] of OWNED) {

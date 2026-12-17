@@ -181,10 +181,12 @@ function currentTimeContext(): string {
  *  as something the user typed. Built once per turn and appended last, so the
  *  agentic rounds within a turn all share it (they cache against each other) and
  *  the next turn's copy lands after everything the previous one cached. */
-function timeReminder(note = ""): any {
+function timeReminder(note = "", beside = ""): any {
+  // `beside` is text the server hands over without vouching for it (a
+  // conversation's documents): after the reminder, never inside it.
   return {
     role: "user",
-    content: [{ type: "text", text: `<system-reminder>${currentTimeContext()}${note ? `\n\n${note}` : ""}</system-reminder>` }],
+    content: [{ type: "text", text: `<system-reminder>${currentTimeContext()}${note ? `\n\n${note}` : ""}</system-reminder>${beside ? `\n\n${beside}` : ""}` }],
   };
 }
 
@@ -1997,11 +1999,12 @@ function trackedBooks(
   // the table, whether this turn's provider reads it (INV-IA-01).
   const hasDocuments = !!memberId && listDocuments(conversationId).length > 0;
   const documentsWithheld = hasDocuments && handAuthors(conversationId).some((id) => !mayShare(id));
+  const documents = hasDocuments ? documentsNote(conversationId, documentsWithheld) : { note: "", text: "" };
   const tailNotes = [
     incite ? recognitionNote(recognised!, userDisplayName) : "",
-    hasDocuments ? documentsNote(conversationId, documentsWithheld) : "",
+    documents.note,
   ].filter(Boolean);
-  messages.push(timeReminder(tailNotes.join("\n\n")));
+  messages.push(timeReminder(tailNotes.join("\n\n"), documents.text));
 
   // Resolve the model for this turn, honouring the member's access: the
   // persona's preference if allowed, else the household default if allowed,

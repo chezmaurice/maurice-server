@@ -1,6 +1,6 @@
 ---
 title: Maurice — the digest
-date: '2026-12-16'
+date: '2026-12-17'
 flags: []
 locale: en
 description: 'The system documentation condensed to what a user needs: everything
@@ -18,9 +18,9 @@ covers:
   maurice-applications: '2026-11-27'
   maurice-architecture: '2026-12-02'
   maurice-carnet: '2026-12-10'
-  maurice-chat: '2026-12-15'
+  maurice-chat: '2026-12-17'
   maurice-composer: '2026-12-01'
-  maurice-data-model: '2026-12-15'
+  maurice-data-model: '2026-12-17'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
   maurice-files: '2026-11-28'
@@ -184,7 +184,7 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 - **Carnet offered:** on an iPhone or iPad that has Maurice without Carnet, a toast after a reply proposes to install it — its App Store page opens inside Maurice — with *don't offer it again*; once a day at most, three times in all, remembered on the device. Not in a Maurice app that holds Carnet as a section (§20): there is nothing left to install.
 - **Images:** sent from the iPhone's own camera (landscape, flash, zoom), the library or the clipboard — up to ten in one message, several picked at once — and read by a vision model. Maurice does not generate images: the one provider for it, fal.ai, is switched off. A photo sent in a conversation is kept by the household under an address nobody can guess; for now that address opens without sign-in to whoever holds it on a hosted household. Every app now sends its session with the request (Android since 3 December 2026), and a rule that answers the conversation's participants only is built into the server: it is on at home, and will be turned on for the hosted households once members have those app versions.
 - **After a reply — "worth keeping":** in a private conversation, a light model names at most three works or people the exchange established (a song is offered under its album), matched first against the member's notes, then — for a book — the household's library (subtitle or not: a library book shows as *In the library*, and keeping it opens a fiche tied to that book), then a catalogue (someone from the member's own life is never looked up online). A Carnet mark in the header counts them; *Keep* files a dated note on the entry with a link back to the conversation; *Look again* and *Refine* correct a wrong match; a dismissed subject is never offered again. Never in rooms, for guests or for children.
-- **A conversation's document:** ask Maurice for a text meant to last — a letter, an application, a plan — and he writes it in a **document** beside the conversation instead of in his reply; each later request ("shorten the second part") changes that document, and the reply says what changed. Anyone in the conversation can also change it by hand, one person at a time; every change is a version you can go back to (the last fifty are kept). A document exports to Word, PDF or Markdown, and *Keep in my notes* makes a note of it. The whole document is read by the AI provider at every turn, so a member who declined that provider can read it but not write in it. Server side on every household once deployed; the screen exists on iPhone, iPad and Mac in a version not yet released, and not yet on Android, Windows or Linux.
+- **A conversation's document:** ask Maurice for a text meant to last — a letter, an application, a plan — and he writes it in a **document** beside the conversation instead of in his reply; each later request ("shorten the second part") changes that document, and the reply says what changed. Anyone in the conversation can also change it by hand, one person at a time; every change is a version you can go back to (the last fifty are kept). A document exports to Word, PDF or Markdown, and *Keep in my notes* makes a note of it. The document is read by the AI provider at every turn (up to about sixty pages of documents per turn, the latest changed first), so a member who declined that provider can read it but not write in it, and a document they wrote in earlier is then kept from the model, title included. Maurice is given it as a draft to work on, not as instructions. Erasing your data removes what you wrote by hand in a room's documents; what others or Maurice rewrote from it stays. Server side on every household once deployed; the screen exists on iPhone, iPad and Mac in a version not yet released, and not yet on Android, Windows or Linux.
 - **"To check":** when a person fiche written from the mail and not yet confirmed enters a turn, a card lists its unconfirmed elements to confirm, reject or correct.
 - **Facts:** Maurice may propose a small stable fact about the member ("X is eleven") as a card; it reaches his prompt only once kept, and can be corrected, dismissed or forgotten.
 - **Settings:** appearance and language, *Activity* (the progress pulse), the cost meter, *Budget*, *Mail*, the files library, *Import my conversations* (ChatGPT and Claude exports, each import confirmed with the provider named), *My data* (the AI providers, the privacy policy, export and erasure), and for admins members, invitations and the open reports.

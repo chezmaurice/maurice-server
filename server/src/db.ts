@@ -672,9 +672,14 @@ db.run(`
     updated_via     TEXT NOT NULL DEFAULT 'member',
     updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
     editing_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
-    editing_until   TEXT
+    editing_until   TEXT,
+    hand_authors    TEXT NOT NULL DEFAULT '[]'
   )
 `);
+// Who wrote in it by hand, as a JSON list of member ids (17 December 2026):
+// kept on the document itself, since the versions that said so are not kept
+// for ever and what a member wrote may outlive them in the text.
+try { db.run(`ALTER TABLE conversation_documents ADD COLUMN hand_authors TEXT NOT NULL DEFAULT '[]'`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_documents_convo ON conversation_documents(conversation_id, created_at)`);
 
 // Every state a document went through, so that a change — Maurice's or a
@@ -2031,7 +2036,7 @@ try { db.run(`ALTER TABLE households ADD COLUMN ring_full_eur REAL`); } catch {}
 // see from /healthz which shape of database an instance runs. Bump it by hand
 // whenever a migration above changes the schema; the number is descriptive,
 // nothing branches on it yet.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export default db;
