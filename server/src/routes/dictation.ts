@@ -19,8 +19,8 @@ dictation.use("/*", requireAuth);
 // may use (`allowed`, services/aiConsent.ts).
 dictation.get("/", (c) => {
   const engine = dictationEngine();
-  const allowed = engine === "scaleway" ? aiAllowed(c.get("userId"), "scaleway") : engine != null;
-  return c.json({ available: engine != null && allowed, engine, allowed, max_seconds: MAX_SECONDS });
+  const allowed = engine === "scaleway" || engine === "mistral" ? aiAllowed(c.get("userId"), engine) : engine != null;
+  return c.json({ available: engine != null && allowed, engine, realtime: engine === "mistral" && allowed, allowed, max_seconds: MAX_SECONDS });
 });
 
 // ── POST /api/dictation?duration=12.4 ───────────────────────────
@@ -29,7 +29,8 @@ dictation.get("/", (c) => {
 // 18 October 2026 also send `language`, their interface's; it is ignored, and
 // Whisper hears the language for itself.
 dictation.post("/", async (c) => {
-  if (dictationEngine() === "scaleway" && !aiAllowed(c.get("userId"), "scaleway")) {
+  const engine = dictationEngine();
+  if ((engine === "scaleway" || engine === "mistral") && !aiAllowed(c.get("userId"), engine)) {
     return c.json({ error: "ai_consent_required" }, 403);
   }
   const declared = Number(c.req.header("Content-Length") ?? 0);

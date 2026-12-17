@@ -336,7 +336,8 @@ export function providerUses(userId: string): Map<string, ProviderUse[]> {
   };
   viaModel(householdDefaultModel());
   for (const row of ancillaryTable()) viaModel(row.effective);
-  if (dictationEngine() === "scaleway") add("scaleway", "dictation");
+  const dictationProvider = dictationEngine();
+  if (dictationProvider === "scaleway" || dictationProvider === "mistral") add(dictationProvider, "dictation");
   add(embeddingProvider(), "notes_search");
   if (getHouseholdConfig().falApiKey) add("fal", "images");
   add(webSearchProvider(), "web_search");

@@ -1,3 +1,4 @@
+import { LiveDictation, liveDictationStatus } from "./src/services/liveDictation";
 import { isEngineInternal, isPlainHost, isEngineAsset, isSharedReaderAsset } from "./src/services/enginePaths";
 import { readFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { resolve, join, extname } from "node:path";
@@ -1217,6 +1218,13 @@ try {
           return new Response("Forbidden", { status: 403 });
         }
 
+        if (u.pathname === "/api/dictation/live") {
+          const status = liveDictationStatus(sessionUser);
+          if (status) return new Response("Dictation unavailable", { status });
+          if (srv.upgrade(req, { data: { kind: "dictation", userId: sessionUser, credential } })) return undefined;
+          return new Response("WebSocket upgrade failed", { status: 426 });
+        }
+
         // Room channel: GET /api/conversations/<id>/ws — a participant subscribes
         // to live authored messages + Maurice's replies for that room.
         const roomMatch = u.pathname.match(/^\/api\/conversations\/([^/]+)\/ws$/);
@@ -1258,6 +1266,7 @@ try {
       idleTimeout: 960, // long-lived HMR socket; Vite sends its own keepalives
       open(ws) {
         const d = ws.data as any;
+        if (d.kind === "dictation") { d.live = new LiveDictation(ws, d.userId); liveSockets.add(ws); return; }
         if (d.kind === "room" || d.kind === "user") {
           // Subscribe to the topic; publishToRoom() / publishToUser() fan
           // events here. The channel is otherwise silent for as long as
@@ -1287,6 +1296,7 @@ try {
       },
       message(ws, message) {
         const d = ws.data as any;
+        if (d.kind === "dictation") { if (!endIfOver(ws)) d.live.message(message); return; }
         if (d.kind === "room" || d.kind === "user") return; // receive-only; clients post via REST
         if (d.upstream.readyState === WebSocket.OPEN) { try { d.upstream.send(message); } catch {} }
         else d.queue.push(message);
@@ -1295,6 +1305,7 @@ try {
         const d = ws.data as any;
         if (d.keepalive) clearInterval(d.keepalive);
         liveSockets.delete(ws);
+        if (d.kind === "dictation") { d.live?.close(); return; }
         if (d.kind === "room") { roomSockets.delete(ws); try { ws.unsubscribe(roomTopic(d.roomId)); } catch {} return; }
         if (d.kind === "user") { try { ws.unsubscribe(userTopic(d.userId)); } catch {} return; }
         try { d.upstream.close(); } catch {}

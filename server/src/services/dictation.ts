@@ -8,7 +8,9 @@
  * the full recording, with the sentence around every word, where the device's
  * streaming recogniser only ever had the last few syllables to go on.
  *
- * Two engines, chosen in this order:
+ * Mistral is preferred when configured; explicit engine overrides remain valid.
+ * Realtime clients use liveDictation.ts; older clients upload a file here.
+ * Otherwise these engines remain available:
  *
  *  - **local** — whisper.cpp on the machine the server runs on. The audio
  *    never leaves the house, and it costs nothing. Picked when `whisper-cli`,
@@ -17,7 +19,7 @@
  *    for a household whose server is a container with no model of its own.
  *    Metered like a chat turn, at €0.003 a minute of audio.
  *
- * `MAURICE_DICTATION_ENGINE` (`local`, `scaleway`, `off`) forces one;
+ * `MAURICE_DICTATION_ENGINE` (`mistral`, `local`, `scaleway`, `off`) forces one;
  * `MAURICE_WHISPER_BIN` and `MAURICE_WHISPER_MODEL` point at a binary or a
  * model elsewhere than where Homebrew and ~/.maurice/models/whisper put them.
  *
@@ -40,7 +42,7 @@ import { listMaurices } from "./maurices";
 import type { TurnUsage } from "./pricing";
 import { householdName, listUsers } from "./users";
 
-export type DictationEngine = "local" | "scaleway";
+export type DictationEngine = "local" | "scaleway" | "mistral";
 
 /** The longest clip accepted. A dictated message, not a meeting. */
 export const MAX_SECONDS = 10 * 60;
@@ -137,6 +139,8 @@ export function dictationEngine(): DictationEngine | null {
   const scaleway = !!getHouseholdConfig().scalewayApiKey;
   if (forced === "local") return local ? "local" : null;
   if (forced === "scaleway") return scaleway ? "scaleway" : null;
+  if (forced === "mistral") return getHouseholdConfig().mistralApiKey ? "mistral" : null;
+  if (getHouseholdConfig().mistralApiKey) return "mistral";
   if (local) return "local";
   if (scaleway) return "scaleway";
   return null;
@@ -295,7 +299,7 @@ export async function transcribe(input: TranscribeInput): Promise<TranscribeResu
   const engine = dictationEngine();
   if (!engine) throw new DictationError("This household has no transcription engine.", 503);
   const started = Date.now();
-  const result = engine === "local" ? await transcribeLocally(input) : await transcribeWithScaleway(input);
+  const result = engine === "local" ? await transcribeLocally(input) : engine === "mistral" ? await transcribeWithMistral(input) : await transcribeWithScaleway(input);
   console.log(
     `[dictation] engine=${engine} member=${input.memberId} seconds=${result.seconds?.toFixed(1) ?? "?"} ` +
       `ms=${Date.now() - started} chars=${result.text.length}`,
@@ -431,4 +435,28 @@ export function billedSeconds(
   if (typeof body.duration === "number" && body.duration > 0) return body.duration;
   if (input.clientSeconds != null && input.clientSeconds > 0) return input.clientSeconds;
   return input.audio.byteLength / 2000;
+}
+
+// Older clients still upload a complete recording. Keep their provider aligned
+// with the realtime clients; never silently send a failed Mistral call elsewhere.
+async function transcribeWithMistral(input: TranscribeInput): Promise<TranscribeResult> {
+  const key = getHouseholdConfig().mistralApiKey;
+  if (!key) throw new DictationError("Mistral is not configured.", 503);
+  const rate = 0.0035 * 1.1 / 1.1537; // EU list price, USD converted to the meter's EUR
+  const v = verdict("mistral", null, ((input.clientSeconds ?? MAX_SECONDS) / 60) * rate, input.memberId);
+  if (!v.ok) throw new DictationError(v.reason ?? "Spending limit reached.", 402);
+  const form = new FormData();
+  form.append("file", new Blob([input.audio], { type: input.mediaType }), `clip.${extensionFor(input.mediaType)}`);
+  form.append("model", "voxtral-mini-transcribe-3");
+  const res = await fetch("https://api.eu.mistral.ai/v1/audio/transcriptions", {
+    method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form,
+    signal: AbortSignal.timeout(LOCAL_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new DictationError("Mistral transcription failed.", 502);
+  const body = await res.json() as { text?: string; usage?: { prompt_audio_seconds?: number }; duration?: number };
+  const seconds = body.usage?.prompt_audio_seconds ?? body.duration ?? input.clientSeconds ?? MAX_SECONDS;
+  const cost = seconds / 60 * rate;
+  recordSpend({ provider: "mistral", model: "voxtral-mini-transcribe-3", rounds: 1,
+    input: 0, output: 0, cache_read: 0, cache_write: 0, cost, cost_uncached: cost }, input.memberId, null, "dictation");
+  return { text: body.text ?? "", engine: "mistral", seconds, cost };
 }
