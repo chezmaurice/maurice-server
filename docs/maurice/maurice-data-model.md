@@ -1,6 +1,6 @@
 ---
 title: The data model
-date: '2026-12-17'
+date: '2026-12-18'
 flags: []
 locale: en
 description: 'The SQLite schema behind the chat engine: identity, conversations, files,
@@ -34,7 +34,7 @@ Anthropic's key stays in `households.api_key`; the other providers got their own
 
 | Table | Key columns | Purpose |
 |---|---|---|
-| `sessions` | `id`, `user_id`, `device_id`, `expires_at` | Opaque session tokens. |
+| `sessions` | `id`, `user_id`, `device_id`, `install_id`, `created_at`, `last_used_at`, `expires_at`, `api_token_id` | Opaque session tokens, kept under their hash. `install_id` (18 December 2026) is the install the session is used from, as the app names itself in `member_devices`: set when the app reports what it runs on, null until then, `''` for the rows from before the column. `api_token_id` names the API token that opened a browser session. |
 | `api_tokens` | `id`, `user_id`, `token_hash` (unique), `token_plain` (self-service only), `label`, `scope ∈ {mcp,health,full,git}` | `maur_*` bearer tokens; the self-service MCP token is recoverable so all of a member's devices show the same one, and so is the `git` token (label `git-clone`, 17 October 2026), which opens the clone of the member's notes and nothing else. |
 | `invite_codes` | `code` (PK), `user_id`, `expires_at` | Admin hands one to a member to enroll a device; reusable within the window, revocable by deleting the row. |
 | `account_events` | `id`, `user_id` (cascade), `kind ∈ {device_by_code, device_at_request, household_export, operator_logs, operator_data}` (no CHECK since 22 November 2026: the table is rebuilt once), `reason`, `created_at`, `seen_at` (a quiet line is born read), `pushed_at` (no longer written) | The register of interventions: what the admin or the operator did that reached into a member's account, with the reason (`services/accountEvents.ts`). `invite_codes` carries the admin's `purpose` and `reason` to the line its use leaves. |

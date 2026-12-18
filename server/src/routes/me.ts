@@ -66,11 +66,12 @@ me.post("/events/seen", (c) => {
 });
 
 // ── The devices signed in as this member ────────────────────────
-// GET /api/me/sessions — { sessions: [{ id, current, created_at, last_used_at,
-// device: { platform, model, app, app_version } | null }] }, most recently
-// used first. `id` names a session to close it and opens nothing; `device` is
-// what that device last said of itself (POST /api/users/me/device), when it
-// did. DELETE /api/me/sessions/:id closes one — a phone lost or sold — and
+// GET /api/me/sessions — { sessions: [{ id, current, browser, created_at,
+// last_used_at, device: { platform, model, app, app_version } | null }] },
+// most recently used first. `id` names a session to close it and opens
+// nothing; `device` is what that device last said of itself (POST
+// /api/users/me/device, which also ties the session to the install), when it
+// did; `browser` is a session the app's link opened in a browser. DELETE /api/me/sessions/:id closes one — a phone lost or sold — and
 // POST /api/me/sessions/close-others every one but the session asking:
 // { closed: n }. All three from a session, not with an API token: a key does
 // not get to see or end the member's sign-ins.
@@ -83,9 +84,9 @@ me.get("/sessions", (c) => {
       { install_id: string; platform: string; model: string | null; app: string | null; app_version: string | null }[])
       .map((d) => [d.install_id, { platform: d.platform, model: d.model, app: d.app, app_version: d.app_version }]),
   );
-  const sessions = listOwnSessions(userId, sessionToken(c)).map(({ device_id, ...s }) => ({
+  const sessions = listOwnSessions(userId, sessionToken(c)).map(({ install_id, ...s }) => ({
     ...s,
-    device: (device_id && devices.get(device_id)) || null,
+    device: (install_id && devices.get(install_id)) || null,
   }));
   return c.json({ sessions });
 });

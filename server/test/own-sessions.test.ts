@@ -14,9 +14,10 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 
 const { default: db } = await import("../src/db");
-const { createSession, validateSession, revokeSession, rekeySessions, sessionKey, closeIdleSessions, SESSION_IDLE_DAYS } = await import("../src/services/auth");
+const { createSession, validateSession, revokeSession, rekeySessions, sessionKey, closeIdleSessions, nameSessionInstall, SESSION_IDLE_DAYS, SESSION_BRIEF_IDLE_DAYS } = await import("../src/services/auth");
 const { createApiToken, proxyAuth } = await import("../src/middleware/auth");
 const me = (await import("../src/routes/me")).default;
+const users = (await import("../src/routes/users")).default;
 const auth = (await import("../src/routes/auth")).default;
 const console_ = (await import("../src/routes/web-admin")).default;
 
@@ -28,6 +29,7 @@ db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?
 const app = new Hono();
 app.use("*", proxyAuth);
 app.route("/api/me", me);
+app.route("/api/users", users);
 app.route("/api/auth", auth);
 app.route("/admin", console_);
 
@@ -70,15 +72,32 @@ describe("INV-AUTH-02: the database holds no session token", () => {
 
 describe("INV-AUTH-06: a member's sessions are theirs to see and to close", () => {
   test("the list names each session without being a way in, and marks the one asking", async () => {
-    const phone = createSession(ADA, "install-phone").token;
-    const tablet = createSession(ADA, "install-tablet").token;
-    db.run(`INSERT OR REPLACE INTO member_devices (install_id, user_id, platform, model, app, app_version) VALUES ('install-phone', ?, 'ios', 'iPhone', 'maurice', '1.0')`, [ADA]);
+    // The id a device paired under is not the one its app names itself by:
+    // the session is the install's once the app has said what it runs on.
+    const phone = createSession(ADA, "paired-as-something-else").token;
+    const tablet = createSession(ADA).token;
+    expect((await list(phone)).find((s) => s.current).device).toBeNull();
+    const said = await app.request("/api/users/me/device", {
+      method: "POST", headers: { Authorization: `Bearer ${phone}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ install_id: "install-phone", platform: "iOS", model: "iPhone", app: "maurice", app_version: "1.0" }),
+    });
+    expect(said.status).toBe(200);
     const sessions = await list(phone);
     expect(sessions).toHaveLength(2);
     expect(sessions.filter((s) => s.current)).toHaveLength(1);
     const raw = JSON.stringify(sessions);
     for (const secret of [phone, tablet, sessionKey(phone), sessionKey(tablet)]) expect(raw).not.toContain(secret);
-    expect(sessions.find((s) => s.current).device).toEqual({ platform: "ios", model: "iPhone", app: "maurice", app_version: "1.0" });
+    expect(sessions.find((s) => s.current).device).toEqual({ platform: "iOS", model: "iPhone", app: "maurice", app_version: "1.0" });
+    expect(sessions.find((s) => !s.current).device).toBeNull();
+    // Said with a key, the device is recorded and no sign-in is named by it.
+    const key = (await createApiToken(ADA, "own-sessions-device", "full")).rawToken;
+    const byKey = await app.request("/api/users/me/device", {
+      method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ install_id: "install-other", platform: "macOS" }),
+    });
+    expect(byKey.status).toBe(200);
+    expect(db.query(`SELECT COUNT(*) AS n FROM member_devices WHERE install_id = 'install-other'`).get()).toEqual({ n: 1 });
+    expect(db.query(`SELECT COUNT(*) AS n FROM sessions WHERE install_id = 'install-other'`).get()).toEqual({ n: 0 });
     for (const s of sessions) expect((await call(s.id, "GET", "/api/me/sessions")).status).toBe(401);
   });
 
@@ -133,6 +152,7 @@ describe("INV-AUTH-06: a member's sessions are theirs to see and to close", () =
     const phone = createSession(ADA).token;
     age(drawer, SESSION_IDLE_DAYS + 1);
     age(recent, SESSION_IDLE_DAYS - 1);
+    age(recent, 2 * SESSION_IDLE_DAYS, "created_at"); // in use well past its first day
     db.run(`UPDATE sessions SET last_used_at = NULL WHERE id = ?`, [sessionKey(never)]);
     age(never, SESSION_IDLE_DAYS + 1, "created_at");
     expect(SESSION_IDLE_DAYS).toBe(90);
@@ -153,6 +173,26 @@ describe("INV-AUTH-06: a member's sessions are theirs to see and to close", () =
     expect(closeIdleSessions()).toBe(1);
     expect(validateSession(bens)).not.toBeNull();
     expect(validateSession(bensOld)).toBeNull();
+  });
+
+  test("a sign-in that named no device and served a day only goes after the shorter limit", () => {
+    const at = (token: string, created: number, used: number) =>
+      db.run(`UPDATE sessions SET created_at = datetime('now', ?), last_used_at = datetime('now', ?) WHERE id = ?`,
+        [`-${created} days`, `-${used} days`, sessionKey(token)]);
+    expect(SESSION_BRIEF_IDLE_DAYS).toBe(30);
+    const script = createSession(ADA).token;   // tried once, never again
+    const fresh = createSession(ADA).token;    // tried once, not long ago
+    const phone = createSession(ADA).token;    // a device that said what it is
+    const kept = createSession(ADA).token;     // unnamed, but used past its first day
+    const before = createSession(ADA).token;   // from before sign-ins could be named
+    at(script, 40, 40);
+    at(fresh, 20, 20);
+    at(phone, 40, 40); nameSessionInstall(phone, "install-phone");
+    at(kept, 60, 40);
+    at(before, 40, 40); db.run(`UPDATE sessions SET install_id = '' WHERE id = ?`, [sessionKey(before)]);
+    expect(closeIdleSessions()).toBe(1);
+    expect(validateSession(script)).toBeNull();
+    for (const token of [fresh, phone, kept, before]) expect(validateSession(token)).not.toBeNull();
   });
 
   test("a PIN set or cleared at the console signs the member's devices out; another edit does not", async () => {

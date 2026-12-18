@@ -18,7 +18,7 @@ import { registerDeviceToken, removeDeviceToken } from "../services/push";
 import { b64urlDecode, isPushEndpoint } from "../services/webpush";
 import { isApplePlatform } from "../services/apns";
 import { blockMember, unblockMember } from "../services/safety";
-import { createInviteCode, getInviteForUser, revokeInvite, sessionKey } from "../services/auth";
+import { createInviteCode, getInviteForUser, nameSessionInstall, revokeInvite, sessionKey } from "../services/auth";
 import { createOpenInvite, listOpenInvites, revokeOpenInvite } from "../services/invites";
 import { EraseError, eraseMember } from "../services/memberErase";
 import { parseDeviceReport, recordDevice } from "../services/memberDevices";
@@ -184,6 +184,9 @@ users.post("/me/device", async (c) => {
   const report = parseDeviceReport(await c.req.json().catch(() => null));
   if (!report) return c.json({ error: "invalid_device" }, 400);
   recordDevice(c.get("userId"), report);
+  // The session it was said from is that install's: the member's list of
+  // sign-ins names the device from it. A key is no sign-in, and names none.
+  if (!viaApiToken(c)) nameSessionInstall((c.req.header("Authorization") ?? "").slice(7), report.install_id);
   return c.json({ ok: true });
 });
 

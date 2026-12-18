@@ -266,8 +266,30 @@ export function createSession(
  * it. A device in use never gets there — every request moves the date.
  */
 export const SESSION_IDLE_DAYS = 90;
-const IDLE = `COALESCE(last_used_at, created_at) < datetime('now', '-${SESSION_IDLE_DAYS} days')`;
-const IDLE_S = `COALESCE(s.last_used_at, s.created_at) < datetime('now', '-${SESSION_IDLE_DAYS} days')`;
+/**
+ * The shorter limit, for a sign-in that named no device and served its first
+ * day only: a script's, a browser link's, an app removed before it said what
+ * it runs on. The apps name their install at every sign-in, so a member's
+ * device is never one of these.
+ */
+export const SESSION_BRIEF_IDLE_DAYS = 30;
+/** The SQL that says a session row is past its limit; `p` prefixes its columns ("s."). */
+export const sessionIdleSql = (p = ""): string => {
+  const last = `COALESCE(${p}last_used_at, ${p}created_at)`;
+  return `(${last} < datetime('now', '-${SESSION_IDLE_DAYS} days')
+    OR (${p}install_id IS NULL AND ${last} <= datetime(${p}created_at, '+1 day')
+        AND ${last} < datetime('now', '-${SESSION_BRIEF_IDLE_DAYS} days')))`;
+};
+const IDLE = sessionIdleSql();
+const IDLE_S = sessionIdleSql("s.");
+
+/**
+ * The session is used from this install: said when the app reports what it
+ * runs on, so the member's list can name the device.
+ */
+export function nameSessionInstall(token: string, installId: string): void {
+  db.run(`UPDATE sessions SET install_id = ? WHERE id = ?`, [installId, sessionKey(token)]);
+}
 
 /**
  * A session for a browser, opened by the app's link with the member's API
@@ -345,7 +367,8 @@ export function revokeSession(token: string): void {
 export type OwnSession = {
   /** Names the session to close it; not a credential. */
   id: string;
-  device_id: string | null;
+  /** The install it is used from (member_devices.install_id), once the app said so. */
+  install_id: string | null;
   /** Opened in a browser by the app's link (createBrowserSession). */
   browser: boolean;
   created_at: string;
@@ -360,9 +383,9 @@ export function listOwnSessions(userId: string, currentToken: string | null): Ow
   const current = currentToken ? sessionKey(currentToken) : null;
   closeIdleSessions();
   const rows = db
-    .query(`SELECT id, device_id, created_at, last_used_at, api_token_id FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC`)
-    .all(userId) as { id: string; device_id: string | null; created_at: string; last_used_at: string | null; api_token_id: string | null }[];
-  return rows.map((r) => ({ id: publicId(r.id), device_id: r.device_id, browser: r.api_token_id != null, created_at: r.created_at, last_used_at: r.last_used_at, current: r.id === current }));
+    .query(`SELECT id, install_id, created_at, last_used_at, api_token_id FROM sessions WHERE user_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC`)
+    .all(userId) as { id: string; install_id: string | null; created_at: string; last_used_at: string | null; api_token_id: string | null }[];
+  return rows.map((r) => ({ id: publicId(r.id), install_id: r.install_id || null, browser: r.api_token_id != null, created_at: r.created_at, last_used_at: r.last_used_at, current: r.id === current }));
 }
 
 /** Close one of the member's sessions by the id listOwnSessions gave. */
@@ -440,5 +463,5 @@ export function redeemPairingToken(
 // row for a device that will be refused anyway.
 {
   const n = closeIdleSessions();
-  if (n) console.log(`[auth] ${n} session(s) closed: unused for more than ${SESSION_IDLE_DAYS} days`);
+  if (n) console.log(`[auth] ${n} session(s) closed: left unused past the limit`);
 }

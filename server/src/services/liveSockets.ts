@@ -10,7 +10,7 @@
 // keepalive otherwise (a session that reached its date, a row removed some
 // other way).
 import db from "../db";
-import { SESSION_IDLE_DAYS, sessionKey } from "./auth";
+import { sessionIdleSql, sessionKey } from "./auth";
 import { hashToken } from "../middleware/auth";
 
 export type SocketCredential = { kind: "session"; key: string } | { kind: "token"; hash: string };
@@ -20,7 +20,7 @@ export async function socketCredential(token: string): Promise<SocketCredential>
   return token.startsWith("maur_") ? { kind: "token", hash: await hashToken(token) } : { kind: "session", key: sessionKey(token) };
 }
 
-const IDLE = `COALESCE(s.last_used_at, s.created_at) < datetime('now', '-${SESSION_IDLE_DAYS} days')`;
+const IDLE = sessionIdleSql("s.");
 
 /**
  * Does it still stand? Read only: looking does not count as using the

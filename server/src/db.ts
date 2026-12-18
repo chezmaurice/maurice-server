@@ -78,6 +78,15 @@ db.run(`
 // the API token that opened it: it reaches what that token reaches, no more,
 // and ends with it. Null for a session a device signed in to.
 try { db.run(`ALTER TABLE sessions ADD COLUMN api_token_id TEXT`); } catch {}
+// The install the session is used from, as the app names itself when it says
+// what it runs on (member_devices.install_id): what lets the member's list of
+// sign-ins name each device. Null until the app has said so; '' for the rows
+// from before the column, which the shorter limit for a sign-in nothing ever
+// named (services/auth.ts) leaves alone.
+try {
+  db.run(`ALTER TABLE sessions ADD COLUMN install_id TEXT`);
+  db.run(`UPDATE sessions SET install_id = ''`);
+} catch {}
 
 db.run(`
   CREATE TABLE IF NOT EXISTS conversations (
