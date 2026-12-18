@@ -1,35 +1,37 @@
-# Realtime dictation — development branch
+# Live dictation
 
-Not deployed. EU authentication and both models were verified on 2026-12-17.
-A synthetic French sentence streamed at speech pace produced its first text in
-1.65 seconds and completed 0.3 seconds after the last audio packet. The sentence
-was transcribed correctly, including Maurice and Bruxelles. This is a synthetic
-trial, not a microphone trial on a device. File fallback also returned HTTP 200.
+The words while a member speaks, for the apps that offer it. The member chooses
+it: the Apple app asks how they want to dictate at the first tap on a
+microphone, and streams only for the "live" way. The system documentation
+(`docs/maurice/maurice-chat.md`, `maurice-server.md`) says what ships where.
 
-When a Mistral key is configured, it is the default dictation provider. Explicit
-`MAURICE_DICTATION_ENGINE=local|scaleway|off` overrides remain respected; `mistral`
-forces Mistral. There is no automatic cross-provider retry on a Mistral failure.
+## When it is offered
 
-`GET /api/dictation` advertises `realtime: true` only for an available Mistral
-engine covered by the member's consent. The provider consent inventory includes
-Mistral's dictation use. Authentication, member consent, a budget check for the
-maximum session, and a single active stream per member gate the WebSocket.
+`GET /api/dictation` answers `realtime: true` when the household has a Mistral
+key, the member's AI consent covers Mistral, and neither
+`MAURICE_DICTATION_ENGINE=off` nor `MAURICE_DICTATION_LIVE=off` is set. The
+consent inventory then lists Mistral for dictation.
 
-`/api/dictation/live` accepts 16 kHz mono signed little-endian PCM16 binary frames
-(maximum 32,000 bytes per frame), followed by the text frame `end`. Wait for the
-server's JSON `ready` event before audio. `text` events contain the cumulative
-transcript; `done` contains the complete transcript. `error` terminates the stream.
-Sessions last at most ten minutes plus a bounded finalization timeout. Audio and
-text are neither stored nor logged; submitted audio duration is metered even if
-the session disconnects. The app keeps its temporary recording for same-provider
-file fallback, deleting it when transcription finishes.
+## The stream
 
-Upstream: `api.eu.mistral.ai`, model `voxtral-mini-transcribe-realtime-3`, 960 ms
-configured streaming delay. This is not a measured end-to-end latency. The
-configured EU list price is $0.008/min × 1.1, converted using the meter's existing
-EUR/USD reference. Older apps use the same provider's file transcription endpoint
-with `voxtral-mini-transcribe-3` at $0.0035/min × 1.1.
+`/api/dictation/live` is a WebSocket behind the same sign-in, consent and
+budget checks as the clip route, one stream per member, ten minutes at most.
 
-Before rollout: validate the key and both models on the EU endpoint, compare a
-French dictation with proper names, test stop/restart and network loss on an
-actual device, and update the system garden documentation once the change ships.
+- Wait for the server's JSON `ready` event before sending audio.
+- Send mono signed little-endian PCM16 at 16 kHz in binary frames of at most
+  32,000 bytes, then the text frame `end`.
+- `text` events carry the transcript so far; `done` the complete one; `error`
+  ends the stream.
+
+Upstream is Mistral's European endpoint (`api.eu.mistral.ai`), model
+`voxtral-mini-transcribe-realtime-3`. Audio and text are neither stored nor
+logged; the seconds sent are metered even when the session drops. One
+`[dictation-live]` log line per session gives durations and why it ended.
+
+## Two passes
+
+The live text is a preview: a model that writes as it hears punctuates at
+every pause. The app records the clip as well and sends it whole to
+`POST /api/dictation` at the stop; that text is the one that stays. The clip is
+heard by the household's own engine: whisper.cpp at home, Mistral for a
+household that thinks with a Mistral model, Scaleway otherwise.
