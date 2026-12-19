@@ -5,6 +5,10 @@
 export const STRINGS: Record<string, Record<string, string>> = {
   "en": {
     "push.entry_shared": "%@ shared it with you",
+    "push.device_by_mail": "A new device entered your Maurice",
+    "push.device_by_mail_body": "If it was not you, change your PIN and look at My devices.",
+    "push.pin_by_mail": "Your PIN was changed by mail",
+    "push.pin_by_mail_body": "Your other devices were signed out. If it was not you, check your mailbox.",
     "budget.total_spent": "This household's thinking is used up; talk to the person who runs it. Nothing is lost: the conversation and all your notes are still here.",
     "chat.ai_consent_required": "Nothing was sent: you have not agreed to send your messages to %@. You can review this choice in Settings → My data → AI providers.",
     "chat.ai_consent_unanswered": "Nothing was sent: you have not yet said whether your messages may go to %@. Update the Maurice app: it will ask you the next time you open it.",
@@ -399,6 +403,10 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "fr": {
     "push.entry_shared": "%@ l’a partagé avec vous",
+    "push.device_by_mail": "Un nouvel appareil est entré dans votre Maurice",
+    "push.device_by_mail_body": "Si ce n’est pas vous, changez votre PIN et regardez Mes appareils.",
+    "push.pin_by_mail": "Votre PIN a été changé par mail",
+    "push.pin_by_mail_body": "Vos autres appareils ont été déconnectés. Si ce n’est pas vous, vérifiez votre boîte mail.",
     "budget.total_spent": "La réflexion de ce foyer est épuisée ; parlez-en à la personne qui l'administre. Rien n'est perdu : la conversation et toutes vos notes sont toujours là.",
     "chat.ai_consent_required": "Rien n'a été envoyé : vous n'avez pas accepté d'envoyer vos messages à %@. Vous pouvez revoir ce choix dans Réglages → Mes données → Fournisseurs d'IA.",
     "chat.ai_consent_unanswered": "Rien n'a été envoyé : vous n'avez pas encore dit si vos messages peuvent aller à %@. Mettez l'app Maurice à jour : elle vous posera la question à sa prochaine ouverture.",
@@ -768,6 +776,10 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "it": {
     "push.entry_shared": "%@ l’ha condiviso con te",
+    "push.device_by_mail": "Un nuovo dispositivo è entrato nel tuo Maurice",
+    "push.device_by_mail_body": "Se non sei stato tu, cambia il PIN e guarda I miei dispositivi.",
+    "push.pin_by_mail": "Il tuo PIN è stato cambiato via mail",
+    "push.pin_by_mail_body": "Gli altri tuoi dispositivi sono stati disconnessi. Se non sei stato tu, controlla la tua casella di posta.",
     "budget.total_spent": "Il pensiero di questa casa è esaurito; parlane con la persona che la gestisce. Non si perde nulla: la conversazione e tutte le tue note sono ancora qui.",
     "chat.ai_consent_required": "Non è stato inviato nulla: non hai accettato di inviare i tuoi messaggi a %@. Puoi rivedere questa scelta in Impostazioni → I miei dati → Fornitori di IA.",
     "chat.ai_consent_unanswered": "Non è stato inviato nulla: non hai ancora detto se i tuoi messaggi possono andare a %@. Aggiorna l'app Maurice: te lo chiederà alla prossima apertura.",
@@ -1065,6 +1077,10 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "de": {
     "push.entry_shared": "%@ hat es mit dir geteilt",
+    "push.device_by_mail": "Ein neues Gerät ist in deinem Maurice",
+    "push.device_by_mail_body": "Wenn du das nicht warst, ändere deine PIN und sieh unter Meine Geräte nach.",
+    "push.pin_by_mail": "Deine PIN wurde per E-Mail geändert",
+    "push.pin_by_mail_body": "Deine anderen Geräte wurden abgemeldet. Wenn du das nicht warst, prüfe dein Postfach.",
     "budget.total_spent": "Das Denkguthaben dieses Haushalts ist aufgebraucht; sprich mit der Person, die ihn verwaltet. Nichts geht verloren: Das Gespräch und alle deine Notizen sind noch da.",
     "chat.ai_consent_required": "Es wurde nichts gesendet: Du hast nicht zugestimmt, deine Nachrichten an %@ zu senden. Du kannst diese Entscheidung unter Einstellungen → Meine Daten → KI-Anbieter ändern.",
     "chat.ai_consent_unanswered": "Es wurde nichts gesendet: Du hast noch nicht gesagt, ob deine Nachrichten an %@ gehen dürfen. Aktualisiere die Maurice-App: Sie fragt dich beim nächsten Öffnen.",
@@ -1362,6 +1378,10 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "es": {
     "push.entry_shared": "%@ lo ha compartido contigo",
+    "push.device_by_mail": "Un nuevo dispositivo ha entrado en tu Maurice",
+    "push.device_by_mail_body": "Si no has sido tú, cambia tu PIN y mira Mis dispositivos.",
+    "push.pin_by_mail": "Tu PIN se ha cambiado por correo",
+    "push.pin_by_mail_body": "Tus otros dispositivos se han desconectado. Si no has sido tú, revisa tu buzón.",
     "budget.total_spent": "El pensamiento de este hogar se ha agotado; habla con la persona que lo administra. No se pierde nada: la conversación y todas tus notas siguen aquí.",
     "chat.ai_consent_required": "No se ha enviado nada: no has aceptado enviar tus mensajes a %@. Puedes revisar esta elección en Ajustes → Mis datos → Proveedores de IA.",
     "chat.ai_consent_unanswered": "No se ha enviado nada: todavía no has dicho si tus mensajes pueden ir a %@. Actualiza la app de Maurice: te lo preguntará la próxima vez que la abras.",
@@ -1659,6 +1679,10 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "pt": {
     "push.entry_shared": "%@ partilhou-o contigo",
+    "push.device_by_mail": "Um novo dispositivo entrou no seu Maurice",
+    "push.device_by_mail_body": "Se não foi você, altere o seu PIN e veja Os meus dispositivos.",
+    "push.pin_by_mail": "O seu PIN foi alterado por mail",
+    "push.pin_by_mail_body": "Os seus outros dispositivos foram desligados. Se não foi você, verifique a sua caixa de correio.",
     "budget.total_spent": "O pensamento desta casa esgotou-se; fale com a pessoa que a administra. Nada se perde: a conversa e todas as suas notas continuam aqui.",
     "chat.ai_consent_required": "Nada foi enviado: não aceitou enviar as suas mensagens para %@. Pode rever esta escolha em Definições → Os meus dados → Fornecedores de IA.",
     "chat.ai_consent_unanswered": "Nada foi enviado: ainda não disse se as suas mensagens podem ir para %@. Atualize a app Maurice: ela vai perguntar-lhe na próxima vez que a abrir.",
@@ -1956,6 +1980,10 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "nl": {
     "push.entry_shared": "%@ heeft het met je gedeeld",
+    "push.device_by_mail": "Een nieuw apparaat is in je Maurice",
+    "push.device_by_mail_body": "Was jij dit niet, wijzig dan je pincode en kijk bij Mijn apparaten.",
+    "push.pin_by_mail": "Je pincode is per mail gewijzigd",
+    "push.pin_by_mail_body": "Je andere apparaten zijn afgemeld. Was jij dit niet, controleer dan je mailbox.",
     "budget.total_spent": "Het denkwerk van dit huishouden is op; praat erover met de persoon die het beheert. Er gaat niets verloren: het gesprek en al je notities zijn er nog.",
     "chat.ai_consent_required": "Er is niets verstuurd: je hebt niet ingestemd met het versturen van je berichten naar %@. Je kunt deze keuze herzien in Instellingen → Mijn gegevens → AI-aanbieders.",
     "chat.ai_consent_unanswered": "Er is niets verstuurd: je hebt nog niet gezegd of je berichten naar %@ mogen. Werk de Maurice-app bij: die vraagt het je de volgende keer dat je hem opent.",

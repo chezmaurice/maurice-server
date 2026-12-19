@@ -17,7 +17,10 @@ const { default: db } = await import("../src/db");
 const { addressFingerprint, household: size } = await import("../src/services/entryByMail");
 const { householdPublicKey } = await import("../src/services/householdKey");
 const { hashPin, createSession } = await import("../src/services/auth");
-const auth = (await import("../src/routes/auth")).default;
+const authModule = await import("../src/routes/auth");
+const auth = authModule.default;
+const pushed: { userId: string; title: string }[] = [];
+authModule.entryPush.send = async (userId, push) => { pushed.push({ userId, title: push.title }); };
 
 const OWNER = "entry-owner";
 const TOM = "entry-tom";
@@ -109,6 +112,7 @@ test("several members: a PIN is chosen on arrival, then asked", async () => {
   expect((await post("/attested", { attestation: b, pin: "7391" })).status).toBe(200);
   // A second device in an account in use is told to the member.
   expect((db.query(`SELECT kind FROM account_events WHERE user_id = ?`).get(TOM) as any).kind).toBe("device_by_mail");
+  expect(pushed.at(-1)).toEqual({ userId: TOM, title: "A new device entered your Maurice" });
 });
 
 test("a forgotten PIN: a new one by mail closes the member's other sessions", async () => {
@@ -220,4 +224,17 @@ test("the owner chooses a PIN before the first invitation, then the tower mails 
   expect((await asOwner("POST", "/", { display_name: "Zoé", email: "zoe@example.org" })).status).toBe(502);
   expect(db.query(`SELECT 1 FROM users WHERE email = 'zoe@example.org'`).get()).toBeNull();
   db.run(`DELETE FROM users WHERE id = ?`, [made.id]);
+});
+
+test("the review instance lets its one address in with its word, and no other household has the route", async () => {
+  household(1);
+  delete process.env.MAURICE_REVIEW_ENTRY;
+  expect((await post("/review", { email: "claire@example.org", word: "a-long-enough-word" })).status).toBe(404);
+  process.env.MAURICE_REVIEW_ENTRY = "Claire@example.org:a-long-enough-word";
+  expect((await post("/review", { email: "claire@example.org", word: "another-word-entirely" })).status).toBe(401);
+  expect((await post("/review", { email: "tom@example.org", word: "a-long-enough-word" })).status).toBe(401);
+  const res = await post("/review", { email: " CLAIRE@example.org", word: "a-long-enough-word" });
+  expect(res.status).toBe(200);
+  expect((await res.json()).user_id).toBe(OWNER);
+  delete process.env.MAURICE_REVIEW_ENTRY;
 });

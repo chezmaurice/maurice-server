@@ -30,6 +30,10 @@ import { isLoopbackRequest } from "../middleware/loopback";
 import { accountInUse, deviceByCodeIsTold, recordAccountEvent, recordDeviceByCode } from "../services/accountEvents";
 import { household as entryHousehold, issueNonce, memberByFingerprint, spendAttestation, verifyAttestation } from "../services/entryByMail";
 import { closeSessionsAfterPinReset, nameSessionInstall } from "../services/auth";
+import { pushToUser } from "../services/push";
+import { t, userLocale } from "../services/i18n";
+import { timingSafeEqual, createHash } from "node:crypto";
+import { normalizeAddress } from "../services/entryByMail";
 import db from "../db";
 import type { Context } from "hono";
 import { makeAccountLimiter, makeLimiter } from "../services/loginBrake";
@@ -261,6 +265,9 @@ auth.post("/enroll", async (c) => {
 // write into its attestation, so that one intercepted on its way here is of
 // no use to anyone else. Anyone may ask; every ask counts.
 
+/** What tells a member's other devices; an object so a suite can listen. */
+export const entryPush = { send: pushToUser as (userId: string, push: { title: string; body: string }) => Promise<void> };
+
 const nonceLimiter = makeLimiter("entry-nonce", 10 * 60 * 1000, 30, 3000);
 const attestLimiter = makeLimiter("entry-attest", 10 * 60 * 1000, 10, 200);
 
@@ -336,21 +343,58 @@ auth.post("/attested", async (c) => {
   // Told before the session exists, as for a code: a device that enters an
   // account in use, or a PIN that changes, leaves a line for the member.
   const inUse = accountInUse(db, member.id);
+  let told: "pin_by_mail" | "device_by_mail" | null = null;
   if (setPin) {
     const replaced = !!member.pin_hash;
     await setUserPin(member.id, newPin);
     if (replaced) {
       closeSessionsAfterPinReset(member.id);
-      recordAccountEvent(db, member.id, "pin_by_mail");
+      told = "pin_by_mail";
     }
   } else if (inUse) {
-    recordAccountEvent(db, member.id, "device_by_mail");
+    told = "device_by_mail";
+  }
+  if (told) {
+    recordAccountEvent(db, member.id, told);
+    // And said at once on the devices they already have (the one coming in
+    // has registered for nothing yet): a mailbox someone else reads is the
+    // one way in here, and its owner should hear of it without opening the app.
+    const lang = userLocale(member.id);
+    void entryPush.send(member.id, { title: t(lang, `push.${told}`), body: t(lang, `push.${told}_body`) });
   }
 
   const device = body.device && typeof body.device === "object" ? body.device : {};
   const install = typeof device.install_id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(device.install_id) ? device.install_id : null;
   const { token } = createSession(member.id, install ?? undefined);
   if (install) nameSessionInstall(token, install);
+  return c.json({ user_id: member.id, token, role: member.role });
+});
+
+// ── POST /api/auth/review ───────────────────────────────────────
+// The review instance only: the people who test the app for a store are
+// given an address and a word, and cannot read a mailbox of ours. Set
+// MAURICE_REVIEW_ENTRY="<address>:<word>" on that one household and nowhere
+// else; without it the route does not exist.
+
+auth.post("/review", async (c) => {
+  const set = (process.env.MAURICE_REVIEW_ENTRY ?? "").trim();
+  const cut = set.indexOf(":");
+  if (cut < 1 || set.length - cut - 1 < 8) return c.json({ error: "Not found" }, 404);
+  const ip = clientIp(c);
+  const body = await c.req.json().catch(() => ({}));
+  const retry = loginLimiter.retryAfter(ip);
+  if (retry !== null) {
+    c.header("Retry-After", String(retry));
+    return c.json({ error: "Too many attempts. Try again later." }, 429);
+  }
+  const same = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+  const address = normalizeAddress(set.slice(0, cut));
+  loginLimiter.recordFailure(ip);
+  const right = same(normalizeAddress(body.email), address) && same(String(body.word ?? ""), set.slice(cut + 1));
+  const member = right ? (db.query(`SELECT id, role FROM users WHERE lower(email) = ?`).get(address) as { id: string; role: string } | null) : null;
+  if (!member) return c.json({ error: "Invalid credentials" }, 401);
+  loginLimiter.forgive(ip);
+  const { token } = createSession(member.id);
   return c.json({ user_id: member.id, token, role: member.role });
 });
 

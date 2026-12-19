@@ -76,7 +76,10 @@ per IP and per household; a limited call answers `429` with `retry_after`.
 ### `POST /signup` (exists; changes)
 
 Request: `{first_name, name, email, lang, device: {kind, label}}`. No provider,
-no access code.
+no access code. The `device` object is what tells the tower this is an app
+that speaks this contract; such an app shows the terms on its sign-up screen
+before it sends, and the tower takes them as accepted. An older app, which
+sends no `device`, goes through the former path unchanged.
 Answer: `{poll}`.
 
 ### `POST /enter`
@@ -130,7 +133,13 @@ then calls `POST /api/app/links/open` with `{token, poll?}`. The answer is
 `{state}` when the link is this app's to open (a sign-up, an invitation, or an
 entry it asked for itself, proved by its `poll`), and `{page}` otherwise: the
 app opens that URL in the browser, which shows "This device is waiting". The
-link is not consumed by the `{page}` answer.
+link is not consumed by the `{page}` answer. For an invitation the answer is
+`{invite: true}` and the app calls `/invitations/exchange` with the same
+token: that route alone consumes an invitation.
+
+When the address asked about in `POST /enter` is the review instance's own,
+the answer is `{poll, review: {server}}`: the app asks for the word and
+presents both to that household (below). No mail is sent.
 
 - Sign-up link: the click is enough, wherever it is made. Page: "It is done,
   go back to the app."
@@ -182,7 +191,8 @@ The household no longer knows the address (member removed, address changed).
 ### `GET /addresses/:id`
 
 Answer: `{state: "sent" | "undeliverable" | "opened" | "expired"}`, for the
-Members screen.
+Members screen. An address recorded without an invitation (the owner's, set by
+the tower) answers `opened`.
 
 ### `POST /provider` (exists)
 
@@ -247,24 +257,35 @@ never asked: it sets its keys in its console.
 A new device entering and any change of PIN send a notification to the
 member's other devices and write a line in "My devices".
 
+## The account page
+
+`GET` and `POST /account` on the account origin: the owner gives their address
+and receives a new link to their account page by mail; the former link stops
+working. The answer is the same whether the address is known or not. No
+administrator password is asked there.
+
 ## On the machine
 
-The admin console, which answers only on the machine, makes an entry link for
-a member without mail (`use: enter`, signed by the household's own identity
-key, accepted only by that household). It is the fallback for a household at
-home when the tower is away, and it writes a line in the register of
-interventions.
+The admin console, which answers only on the machine, already makes a device
+link for a member, with the reason written in the register of interventions.
+It stays, as the fallback for a household at home when the tower is away; it
+is a link to open, never a code to type.
 
-The review instance alone sets `MAURICE_REVIEW_ENTRY=<address>:<word>`: that
-address enters with that word and no mail. No other household reads the
-variable.
+## The review instance
+
+The people who test the app for a store cannot read a mailbox of ours. The
+review instance alone sets `MAURICE_REVIEW_ENTRY=<address>:<word>` (a word of
+eight characters or more); `POST /api/auth/review` with `{email, word}` then
+opens a session for the member who has that address. Everywhere else the
+route answers `404`.
 
 ## The routes this replaces
 
 Once the apps that speak this contract are out on every store, the old routes
 answer `410` with `{error: "gone", see: "<this document's URL>"}`, and their
-code is removed three months later. On the household: `/api/auth/enroll`,
-`/api/auth/pair`, `/api/auth/login` by password, `/api/auth/password`. On the
+code is removed three months later. On the household:
+`/api/auth/pair`, `/api/auth/login` by password, `/api/auth/password`.
+`/api/auth/enroll` then takes the console's device links only. On the
 tower: `GET /api/app/signup/:poll` and the administrator password of the
 account page.
 

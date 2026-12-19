@@ -30,6 +30,7 @@ const PUBLIC: Record<string, string> = {
   // Getting in: each takes a secret in its body and is braked (login-brake.test.ts).
   "POST /api/auth/login": "a PIN or a password is the credential",
   "POST /api/auth/enroll": "an invitation or device code is the credential",
+  "POST /api/auth/review": "the review instance alone, behind its own address and word; 404 everywhere else",
   "POST /api/auth/nonce": "anyone about to present an attestation asks for one; rate limited",
   "POST /api/auth/attested": "the tower's signed attestation is the credential",
   "POST /api/auth/pair": "a pairing token is the credential",
