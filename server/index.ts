@@ -80,6 +80,8 @@ import models from "./src/routes/models";
 import toolFamilies from "./src/routes/toolFamilies";
 import { adminExists, getUser, getUserByUsername, householdName, householdInfo } from "./src/services/users";
 import { householdPublicKey, proveHousehold, NONCE_RE } from "./src/services/householdKey";
+import { household as entryHousehold } from "./src/services/entryByMail";
+import { currentProvider } from "./src/services/providerChange";
 import { pinNewInvocations, refreshAutoPins, seedAncillaryPinsOnce } from "./src/services/ancillary";
 import ancillaryRoute from "./src/routes/ancillary";
 import db, { dataDir } from "./src/db";
@@ -957,6 +959,9 @@ app.get("/api/health", (c) => {
     household_color: h.color,
     household_icon: h.icon,
     identity_key: householdPublicKey(),
+    // Entry by mail (docs/entry-by-mail.md): this household takes the tower's
+    // attestations, and how many members it has (alone, no PIN is asked).
+    entry: { mail: true, provider: currentProvider(), members: entryHousehold.members() },
     ...(proved ? { proof: proved.proof, proof_origin: proved.origin } : {}),
   });
 });

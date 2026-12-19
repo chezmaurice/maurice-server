@@ -23,6 +23,10 @@ import { createOpenInvite, listOpenInvites, revokeOpenInvite } from "../services
 import { EraseError, eraseMember } from "../services/memberErase";
 import { parseDeviceReport, recordDevice } from "../services/memberDevices";
 import { pinProblem } from "../services/credentials";
+import { looksLikeAddress, normalizeAddress, addressFingerprint } from "../services/entryByMail";
+import { forgetAddress, invite, refreshInvitations } from "../services/tower";
+import { usernameFor } from "../services/invites";
+import db from "../db";
 
 const users = new Hono();
 
@@ -32,7 +36,9 @@ users.use("/*", requireAuth);
 // ── GET /api/users ──────────────────────────────────────────────
 // List all household users (any authenticated user can see the roster)
 
-users.get("/", (c) => {
+users.get("/", async (c) => {
+  // The admin's list says what became of each pending invitation.
+  if (c.get("userRole") === "admin") await refreshInvitations();
   let all = listUsers();
   const role = c.get("userRole");
   // A guest only sees the people they're allowed to talk to (plus themselves).
@@ -238,6 +244,9 @@ users.delete("/me/mcp-token", (c) => {
 // POST /api/users (admin creates a new household member)
 users.post("/", requireAdmin, async (c) => {
   const body = await c.req.json();
+  // By address (docs/entry-by-mail.md): a name and an address, and the tower
+  // mails the invitation. The username is made from the name.
+  if (body.email !== undefined) return inviteByAddress(c, body);
   if (!body.username || !body.display_name) {
     return c.json({ error: "username and display_name required" }, 400);
   }
@@ -254,6 +263,53 @@ users.post("/", requireAdmin, async (c) => {
     }
     throw err;
   }
+});
+
+/** Why the tower did not send, as the app is told. */
+function towerRefusal(c: any, r: { status: number; retry_after?: number }) {
+  if (r.status === 429) {
+    if (r.retry_after) c.header("Retry-After", String(r.retry_after));
+    return c.json({ error: "Too many invitations for now", code: "invitations_limited", retry_after: r.retry_after ?? null }, 429);
+  }
+  return c.json({ error: "The invitation could not be sent", code: "tower_unreachable" }, 502);
+}
+
+const inviterLang = (userId: string): string => {
+  const p = getUserPreferences(userId);
+  return p.locale ?? p.device_locale ?? "en";
+};
+
+async function inviteByAddress(c: any, body: any) {
+  const name = typeof body.display_name === "string" ? body.display_name.trim() : "";
+  const email = normalizeAddress(body.email);
+  if (!name || name.length > 60) return c.json({ error: "invalid display_name" }, 400);
+  if (!looksLikeAddress(email)) return c.json({ error: "This does not look like a mail address", code: "email_invalid" }, 400);
+  const role = body.role === "guest" ? "guest" : "standard";
+  const owner = getUser(c.get("userId"))!;
+  // Once there are several members a PIN stands between them: the owner's
+  // comes first, and the app asks for it saying why.
+  if (!owner.has_pin) return c.json({ error: "Choose your own PIN before inviting someone", code: "owner_pin_first" }, 409);
+  if (db.query(`SELECT 1 FROM users WHERE lower(email) = ?`).get(email)) {
+    return c.json({ error: "This address is already a member's", code: "email_taken" }, 409);
+  }
+  // The mail first: a member nobody could invite is not left behind.
+  const sent = await invite(email, typeof body.lang === "string" ? body.lang : inviterLang(owner.id), { first_name: name, inviter_name: owner.display_name });
+  if (!sent.ok) return towerRefusal(c, sent);
+  const user = await createUser({ username: usernameFor(name), display_name: name, role, email, avatar_color: typeof body.avatar_color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.avatar_color) ? body.avatar_color : undefined });
+  db.run(`UPDATE users SET invitation_id = ?, invitation_state = 'sent' WHERE id = ?`, [sent.id, user.id]);
+  return c.json(getUser(user.id), 201);
+}
+
+// POST /api/users/:id/invitation — the invitation again, to the same address.
+users.post("/:id/invitation", requireAdmin, async (c) => {
+  const user = getUser(c.req.param("id"));
+  if (!user) return c.json({ error: "User not found" }, 404);
+  if (!user.email) return c.json({ error: "This member has no address", code: "email_missing" }, 409);
+  const owner = getUser(c.get("userId"))!;
+  const sent = await invite(user.email, inviterLang(owner.id), { first_name: user.display_name, inviter_name: owner.display_name });
+  if (!sent.ok) return towerRefusal(c, sent);
+  db.run(`UPDATE users SET invitation_id = ?, invitation_state = 'sent' WHERE id = ?`, [sent.id, user.id]);
+  return c.json(getUser(user.id));
 });
 
 // ── Admin-only: invitations ─────────────────────────────────────
@@ -319,6 +375,26 @@ users.patch("/:id", requireAdmin, async (c) => {
   const body = await c.req.json().catch(() => null);
   if (!body || typeof body !== "object") return c.json({ error: "invalid body" }, 400);
   if (body.pin !== undefined) return c.json({ error: "a member sets their own PIN; give them a device code" }, 403);
+  // A corrected address: the old one is no longer this household's, and the
+  // invitation goes to the new one. The admin corrects a member who has not
+  // come in yet; afterwards an address is its member's to change.
+  if (body.email !== undefined) {
+    const target = getUser(id);
+    if (!target) return c.json({ error: "User not found" }, 404);
+    const email = normalizeAddress(body.email);
+    if (!looksLikeAddress(email)) return c.json({ error: "This does not look like a mail address", code: "email_invalid" }, 400);
+    if (target.last_active_at && target.email) return c.json({ error: "This member is already in: their address is theirs to change", code: "email_theirs" }, 403);
+    if (db.query(`SELECT 1 FROM users WHERE lower(email) = ? AND id != ?`).get(email, id)) {
+      return c.json({ error: "This address is already a member's", code: "email_taken" }, 409);
+    }
+    if (email !== target.email) {
+      const owner = getUser(c.get("userId"))!;
+      const sent = await invite(email, inviterLang(owner.id), { first_name: target.display_name, inviter_name: owner.display_name });
+      if (!sent.ok) return towerRefusal(c, sent);
+      if (target.email) void forgetAddress(addressFingerprint(target.email));
+      db.run(`UPDATE users SET email = ?, invitation_id = ?, invitation_state = 'sent' WHERE id = ?`, [email, sent.id, id]);
+    }
+  }
   const updates: { display_name?: string; avatar_color?: string; profile_text?: string } = {};
   if (body.display_name !== undefined) {
     const name = typeof body.display_name === "string" ? body.display_name.trim() : "";
@@ -347,8 +423,12 @@ users.delete("/:id", requireAdmin, async (c) => {
   if (id === c.get("userId")) {
     return c.json({ error: "Cannot delete yourself" }, 400);
   }
+  // The tower is told the household no longer knows their address.
+  const gone = getUser(id)?.email;
   try {
-    return c.json({ ok: true, erased: await eraseMember(id, "account") });
+    const erased = await eraseMember(id, "account");
+    if (gone) void forgetAddress(addressFingerprint(gone));
+    return c.json({ ok: true, erased });
   } catch (e) {
     if (e instanceof EraseError) return c.json({ error: e.code === "not_found" ? "User not found" : e.code }, e.code === "not_found" ? 404 : 409);
     throw e;

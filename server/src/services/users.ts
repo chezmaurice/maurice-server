@@ -19,6 +19,10 @@ export interface User {
   /** A child who may invite a guest from the app: the admin allowed it in
    *  the console. Every other member who is not a guest always may. */
   may_invite_guests: boolean;
+  /** Their own mail address: what they enter by (docs/entry-by-mail.md). */
+  email: string | null;
+  /** What became of the invitation mailed to it, until they have come in. */
+  invitation: "sent" | "undeliverable" | "opened" | "expired" | null;
   created_at: string;
   last_active_at: string | null;
 }
@@ -31,6 +35,7 @@ export interface CreateUserInput {
   pin?: string; // optional for standard users
   avatar_color?: string;
   profile_text?: string;
+  email?: string;
 }
 
 // ── Queries ─────────────────────────────────────────────────────
@@ -40,7 +45,7 @@ export function listUsers(): User[] {
     .query(
       `SELECT id, username, display_name, role, avatar_color, avatar_url, profile_text,
               CASE WHEN pin_hash IS NOT NULL THEN 1 ELSE 0 END as has_pin,
-              is_child, may_publish, may_invite_guests, created_at, last_active_at
+              is_child, may_publish, may_invite_guests, email, invitation_state AS invitation, created_at, last_active_at
        FROM users ORDER BY created_at`
     )
     .all() as any[];
@@ -53,7 +58,7 @@ export function getUser(id: string): User | null {
     .query(
       `SELECT id, username, display_name, role, avatar_color, avatar_url, profile_text,
               CASE WHEN pin_hash IS NOT NULL THEN 1 ELSE 0 END as has_pin,
-              is_child, may_publish, may_invite_guests, created_at, last_active_at
+              is_child, may_publish, may_invite_guests, email, invitation_state AS invitation, created_at, last_active_at
        FROM users WHERE id = ?`
     )
     .get(id) as any;
@@ -105,8 +110,8 @@ export async function createUser(input: CreateUserInput): Promise<User> {
   }
 
   db.run(
-    `INSERT INTO users (id, username, display_name, role, password_hash, pin_hash, avatar_color, profile_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (id, username, display_name, role, password_hash, pin_hash, avatar_color, profile_text, email)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       id,
       input.username,
@@ -116,6 +121,7 @@ export async function createUser(input: CreateUserInput): Promise<User> {
       pinHash,
       input.avatar_color || "#2c5aa0",
       input.profile_text || null,
+      input.email || null,
     ]
   );
 

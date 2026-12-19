@@ -69,6 +69,10 @@ try { db.run(`ALTER TABLE users ADD COLUMN everyday_model TEXT`); } catch {}
 // one who has none yet.
 try { db.run(`ALTER TABLE users ADD COLUMN email TEXT`); } catch {}
 db.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (lower(email)) WHERE email IS NOT NULL`);
+// The invitation the tower sent to that address: its id there, and what
+// became of it as last heard (sent, undeliverable, opened, expired).
+try { db.run(`ALTER TABLE users ADD COLUMN invitation_id TEXT`); } catch {}
+try { db.run(`ALTER TABLE users ADD COLUMN invitation_state TEXT`); } catch {}
 // The nonces this household handed to apps about to present an attestation,
 // and the attestations that already opened a session: each serves once.
 db.run(`CREATE TABLE IF NOT EXISTS entry_nonces (nonce TEXT PRIMARY KEY, made INTEGER NOT NULL)`);

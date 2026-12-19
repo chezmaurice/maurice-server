@@ -87,6 +87,11 @@ export function verifyHouseholdProof(key: string, nonce: string, origin: string,
   }
 }
 
+/** The household's signature of `message`, base64url: how it names itself to the tower (services/tower.ts). */
+export function householdSign(message: string): string {
+  return sign(null, Buffer.from(message), load().priv).toString("base64url");
+}
+
 /** Forget the cached key (tests, and after an import replaced maurice.db under a running process). */
 export function resetHouseholdKeyCache(): void {
   cached = null;

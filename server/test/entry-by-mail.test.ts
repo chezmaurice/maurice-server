@@ -134,3 +134,90 @@ const { afterAll } = await import("bun:test");
 afterAll(() => {
   db.run(`DELETE FROM users WHERE id IN (?, ?)`, [OWNER, TOM]);
 });
+
+// ── Inviting by address: the household asks the tower, signed with its key ──
+
+const { verify, createPublicKey, createHash } = await import("node:crypto");
+const usersRoute = (await import("../src/routes/users")).default;
+const { resetTowerClock } = await import("../src/services/tower");
+
+const asked: { method: string; path: string; body: any; signed: boolean }[] = [];
+let towerSays: { status: number; body: unknown } = { status: 200, body: { id: "inv-1" } };
+const fakeTower = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  async fetch(req) {
+    const url = new URL(req.url);
+    const text = await req.text();
+    const date = req.headers.get("Maurice-Date") ?? "";
+    const message = `maurice-household-request:v1\n${req.method}\n${url.pathname}${url.search}\n${date}\n${createHash("sha256").update(text).digest("hex")}`;
+    const pub = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: req.headers.get("Maurice-Household") ?? "" }, format: "jwk" });
+    const signed = req.headers.get("Maurice-Household") === householdPublicKey()
+      && Math.abs(Date.now() - Date.parse(date)) < 300_000
+      && verify(null, Buffer.from(message), pub, Buffer.from(req.headers.get("Maurice-Signature") ?? "", "base64url"));
+    asked.push({ method: req.method, path: url.pathname, body: text ? JSON.parse(text) : null, signed });
+    if (req.method === "GET") return Response.json({ state: "undeliverable" });
+    return Response.json(towerSays.body, { status: towerSays.status });
+  },
+});
+afterAll(() => fakeTower.stop(true));
+
+const asOwner = (method: string, path: string, body?: unknown) =>
+  usersRoute.request(path, {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(OWNER).token}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+function towerOn() {
+  process.env.MAURICE_ATTEST_ISSUER = `http://127.0.0.1:${fakeTower.port}`;
+  asked.length = 0;
+  towerSays = { status: 200, body: { id: "inv-1" } };
+  resetTowerClock();
+  db.run(`DELETE FROM users WHERE email IN ('nadia@example.org', 'nadja@example.org')`);
+}
+
+test("the owner chooses a PIN before the first invitation, then the tower mails it", async () => {
+  towerOn();
+  const early = await asOwner("POST", "/", { display_name: "Nadia", email: "Nadia@example.org" });
+  expect(early.status).toBe(409);
+  expect((await early.json()).code).toBe("owner_pin_first");
+  expect(asked.length).toBe(0);
+
+  db.run(`UPDATE users SET pin_hash = ? WHERE id = ?`, [await hashPin("7391"), OWNER]);
+  const res = await asOwner("POST", "/", { display_name: "Nadia", email: "Nadia@example.org" });
+  expect(res.status).toBe(201);
+  const made = await res.json();
+  expect(made.email).toBe("nadia@example.org");
+  expect(made.invitation).toBe("sent");
+  expect(made.username).toBe("nadia");
+  expect(asked[0]).toEqual({ method: "POST", path: "/api/household/addresses", signed: true,
+    body: { email: "nadia@example.org", lang: "en", invite: { first_name: "Nadia", inviter_name: "Claire" } } });
+
+  // The same address twice, and an address that is not one.
+  expect((await (await asOwner("POST", "/", { display_name: "Nad", email: "nadia@example.org" })).json()).code).toBe("email_taken");
+  expect((await (await asOwner("POST", "/", { display_name: "Nad", email: "nadia" })).json()).code).toBe("email_invalid");
+
+  // The Members list hears that the mail could not be delivered.
+  const list = await (await asOwner("GET", "/")).json();
+  expect(list.find((u: any) => u.id === made.id).invitation).toBe("undeliverable");
+
+  // Corrected: the invitation goes to the new address, the old one is forgotten.
+  towerSays = { status: 200, body: { id: "inv-2" } };
+  const fixed = await asOwner("PATCH", `/${made.id}`, { email: "nadja@example.org" });
+  expect(fixed.status).toBe(200);
+  expect((await fixed.json()).invitation).toBe("sent");
+  await Bun.sleep(50);
+  expect(asked.some((a) => a.method === "DELETE" && a.signed && a.path === `/api/household/addresses/${encodeURIComponent(addressFingerprint("nadia@example.org"))}`)).toBe(true);
+
+  // Sent again; the tower's limit is passed on; an unreachable tower makes no member.
+  expect((await asOwner("POST", `/${made.id}/invitation`)).status).toBe(200);
+  towerSays = { status: 429, body: { retry_after: 3600 } };
+  const limited = await asOwner("POST", `/${made.id}/invitation`);
+  expect(limited.status).toBe(429);
+  expect((await limited.json()).code).toBe("invitations_limited");
+  towerSays = { status: 500, body: {} };
+  expect((await asOwner("POST", "/", { display_name: "Zoé", email: "zoe@example.org" })).status).toBe(502);
+  expect(db.query(`SELECT 1 FROM users WHERE email = 'zoe@example.org'`).get()).toBeNull();
+  db.run(`DELETE FROM users WHERE id = ?`, [made.id]);
+});
