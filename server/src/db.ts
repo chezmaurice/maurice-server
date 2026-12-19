@@ -64,6 +64,18 @@ db.run(`
 // the per-member equivalent for the everyday one, which has no row of its own.
 try { db.run(`ALTER TABLE users ADD COLUMN everyday_model TEXT`); } catch {}
 
+// Entering by mail (docs/entry-by-mail.md): each member's own address, unique
+// in the household whatever its case. Null for a member from before, and for
+// one who has none yet.
+try { db.run(`ALTER TABLE users ADD COLUMN email TEXT`); } catch {}
+db.run(`CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users (lower(email)) WHERE email IS NOT NULL`);
+// The nonces this household handed to apps about to present an attestation,
+// and the attestations that already opened a session: each serves once.
+db.run(`CREATE TABLE IF NOT EXISTS entry_nonces (nonce TEXT PRIMARY KEY, made INTEGER NOT NULL)`);
+db.run(`CREATE TABLE IF NOT EXISTS entry_spent (jti TEXT PRIMARY KEY, exp INTEGER NOT NULL)`);
+// The tower's public keys this household learned beyond those it was built with.
+db.run(`CREATE TABLE IF NOT EXISTS entry_tower_keys (kid TEXT PRIMARY KEY, public TEXT NOT NULL, learned_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+
 db.run(`
   CREATE TABLE IF NOT EXISTS sessions (
     id         TEXT PRIMARY KEY,

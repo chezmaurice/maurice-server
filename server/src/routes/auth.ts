@@ -27,7 +27,9 @@ import { PASSWORD_MIN, passwordProblem, pinProblem } from "../services/credentia
 import { isOpenInvite, openInviteKind, redeemOpenInvite } from "../services/invites";
 import { requireAuth, viaApiToken } from "../middleware/auth";
 import { isLoopbackRequest } from "../middleware/loopback";
-import { deviceByCodeIsTold, recordDeviceByCode } from "../services/accountEvents";
+import { accountInUse, deviceByCodeIsTold, recordAccountEvent, recordDeviceByCode } from "../services/accountEvents";
+import { household as entryHousehold, issueNonce, memberByFingerprint, spendAttestation, verifyAttestation } from "../services/entryByMail";
+import { closeSessionsAfterPinReset, nameSessionInstall } from "../services/auth";
 import db from "../db";
 import type { Context } from "hono";
 import { makeAccountLimiter, makeLimiter } from "../services/loginBrake";
@@ -252,6 +254,104 @@ auth.post("/enroll", async (c) => {
   }
   const { token } = createSession(user.id, device_id);
   return c.json({ user_id: user.id, token, role: user.role, needs_pin: user.role !== "guest" });
+});
+
+// ── POST /api/auth/nonce ────────────────────────────────────────
+// Entering by mail (docs/entry-by-mail.md): the nonce an app has the tower
+// write into its attestation, so that one intercepted on its way here is of
+// no use to anyone else. Anyone may ask; every ask counts.
+
+const nonceLimiter = makeLimiter("entry-nonce", 10 * 60 * 1000, 30, 3000);
+const attestLimiter = makeLimiter("entry-attest", 10 * 60 * 1000, 10, 200);
+
+auth.post("/nonce", (c) => {
+  const ip = clientIp(c);
+  const retry = nonceLimiter.retryAfter(ip);
+  if (retry !== null) {
+    c.header("Retry-After", String(retry));
+    return c.json({ error: "Too many attempts. Try again later." }, 429);
+  }
+  nonceLimiter.recordFailure(ip);
+  return c.json({ nonce: issueNonce() });
+});
+
+// ── POST /api/auth/attested ─────────────────────────────────────
+// The tower says an address answered; this household finds the member who
+// has it and decides. A household of one asks nothing more. With several
+// members a PIN stands between the members: asked when there is one, chosen
+// when there is none. `use: pin` replaces a forgotten PIN and closes the
+// member's other sessions. The attestation is spent when a session opens,
+// not before: one that met a PIN question comes back with the answer.
+
+auth.post("/attested", async (c) => {
+  const ip = clientIp(c);
+  const body = await c.req.json().catch(() => ({}));
+  const retry = attestLimiter.retryAfter(ip);
+  if (retry !== null) {
+    c.header("Retry-After", String(retry));
+    return c.json({ error: "Too many attempts. Try again later." }, 429);
+  }
+  const attested = await verifyAttestation(body.attestation);
+  if (!attested) {
+    attestLimiter.recordFailure(ip);
+    return c.json({ error: "This attestation is not valid here", code: "attestation_invalid" }, 401);
+  }
+  const member = memberByFingerprint(attested.sub);
+  if (!member) return c.json({ error: "No member here has this address", code: "unknown_member" }, 404);
+
+  const several = entryHousehold.members() > 1;
+  const pin = body.pin == null ? "" : String(body.pin).trim();
+  const newPin = body.new_pin == null ? "" : String(body.new_pin).trim();
+  const account = `id:${member.id}`;
+  let setPin = false;
+
+  if (attested.use === "pin") {
+    if (!newPin) return c.json({ error: "Choose a PIN", code: "pin_to_choose" }, 409);
+    setPin = true;
+  } else if (member.pin_hash) {
+    if (!pin) return c.json({ error: "PIN required", code: "pin_required" }, 401);
+    const wait = accountLimiter.retryAfter(account);
+    if (wait !== null) {
+      c.header("Retry-After", String(wait));
+      return c.json({ error: "Too many attempts. Try again later." }, 429);
+    }
+    // Counted before the check, taken back if right: as at sign-in.
+    accountLimiter.recordFailure(account);
+    if (!(await verifyPin(pin, member.pin_hash))) return c.json({ error: "PIN required", code: "pin_required", wrong: true }, 401);
+    accountLimiter.forgive(account);
+  } else if (several && member.role !== "guest") {
+    // A guest has no PIN, as before; everyone else chooses one once the
+    // household has more than one member.
+    if (!newPin) return c.json({ error: "Choose a PIN", code: "pin_to_choose" }, 409);
+    setPin = true;
+  }
+  if (setPin) {
+    const problem = pinProblem(newPin);
+    if (problem === "format") return c.json({ error: "PIN must be 4–6 digits", code: "pin_format" }, 400);
+    if (problem) return c.json({ error: "This PIN is too easy to guess", code: "pin_weak" }, 400);
+  }
+
+  if (!spendAttestation(attested)) return c.json({ error: "This attestation is not valid here", code: "attestation_invalid" }, 401);
+
+  // Told before the session exists, as for a code: a device that enters an
+  // account in use, or a PIN that changes, leaves a line for the member.
+  const inUse = accountInUse(db, member.id);
+  if (setPin) {
+    const replaced = !!member.pin_hash;
+    await setUserPin(member.id, newPin);
+    if (replaced) {
+      closeSessionsAfterPinReset(member.id);
+      recordAccountEvent(db, member.id, "pin_by_mail");
+    }
+  } else if (inUse) {
+    recordAccountEvent(db, member.id, "device_by_mail");
+  }
+
+  const device = body.device && typeof body.device === "object" ? body.device : {};
+  const install = typeof device.install_id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(device.install_id) ? device.install_id : null;
+  const { token } = createSession(member.id, install ?? undefined);
+  if (install) nameSessionInstall(token, install);
+  return c.json({ user_id: member.id, token, role: member.role });
 });
 
 // ── POST /api/auth/set-pin ──────────────────────────────────────

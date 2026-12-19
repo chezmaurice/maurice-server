@@ -55,6 +55,8 @@ import type { Database } from "bun:sqlite";
 export type AccountEventKind =
   | "device_by_code"
   | "device_at_request"
+  | "device_by_mail"
+  | "pin_by_mail"
   | "household_export"
   | "operator_logs"
   | "operator_data";
