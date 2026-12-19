@@ -33,7 +33,7 @@ import { closeSessionsAfterPinReset, nameSessionInstall } from "../services/auth
 import { pushToUser } from "../services/push";
 import { t, userLocale } from "../services/i18n";
 import { timingSafeEqual, createHash } from "node:crypto";
-import { normalizeAddress } from "../services/entryByMail";
+import { looksLikeAddress, normalizeAddress } from "../services/entryByMail";
 import db from "../db";
 import type { Context } from "hono";
 import { makeAccountLimiter, makeLimiter } from "../services/loginBrake";
@@ -86,7 +86,7 @@ auth.post("/setup", async (c) => {
     return c.json({ error: "The first administrator is created from the machine the server runs on", code: "setup_local_only" }, 403);
   }
 
-  const { username, password, display_name } = await c.req.json().catch(() => ({}));
+  const { username, password, display_name, email } = await c.req.json().catch(() => ({}));
   if (!username || !password) {
     return c.json({ error: "username and password required" }, 400);
   }
@@ -102,6 +102,9 @@ auth.post("/setup", async (c) => {
     role: "admin",
     password,
     avatar_color: "#2a2622",
+    // The address the owner enters by (docs/entry-by-mail.md), when whoever
+    // sets the household up knows it.
+    ...(looksLikeAddress(normalizeAddress(email)) ? { email: normalizeAddress(email) } : {}),
   });
 
   const { token } = createSession(user.id);
@@ -363,6 +366,8 @@ auth.post("/attested", async (c) => {
     void entryPush.send(member.id, { title: t(lang, `push.${told}`), body: t(lang, `push.${told}_body`) });
   }
 
+  // They are in: the invitation that brought them has done its work.
+  db.run(`UPDATE users SET invitation_id = NULL, invitation_state = NULL WHERE id = ?`, [member.id]);
   const device = body.device && typeof body.device === "object" ? body.device : {};
   const install = typeof device.install_id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(device.install_id) ? device.install_id : null;
   const { token } = createSession(member.id, install ?? undefined);
