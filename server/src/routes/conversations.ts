@@ -1,3 +1,4 @@
+import { providerToChoose } from "../services/providerChange";
 import { cardsForMessage } from "../services/linkCards";
 import { requestOrigin } from "../../lib/requestOrigin";
 import { Hono } from "hono";
@@ -565,6 +566,13 @@ conversations.post("/:id/messages", async (c) => {
   }
   const summonedMaurice: string | null =
     armedMaurice !== undefined ? armedMaurice : (convo.maurice_id ?? null);
+
+  // Nobody chose a provider for this household yet (docs/entry-by-mail.md):
+  // Maurice has nothing to answer with, and says so instead of echoing. A
+  // message between members that does not call him goes through.
+  if (summonFlag !== false && providerToChoose()) {
+    return c.json({ error: "The household's owner has not chosen its AI yet", code: "provider_to_choose" }, 409);
+  }
 
   if (regenerate) {
     // Re-answer: drop the previous assistant message and stream a fresh

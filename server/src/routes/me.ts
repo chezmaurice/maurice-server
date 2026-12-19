@@ -1,5 +1,6 @@
 // /api/me — what the signed-in member may know about themselves that no
 // other route carries. (Their profile is /api/users/me.)
+import { HOSTED_PROVIDERS, providerToChoose } from "../services/providerChange";
 import { Hono } from "hono";
 import { requestOrigin } from "../../lib/requestOrigin";
 import type { Context } from "hono";
@@ -360,6 +361,11 @@ function consentView(userId: string) {
     record,
     providers: inUse.map((p) => ({ ...providerInfo(p), uses: uses.get(p) ?? [] })),
     needs_answer: !record || (record.status === "accepted" && missing.length > 0),
+    // Before anything else: the owner picks the provider Maurice thinks with
+    // (POST /api/admin/provider); everyone else waits for that, then answers
+    // about the one in place.
+    provider_to_choose: providerToChoose(),
+    offered: providerToChoose() ? [...HOSTED_PROVIDERS] : [],
     uncovered: record?.status === "accepted" ? missing : [],
   };
 }

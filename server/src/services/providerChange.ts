@@ -13,7 +13,7 @@
 // A household that runs on its own machine has no host to ask: it sets its
 // keys in its console, and `hostedProviderChange()` is null.
 
-import { getModel, householdDefaultModel } from "./models";
+import { configuredProviders, getModel, householdDefaultModel } from "./models";
 import { refreshAutoPins } from "./ancillary";
 
 /** The providers a host offers, in the order they are shown: alphabetical, none ahead. */
@@ -37,6 +37,24 @@ export function currentProvider(): string | null {
   return getModel(householdDefaultModel())?.provider ?? null;
 }
 
+/**
+ * The provider this household can actually think with: the default model's,
+ * when the household holds its key. Null on a household that was just made
+ * (docs/entry-by-mail.md): nothing is chosen for anyone, and the default
+ * model then names a provider nobody gave a key for.
+ */
+export function chosenProvider(): string | null {
+  const p = currentProvider();
+  return p && configuredProviders().has(p) ? p : null;
+}
+
+/** A hosted household whose owner has not chosen yet: Maurice answers nobody
+ *  until they have. A household on its own machine sets its keys in its
+ *  console and is never asked. */
+export function providerToChoose(): boolean {
+  return hostedProviderChange() !== null && chosenProvider() === null;
+}
+
 // One change at a time. It lives in memory: a restart in the middle loses the
 // watch, not the change, and a start refreshes the pins anyway.
 let pending: { provider: HostedProvider; since: number; timer: ReturnType<typeof setInterval> } | null = null;
@@ -53,7 +71,7 @@ export function pendingProvider(): HostedProvider | null {
 /** Close the watch when the change has arrived, or when it has taken too long. */
 function settle(): void {
   if (!pending) return;
-  if (currentProvider() === pending.provider) {
+  if (chosenProvider() === pending.provider) {
     clearInterval(pending.timer);
     const provider = pending.provider;
     pending = null;
@@ -76,7 +94,7 @@ export async function requestProviderChange(provider: HostedProvider): Promise<P
   if (!host) return { status: "refused", code: "not_hosted", http: 409 };
   settle();
   if (pending) return pending.provider === provider ? { status: "pending", provider } : { status: "refused", code: "busy", http: 409 };
-  if (currentProvider() === provider) return { status: "unchanged", provider };
+  if (chosenProvider() === provider) return { status: "unchanged", provider };
 
   let res: Response;
   try {
@@ -89,7 +107,7 @@ export async function requestProviderChange(provider: HostedProvider): Promise<P
   } catch {
     return { status: "refused", code: "host_error", http: 502 };
   }
-  if (res.status === 200 && currentProvider() === provider) return { status: "unchanged", provider };
+  if (res.status === 200 && chosenProvider() === provider) return { status: "unchanged", provider };
   if (res.status === 409) return { status: "refused", code: "busy", http: 409 };
   if (res.status === 429) return { status: "refused", code: "too_many", http: 429 };
   if (res.status === 503) return { status: "refused", code: "unavailable", http: 503 };

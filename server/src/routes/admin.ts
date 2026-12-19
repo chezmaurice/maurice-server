@@ -14,7 +14,7 @@ import { getUser, getUserByUsername, listUsers } from "../services/users";
 import { availableModels, configuredProviders, getModel, householdDefaultModel } from "../services/models";
 import { grantMatrix, offeredModelIds, setAccess, setOfferedModels } from "../services/modelAccess";
 import { RECOMMENDED_DEFAULT } from "../services/recommendedModel";
-import { HOSTED_PROVIDERS, currentProvider, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange } from "../services/providerChange";
+import { HOSTED_PROVIDERS, chosenProvider, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange } from "../services/providerChange";
 import { mailReadingStatus, startMailReading } from "../services/mailReading";
 import { forgetMailbox } from "../services/mailForget";
 import { memberLocale } from "../services/domainBriefs";
@@ -199,7 +199,8 @@ admin.get("/models", (c) => c.json(modelsForAdmin()));
 
 function providerForAdmin() {
   return {
-    current: currentProvider(),
+    // Null until the owner has chosen one (services/providerChange.ts).
+    current: chosenProvider(),
     pending: pendingProvider(),
     can_change: hostedProviderChange() !== null,
     providers: [...HOSTED_PROVIDERS],

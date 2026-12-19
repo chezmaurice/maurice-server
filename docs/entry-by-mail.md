@@ -232,10 +232,15 @@ corrects the address and resends. Each member carries
 
 ### Provider before the first conversation
 
-A household without a provider answers a chat turn with `409 provider_to_choose`.
-The owner chooses through `PUT /api/household/provider`, which asks the tower
-and answers when the key is in place. Each member consents to the provider in
-place before their first turn, as today.
+A hosted household without a provider (its default model names a provider it
+holds no key for) answers a message that calls Maurice with
+`409 provider_to_choose`. `GET /api/me/ai-consent` carries
+`provider_to_choose` and, while it is true, `offered`: the providers to choose
+among, alphabetical, none ahead. The owner chooses with
+`POST /api/admin/provider` and reads `GET /api/admin/provider` until `pending`
+is null; `current` is null until then. Each member consents to the provider
+in place before their first turn, as today. A household on its own machine is
+never asked: it sets its keys in its console.
 
 ### What tells a member
 

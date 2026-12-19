@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
 const db = (await import("../src/db")).default;
-const { currentProvider, hostedProviderChange, pendingProvider, requestProviderChange, resetProviderChange } = await import("../src/services/providerChange");
+const { chosenProvider, providerToChoose, currentProvider, hostedProviderChange, pendingProvider, requestProviderChange, resetProviderChange } = await import("../src/services/providerChange");
 const { pinnedModel, setPinnedModel } = await import("../src/services/ancillary");
 
 const realFetch = globalThis.fetch;
@@ -95,4 +95,26 @@ test("what the host refuses is said as it is", async () => {
   host(401);
   expect(await requestProviderChange("mistral")).toEqual({ status: "refused", code: "host_error", http: 502 });
   expect(pendingProvider()).toBeNull();
+});
+
+test("a hosted household born without a provider waits for its owner's choice", async () => {
+  process.env.MAURICE_STORE_URL = "https://account.example";
+  process.env.MAURICE_METADATA_RELAY_TOKEN = "maison.abc";
+  // As the host now makes it: a default model that names a provider nobody gave a key for.
+  db.run(`UPDATE households SET lyceum_api_key = NULL, scaleway_api_key = NULL, mistral_api_key = NULL, default_model = 'deepseek/deepseek-v4.1-flash' WHERE id = 'default'`);
+  expect(chosenProvider()).toBeNull();
+  expect(providerToChoose()).toBe(true);
+  host(202);
+  // Choosing the provider the default model happens to name is still a choice to make.
+  expect(await requestProviderChange("lyceum")).toEqual({ status: "pending", provider: "lyceum" });
+  expect(pendingProvider()).toBe("lyceum");
+  db.run(`UPDATE households SET lyceum_api_key = 'k' WHERE id = 'default'`);
+  expect(pendingProvider()).toBeNull();
+  expect(chosenProvider()).toBe("lyceum");
+  expect(providerToChoose()).toBe(false);
+
+  // A household on its own machine is never asked: it sets its keys in its console.
+  db.run(`UPDATE households SET lyceum_api_key = NULL WHERE id = 'default'`);
+  delete process.env.MAURICE_STORE_URL;
+  expect(providerToChoose()).toBe(false);
 });
