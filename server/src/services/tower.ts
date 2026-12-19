@@ -28,7 +28,7 @@ export function signedHeaders(method: string, path: string, body: string, date =
   };
 }
 
-async function ask(method: string, path: string, payload?: unknown): Promise<{ ok: true; data: any } | Refused> {
+async function ask(method: string, path: string, payload?: unknown, waitMs = 10_000): Promise<{ ok: true; data: any } | Refused> {
   if (off()) return { ok: false, status: 0 };
   const body = payload === undefined ? "" : JSON.stringify(payload);
   const full = `/api/household${path}`;
@@ -37,7 +37,7 @@ async function ask(method: string, path: string, payload?: unknown): Promise<{ o
       method,
       headers: { ...signedHeaders(method, full, body), ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body || undefined,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(waitMs),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, status: res.status, ...(typeof data?.retry_after === "number" ? { retry_after: data.retry_after } : {}) };
@@ -79,7 +79,8 @@ export async function refreshInvitations(): Promise<void> {
   if (!pending.length) return;
   refreshed = Date.now();
   await Promise.all(pending.map(async (p) => {
-    const r = await ask("GET", `/addresses/${encodeURIComponent(p.invitation_id)}`);
+    // Short: the Members list waits on this, and yesterday's answer will do.
+    const r = await ask("GET", `/addresses/${encodeURIComponent(p.invitation_id)}`, undefined, 3_000);
     if (r.ok && STATES.has(r.data?.state)) db.run(`UPDATE users SET invitation_state = ? WHERE id = ? AND invitation_id = ?`, [r.data.state, p.id, p.invitation_id]);
   }));
 }
