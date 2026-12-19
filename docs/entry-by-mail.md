@@ -1,0 +1,276 @@
+# Entering a Maurice by mail — interface contract
+
+Status: **agreed between the tower and the server, 19 December 2026. Nothing here is built.** This is the
+contract between the three parties of the mail-only entry: the app, the tower
+(the hosting and mail service) and the household server. It is written before
+any code so that the tower and the server can be built in parallel.
+
+## Principle
+
+The tower attests that a mail address answered. The household decides who
+comes in. The tower opens no session, knows no PIN and reads no household data;
+the household sends no mail.
+
+There is one mechanism: a link received by mail. No typed code, no QR, no
+administrator password. The browser extension keeps its one-time code, which
+is outside this contract.
+
+## Vocabulary
+
+- **Request**: what an app opens at the tower when it asks to enter. It has a
+  secret `poll` token known only to that app install.
+- **Link**: `https://account.<tower>/e/<token>`, the only thing a mail
+  carries. Single use.
+- **Attestation**: a short signed statement by the tower that an address
+  answered, for one household and one use.
+- **Fingerprint**: `sha256("maurice-address:v1\n" + lowercased, trimmed
+  address)`, base64url. The address is put in Unicode NFC first; nothing else
+  is normalised, so the app, the tower and a household compute the same
+  value. A household can compute it. The tower stores neither
+  addresses nor bare fingerprints once a mail has left: it keeps a keyed hash
+  of the fingerprint (HMAC with a secret of its own), so a leaked tower
+  database does not say which address is in which household.
+
+## Lifetimes
+
+| Thing | Lives | Uses |
+| --- | --- | --- |
+| Link to enter, link for a new PIN | 15 minutes | one |
+| Link of an invitation | 24 hours | one; resending makes a new one and ends the old |
+| Link confirming a sign-up | 24 hours | one |
+| Attestation | 2 minutes | one (`jti` refused when seen) |
+| Household nonce | 5 minutes | one |
+
+## The attestation
+
+A compact JWS signed with Ed25519 (`alg: EdDSA`, header `kid`).
+
+| Claim | Value |
+| --- | --- |
+| `iss` | the tower's account origin |
+| `aud` | the household's identity public key, as `/api/health` serves it |
+| `sub` | the fingerprint of the address |
+| `use` | `enter`, `pin` or `invite` |
+| `nonce` | the nonce the household gave the app |
+| `iat`, `exp` | `exp` is `iat` + 120 s |
+| `jti` | random, unique |
+
+The tower holds the private key. Public keys are served at
+`https://account.<tower>/.well-known/maurice-attest.json` as
+`{keys: [{kid, alg, public}]}` and the current ones are also built into the
+server image, so a household verifies without any secret and without a network
+call. A household fetches the document only when it meets an unknown `kid`,
+and keeps the result. A household at home verifies exactly as a hosted one.
+
+`aud` is the identity key and not the host name, so an attestation follows a
+household that moves and is worth nothing at any other household.
+
+`sub` carries the fingerprint and not the address: the household computes the
+fingerprint of each member's address and compares.
+
+## Tower: what an app calls
+
+All under `https://account.<tower>/api/app`. Rate limits apply per address,
+per IP and per household; a limited call answers `429` with `retry_after`.
+
+### `POST /signup` (exists; changes)
+
+Request: `{first_name, name, email, lang, device: {kind, label}}`. No provider,
+no access code.
+Answer: `{poll}`.
+
+### `POST /enter`
+
+Request: `{email, lang, device: {kind, label}, use: "enter" | "pin"}`.
+Answer: `{poll}`, always, whether or not any household knows the address. An
+unknown address receives a mail that says so.
+
+### `GET /requests/:poll`
+
+One route follows a sign-up, an entry and a PIN request alike.
+
+Answer: `{state, households?}` where `state` is one of:
+
+| `state` | Meaning |
+| --- | --- |
+| `sent` | the mail left; nothing else is known |
+| `undeliverable` | the address does not exist (hard bounce) |
+| `building` | sign-up confirmed, the household is being made |
+| `approved` | the link was opened and, where asked, the device let in |
+| `refused` | someone answered "this is not me" |
+| `expired` | the link's time ran out |
+
+When `approved`, `households` is `[{server, name, display_name}]`: every
+household that knows the address (one, for a sign-up).
+
+The comparison of networks between the device that confirms and the device
+that waits is removed.
+
+### `POST /requests/:poll/attest`
+
+Request: `{server, nonce}`. The app first asks that household for a nonce
+(below).
+Answer: `{attestation}`. Allowed while the request is `approved`, for ten
+minutes after the approval, with a fresh nonce each time and at most five
+times per household: someone who takes more than two minutes to type a PIN
+asks for another attestation, not for another mail.
+
+### `POST /invitations/exchange`
+
+For an app opened by an invitation link (universal link or app link).
+Request: `{token, device: {kind, label}}`.
+Answer: `{poll}`, a request already `approved` for that one household, with
+`use: "invite"`. The app then follows the same two steps as everyone.
+
+## Tower: the pages behind a link
+
+`GET /e/<token>` on the account origin. On a phone or a Mac with the app, the
+system opens the app instead of the page (universal links, app links); the app
+then calls `POST /api/app/links/open` with `{token, poll?}`. The answer is
+`{state}` when the link is this app's to open (a sign-up, an invitation, or an
+entry it asked for itself, proved by its `poll`), and `{page}` otherwise: the
+app opens that URL in the browser, which shows "This device is waiting". The
+link is not consumed by the `{page}` answer.
+
+- Sign-up link: the click is enough, wherever it is made. Page: "It is done,
+  go back to the app."
+- Entry or PIN link opened by the app that asked (it presents its `poll`): the
+  request is approved without a page.
+- Entry or PIN link opened anywhere else: the page "This device is waiting"
+  shows the device's kind and label, its approximate city and its IP, with
+  "Let it in" and "This is not me".
+- Invitation link without the app: "Install the app, then touch the link
+  again", with the store links. The link is not consumed by this page.
+- A used or expired link to enter or for a PIN says so and says to ask again
+  from the app: no app is waiting, so the page sends nothing. An expired
+  invitation offers "ask <inviter> to send it again", which sets the address's
+  state to `expired` for the household to show.
+
+The city comes from a GeoIP database installed on the tower (DB-IP City Lite,
+credited on the page); no third party is called.
+
+## Tower: what a household calls
+
+Under `https://account.<tower>/api/household`. A household signs each request
+with its identity key: headers `Maurice-Household` (the public key),
+`Maurice-Date` and `Maurice-Signature`, an Ed25519 signature over
+`"maurice-household-request:v1\n" + method + "\n" + path + "\n" + date + "\n"
++ sha256(body)`, the date within five minutes. `path` is the path with its
+query string as sent; `sha256(body)` is lowercase hex (of the empty string for
+an empty body); the key and the signature are base64url without padding; the
+date is ISO 8601 in UTC. A replay inside the five minutes only repeats an
+idempotent call, within the limits below. The tower checks it against the
+key it pinned for that household: at creation for a hosted household (read
+from `/api/health`), and for a household at home when its owner declares it to
+the tower with an address confirmed by a link. No relay token is used on these
+routes; the push and metadata relays keep theirs for now.
+
+Limits, answered with `429` and `retry_after`: 20 invitations per household
+and per day, 3 sends per address and per day. The invitation mail names the
+household and the inviter and carries no free text.
+
+### `POST /addresses`
+
+Request: `{email, lang, invite?: {first_name, inviter_name}}`.
+Records that this household knows the address. With `invite`, also sends the
+invitation mail. Answer: `{id}`.
+
+### `DELETE /addresses/:fingerprint`
+
+The household no longer knows the address (member removed, address changed).
+
+### `GET /addresses/:id`
+
+Answer: `{state: "sent" | "undeliverable" | "opened" | "expired"}`, for the
+Members screen.
+
+### `POST /provider` (exists)
+
+Unchanged, but a household is now born without a provider: no default model is
+set at creation. The household's Scaleway identity stays, for dictation and
+embeddings only.
+
+## Household: what an app calls
+
+### `GET /api/health` (exists; adds)
+
+Adds `entry: {mail: true, provider: string | null, members: number}` so an app
+knows the household speaks this contract.
+
+### `POST /api/auth/nonce`
+
+Answer: `{nonce}`. Unauthenticated, rate limited.
+
+### `POST /api/auth/attested`
+
+Request: `{attestation, device: {kind, label, install_id}, pin?, new_pin?}`.
+
+The household verifies signature, `aud`, `exp`, `jti` and `nonce`, then finds
+the member whose address has the fingerprint `sub`.
+
+| Case | Answer |
+| --- | --- |
+| No member has this address | `404 unknown_member` |
+| `use: enter`, one-member household | session |
+| `use: enter`, member has a PIN, none sent | `401 pin_required` |
+| `use: enter` or `invite`, several members, member has no PIN, none sent | `409 pin_to_choose` |
+| `use: invite`, `new_pin` sent | PIN stored, session |
+| `use: pin`, `new_pin` sent | PIN replaced, the member's other sessions closed, session |
+
+An attestation that met `pin_required` or `pin_to_choose` may be presented
+again with the PIN during its two minutes; the `jti` is spent only when a
+session opens. Wrong PINs count against the member as they do today.
+
+### Members
+
+`POST /api/users` takes `{display_name, email, role}`; the address is unique
+in the household. A household whose owner has no PIN refuses with
+`409 owner_pin_first`, and the app asks the owner to choose one, saying why.
+`POST /api/users/:id/invitation` resends; `PATCH /api/users/:id` with `email`
+corrects the address and resends. Each member carries
+`invitation: "sent" | "undeliverable" | "opened" | "expired" | null`.
+
+### Provider before the first conversation
+
+A household without a provider answers a chat turn with `409 provider_to_choose`.
+The owner chooses through `PUT /api/household/provider`, which asks the tower
+and answers when the key is in place. Each member consents to the provider in
+place before their first turn, as today.
+
+### What tells a member
+
+A new device entering and any change of PIN send a notification to the
+member's other devices and write a line in "My devices".
+
+## On the machine
+
+The admin console, which answers only on the machine, makes an entry link for
+a member without mail (`use: enter`, signed by the household's own identity
+key, accepted only by that household). It is the fallback for a household at
+home when the tower is away, and it writes a line in the register of
+interventions.
+
+The review instance alone sets `MAURICE_REVIEW_ENTRY=<address>:<word>`: that
+address enters with that word and no mail. No other household reads the
+variable.
+
+## The routes this replaces
+
+Once the apps that speak this contract are out on every store, the old routes
+answer `410` with `{error: "gone", see: "<this document's URL>"}`, and their
+code is removed three months later. On the household: `/api/auth/enroll`,
+`/api/auth/pair`, `/api/auth/login` by password, `/api/auth/password`. On the
+tower: `GET /api/app/signup/:poll` and the administrator password of the
+account page.
+
+Before these routes open, the tower pins the key of every hosted household
+already alive by reading its `/api/health`, once.
+
+## Open
+
+- How the owner of a household at home declares it to the tower: which screen
+  asks, and when. Until it is declared, that household enters by the link made
+  on the machine only.
+- Bounces by polling each pending send every 15–30 s for 10 minutes; the
+  provider's events webhook (in beta) may replace it later without changing
+  the `undeliverable` state.
