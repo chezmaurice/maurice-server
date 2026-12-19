@@ -60,7 +60,7 @@ The tower holds the private key. Public keys are served at
 `{keys: [{kid, alg, public}]}` and the current ones are also built into the
 server image, so a household verifies without any secret and without a network
 call. A household fetches the document only when it meets an unknown `kid`,
-and keeps the result. A household at home verifies exactly as a hosted one.
+and keeps the result.
 
 `aud` is the identity key and not the host name, so an attestation follows a
 household that moves and is worth nothing at any other household.
@@ -170,8 +170,8 @@ an empty body); the key and the signature are base64url without padding; the
 date is ISO 8601 in UTC. A replay inside the five minutes only repeats an
 idempotent call, within the limits below. The tower checks it against the
 key it pinned for that household: at creation for a hosted household (read
-from `/api/health`), and for a household at home when its owner declares it to
-the tower with an address confirmed by a link. No relay token is used on these
+from `/api/health`). The tower serves the households it hosts and no other:
+a key it has not pinned is refused. No relay token is used on these
 routes; the push and metadata relays keep theirs for now.
 
 Limits, answered with `429` and `retry_after`: 20 invitations per household
@@ -268,8 +268,22 @@ administrator password is asked there.
 
 The admin console, which answers only on the machine, already makes a device
 link for a member, with the reason written in the register of interventions.
-It stays, as the fallback for a household at home when the tower is away; it
-is a link to open, never a code to type.
+It stays: a link to open, never a code to type. Today it is the one way into
+a household at home (below).
+
+## A household at home
+
+Decided on 19 December 2026: the tower is the service of the households
+hosted on its machines, and a household at home asks nothing of it. Such a
+household is to send its own entry mails (through an SMTP account its
+administrator sets) and serve its own links, signing with its identity key
+what the tower signs for the others. **Not designed yet, and not built**:
+until it is, a household at home is entered by the link its console makes on
+the machine, and invites nobody by mail.
+
+What it leaves open: an app that is given only an address cannot know which
+household at home has it, since no service knows them all. The person would
+have to name their household first.
 
 ## The review instance
 
@@ -294,9 +308,6 @@ already alive by reading its `/api/health`, once.
 
 ## Open
 
-- How the owner of a household at home declares it to the tower: which screen
-  asks, and when. Until it is declared, that household enters by the link made
-  on the machine only.
 - Bounces by polling each pending send every 15–30 s for 10 minutes; the
   provider's events webhook (in beta) may replace it later without changing
   the `undeliverable` state.
