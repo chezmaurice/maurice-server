@@ -1,6 +1,6 @@
 ---
 title: Households, rooms & devices
-date: '2026-12-18'
+date: '2026-12-19'
 flags: []
 locale: en
 description: Members and roles, guests, multi-person rooms, device pairing and PINs,
@@ -75,6 +75,18 @@ In the Maurice app, sign-in steps are system sheets: PIN, invite code, "Who's jo
 
 **In the app** it is a quiet list — Settings → My data → *Interventions on your Maurice* — with the date, what was done and the reason, and an **orange dot** on the settings cog and on the *My data* row while a line is unread (`AccountEventsWatch`, `InterventionDot`); opening the list marks them read (`GET /api/me/events?v=2`, `POST /api/me/events/seen?v=2`). There is no alert and no push any more: the alert read as an intrusion warning for what was, most often, the member's own phone. An app from before the register calls without `v=2`: it is shown, in its alert, only the two kinds it can word (`device_by_code`, `household_export`), and marks only those. On Android and the desktop the same register is in Maurice 0.5.19 (Obtainium, 22 November 2026; the Play build with 0.5.20); earlier Android builds keep the alert and, calling without `v=2`, see only the two older kinds. Android sends a `device_id` only since that release: a session opened by an earlier build carries none, and is not recognised as a device already in the account.
 
+### Entering by mail (server side, 19 December 2026; no app uses it yet)
+
+The many codes above are to give way to one mechanism: a link received by mail. The contract between the app, the tower and the household is `docs/entry-by-mail.md` in the server's repository. **The tower attests that an address answered; the household decides who comes in.**
+
+- **An address per member** (`users.email`, unique in the household whatever its case; null for a member from before).
+- **Entering:** the app asks the tower for a link, the person opens it, the tower hands the app a short signed attestation (Ed25519, for this household alone, two minutes, one session) carrying a nonce the household gave (`POST /api/auth/nonce`). `POST /api/auth/attested` verifies it — with the tower's public keys, no shared secret — and finds the member by the fingerprint of their address (`services/entryByMail.ts`).
+- **The PIN rule:** none while the household has one member; asked when the member has one; chosen on arrival once there are several (a guest has none); a forgotten PIN is replaced by mail and the member's other sessions are closed.
+- **Inviting by address:** `POST /api/users` with a name and an address has the tower mail the invitation (`services/tower.ts`; the household signs its requests to the tower with its identity key). The owner chooses their own PIN first (`409 owner_pin_first`). `POST /api/users/:id/invitation` sends it again, `PATCH /api/users/:id` with `email` corrects the address before the member has come in, and each member carries `invitation` — sent, undeliverable, opened, expired.
+- **What tells the member:** a device that enters an account in use and a PIN changed by mail write a line in the register (`device_by_mail`, `pin_by_mail`) and, unlike the other lines, send a notification to the member's other devices.
+- **No provider chosen for anyone:** a hosted household is born without a provider; until its owner chooses one, a message that calls Maurice answers `409 provider_to_choose` and `/api/me/ai-consent` says so with the providers offered.
+- **The review instance** alone can set `MAURICE_REVIEW_ENTRY` to let a store's testers in with an address and a word (`POST /api/auth/review`); the route does not exist elsewhere.
+
 ## Members, roles & guests
 
 Three roles (`server/src/services/users.ts`): **admin** (manages members and household identity), **standard** (full member, PIN-protected), and **guest** (full capabilities but a *limited reach*). Orthogonal to the role, a member can be marked a **child** (`users.is_child`, a box on the console's member page, 19 September 2026): Maurice never opens a conversation on his own for a child, and the night proposes nothing to them — a flag the admin sets, not an age the server knows. A child publishes to the household's public pages only once the admin ticks *This child may publish* on the same page (`users.may_publish`, 26 October 2026); every other member always may. A guest's reach is an explicit allow-list — `guest_contacts`, checked **both directions** by `guestCanReach()` — so a guest sees only themselves plus their contacts in the roster, and can only share rooms with them. Guests get curated [[maurice-personas-hats|Maurices]] through each persona's own access list. This is how you safely **host a guest, or be a guest** in another household.
@@ -124,6 +136,8 @@ The console's section 07, "Export this household" (`GET /admin/export`), streams
 All of this — members, roles, guests, rooms, device enrollment, PINs, foyer switching, push, the archive — is **core chat-engine functionality and ships**. None of it needs the experimental [[maurice-tools|tools]].
 
 ## Gaps & notes
+
+- **Entering by mail is built on the server and on the tower, and in no app**: every app still enters by codes, QR codes and the administrator password, which keep working. A member cannot change their own address yet (only the owner corrects one, before the first entry). A household at home asks nothing of the tower: it is to send its own mails and serve its own links, which is not designed; until then it is entered by the console's link and invites nobody by mail.
 
 - **The list following across devices is not in a store version yet**: on iPhone, iPad and Mac it is in the TestFlight build (1.0.5, 17 December 2026), not yet in the App Store version; on Android it is in Maurice 0.5.30 on Obtainium (17 December 2026), with a pull to refresh, and waits for the Play build to be uploaded; on Windows and Linux it is in source, in no released build.
 

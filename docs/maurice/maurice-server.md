@@ -1,6 +1,6 @@
 ---
 title: The server
-date: '2026-12-18'
+date: '2026-12-19'
 flags: []
 locale: en
 description: 'The Hono/Bun engine: API surface, the streaming agentic loop, prompt
@@ -32,7 +32,7 @@ Route groups mounted from `server/src/routes` (chat engine):
 
 | Group | File | Purpose |
 |---|---|---|
-| `/api/auth` | `auth.ts` | Setup, login, device enrollment, invite/pairing codes, the admin's own password (`POST /password`) |
+| `/api/auth` | `auth.ts` | Setup, login, device enrollment, invite/pairing codes, the admin's own password (`POST /password`); entry by mail (`POST /nonce`, `POST /attested`, and `POST /review` on the review instance), see [[maurice-households-rooms]] |
 | `/api/users` | `users.ts` | Member roster, profiles, avatars, preferences, API tokens, guest contacts. `POST /me/device` `{ install_id, platform, model, os_version, app, app_version }`: what the app runs on (28 October 2026; `services/memberDevices.ts`, table `member_devices`), sent by the Apple app when one of them changes, at every new sign-in and about weekly; fields checked, the model is the maker's code, never the device's name. Said from a session (not with an API token), the report also ties that session to the install (`sessions.install_id`, 18 December 2026), which is how `GET /api/me/sessions` names each device |
 | `/api/conversations` | `conversations.ts` | Threads and rooms, messages, **streaming replies**, participants, read state, per-conversation tool-family overrides, `/search` (full text over a member's own rooms) |
 | `/api/maurices` | `maurices.ts` | The rows of `maurices` — the member's [[maurice-domains|domains and reading companions]] (name, `kind`, statement, model, bound context; what the [[maurice-personas-hats|personas]] became). Nothing built in since the evening of 19 September 2026: Maurice Maurice, who headed the list for a day, gave way to the `maurice_docs` tool (see *The documentation tool* in [[maurice-tools]]) One domain per name for a member (17 October 2026): a create, rename or re-sort into a name the member has already answers `409 domain_name_taken` with the domain that has it; `POST /:id/merge { into }` folds one domain into another ([[maurice-domains]]). |
