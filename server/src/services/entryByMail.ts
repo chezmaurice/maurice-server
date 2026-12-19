@@ -50,8 +50,11 @@ export const household = {
 
 // ── The tower's keys ────────────────────────────────────────────
 
-/** Keys this server was built with. Empty until the tower publishes its first. */
-const BUILT_IN: { kid: string; public: string }[] = [];
+/** Keys this server was built with: the tower's, as it serves them at
+ *  /.well-known/maurice-attest.json. A later key is learned from there. */
+const BUILT_IN: { kid: string; public: string }[] = [
+  { kid: "20261219-43688c", public: "beIOAUxCThaclrTOF2Sn5I_NueTVBlKCmG_PHjqiF4Q" },
+];
 
 export function towerIssuer(): string {
   return (process.env.MAURICE_ATTEST_ISSUER ?? "https://account.chezmaurice.eu").trim().replace(/\/+$/, "");
