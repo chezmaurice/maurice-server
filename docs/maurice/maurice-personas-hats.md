@@ -49,7 +49,7 @@ The hat collection itself (`Hats.swift`) lives on in the loading animation, with
 
 ## Rooms and summoning
 
-A room — a conversation with more than one human — is unchanged in what it can do and explicit in what it cannot: Maurice answers there when mentioned or summoned with ➤ ([[maurice-households-rooms]]), and if the room was bound to a row when it was created, the server still reads that row's prompt and context for his turns. What a room **never** gets is a domain's brief — the rule of [[maurice-domains]], held in `services/claude.ts`: briefs are a member's, and another participant would read them. Nothing in the apps offers to bind a room to a domain any more; the binding a conversation has is the one it was created with (`PATCH /api/conversations/:id/maurice` remains for a client that wants to change it).
+A room — a conversation with more than one human — is unchanged in what it can do and explicit in what it cannot: Maurice answers there when mentioned with `@maurice` ([[maurice-households-rooms]]), and if the room was bound to a row when it was created, the server still reads that row's prompt and context for his turns. What a room **never** gets is a domain's brief — the rule of [[maurice-domains]], held in `services/claude.ts`: briefs are a member's, and another participant would read them. Nothing in the apps offers to bind a room to a domain any more; the binding a conversation has is the one it was created with (`PATCH /api/conversations/:id/maurice` remains for a client that wants to change it).
 
 ## Maurice Maurice — gone, the evening of the 19th
 
