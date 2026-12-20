@@ -146,6 +146,17 @@ public name to `~/.maurice/ops/fleet.yaml` when you add it here, with `deploy:
 scripts/deploy.sh <host>` and `admin: ssh://<host>:<its loopback port>`. The
 `add` command prints that entry ready to paste.
 
+**Several machines.** A fleet whose hosting service opens machines by itself
+(the tower does, when a sign-up finds no seat) is updated from its first
+machine: after the households of `<host>`, `deploy.sh` asks the tower's worker
+there (`docker exec chezmaurice-tower-worker bun cli.ts hosts`) for the other
+machines in service and ships the same tag to each, with the first machine's
+ssh key and a host key taken from the tower, never accepted from the network.
+It ends by naming every machine it reached, and fails naming those it could
+not. `MAURICE_DEPLOY_ONE_HOST=1` stops after `<host>` and lists what was left;
+`MAURICE_TOWER_WORKER` names another container. A host without that container
+is deployed alone, as before.
+
 ## Moving a household off this machine
 
 The point of hosting a friend's Maurice is to hand it back. Everything that

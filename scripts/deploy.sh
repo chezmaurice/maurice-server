@@ -18,6 +18,14 @@ export PATH="$HOME/.orbstack/bin:$PATH"
 
 HOST="${1:?usage: deploy.sh <ssh-host> [tag]}"
 TAG="${2:-$(date +%Y%m%d-%H%M%S)}"
+
+# A machine the tower opened has no entry in ~/.ssh/config: when this script
+# goes on to it from the primary (the end of this file), it carries the
+# primary's key along, for ssh and for rsync alike.
+if [[ -n "${MAURICE_DEPLOY_SSH_IDENTITY:-}" ]]; then
+  ssh() { command ssh -o IdentitiesOnly=yes -i "$MAURICE_DEPLOY_SSH_IDENTITY" "$@"; }
+  export RSYNC_RSH="ssh -o IdentitiesOnly=yes -i $MAURICE_DEPLOY_SSH_IDENTITY"
+fi
 REMOTE_DIR="${MAURICE_REMOTE_DIR:-/opt/maurice}"
 COMPOSE="$REPO/infra/container/compose.prod.yml"
 
@@ -44,6 +52,63 @@ if [[ -z "${MAURICE_REGISTRY:-}" && "${MAURICE_DEPLOY_VIA_SSH:-}" != "1" ]] \
   echo "  MAURICE_DEPLOY_VIA_SSH=1 if you really mean it." >&2
   exit 1
 fi
+
+# The fleet is several machines once the tower has opened a second one, and
+# each has to be given the image: a host that carries the tower (the primary)
+# is asked for the others, and the same tag goes on to each of them. Without
+# this the machines the tower opened stayed on the image of the day they were
+# made — nothing in this checkout names them. MAURICE_DEPLOY_ONE_HOST=1 stops
+# here instead, and says which machines were left.
+TOWER_WORKER="${MAURICE_TOWER_WORKER:-chezmaurice-tower-worker}"
+other_machines() {
+  [[ "${MAURICE_DEPLOY_SIBLING:-}" == "1" ]] && return 0
+  local listing
+  listing="$(ssh "$HOST" "docker exec $TOWER_WORKER bun cli.ts hosts" 2>/dev/null)" || return 0
+  # name  state  address  …  kind — the machines in service, this one aside.
+  local own others=() addr
+  own="$(command ssh -G "$HOST" 2>/dev/null | awk '$1=="hostname"{print $2; exit}')"
+  while read -r addr; do
+    if [[ -n "$addr" && "$addr" != "$own" ]]; then others+=("$addr"); fi
+  done < <(awk '$2=="ready" && $3 ~ /^[0-9a-fA-F.:]+$/ && !/primary/ {print $3}' <<<"$listing")
+  (( ${#others[@]} )) || return 0
+
+  if [[ "${MAURICE_DEPLOY_ONE_HOST:-}" == "1" ]]; then
+    echo
+    echo "! NOT deployed (MAURICE_DEPLOY_ONE_HOST=1) — these machines keep their former image:"
+    for addr in "${others[@]}"; do echo "    scripts/deploy.sh maurice@$addr $TAG"; done
+    return 0
+  fi
+
+  local identity user failed=()
+  identity="$(command ssh -G "$HOST" 2>/dev/null | awk '$1=="identityfile"{print $2; exit}')"
+  identity="${identity/#\~/$HOME}"
+  user="$(command ssh -G "$HOST" 2>/dev/null | awk '$1=="user"{print $2; exit}')"
+  for addr in "${others[@]}"; do
+    echo
+    echo "▸ The tower names another machine: $addr"
+    # Its host key is taken from the tower, which made the machine and has
+    # spoken to it since: never accepted blindly from the network.
+    if [[ -z "$(ssh-keygen -F "$addr" 2>/dev/null)" ]]; then
+      local key
+      key="$(ssh "$HOST" "docker exec $TOWER_WORKER cat /data/known_hosts" 2>/dev/null | awk -v a="$addr" '$1==a' || true)"
+      if [[ -z "$key" ]]; then
+        echo "  ✗ the tower holds no host key for $addr: not deployed"; failed+=("$addr"); continue
+      fi
+      mkdir -p "$HOME/.ssh" && printf '%s\n' "$key" >> "$HOME/.ssh/known_hosts"
+      echo "  host key taken from the tower"
+    fi
+    if ! MAURICE_DEPLOY_SIBLING=1 MAURICE_DEPLOY_SSH_IDENTITY="${MAURICE_DEPLOY_SSH_IDENTITY:-$identity}" \
+         "${BASH_SOURCE[0]}" "${user:-maurice}@$addr" "$TAG"; then
+      failed+=("$addr")
+    fi
+  done
+  echo
+  if (( ${#failed[@]} )); then
+    echo "✗ NOT deployed on: ${failed[*]} — these machines keep their former image."
+    return 1
+  fi
+  echo "✓ every machine of the fleet is on $TAG  ($HOST and ${others[*]})"
+}
 
 echo "▸ Deploying to $HOST  (tag $TAG)"
 
@@ -153,7 +218,8 @@ if ssh "$HOST" "test -f $REMOTE_DIR/defaults.env"; then
   echo
   echo "  Add one:   ops/household.sh add $HOST <name> <domain>"
   echo "  Watch:     ops/fleet-status.sh   ·   ops/tower.ts"
-  exit 0
+  other_machines
+  exit $?
 fi
 
 if ! ssh "$HOST" "test -f $REMOTE_DIR/.env"; then
