@@ -355,6 +355,46 @@ db.run(`
   )
 `);
 
+// The library kept in step and shared (21 December 2026, services/files.ts).
+// `version` moves with a file's content, `updated_at` with anything about the
+// row; `trashed_at` is the trash, emptied after thirty days. `user_id` stays
+// the owner — of a shared folder, whoever shares it — and `added_by` says who
+// put the item there.
+for (const col of [
+  `version INTEGER NOT NULL DEFAULT 1`, `updated_at TEXT`, `content_at TEXT`, `trashed_at TEXT`,
+  `added_by TEXT REFERENCES users(id) ON DELETE SET NULL`, `content_by TEXT REFERENCES users(id) ON DELETE SET NULL`,
+]) try { db.run(`ALTER TABLE files ADD COLUMN ${col}`); } catch {}
+for (const col of [`updated_at TEXT`, `trashed_at TEXT`, `added_by TEXT REFERENCES users(id) ON DELETE SET NULL`])
+  try { db.run(`ALTER TABLE folders ADD COLUMN ${col}`); } catch {}
+db.run(`CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, folder_id)`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_folders_user ON folders(user_id, parent_id)`);
+// What a file held before it was replaced: the bytes stay on disk under their
+// own name until the row goes.
+db.run(`
+  CREATE TABLE IF NOT EXISTS file_versions (
+    file_id     TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL,
+    storage     TEXT NOT NULL,
+    size_bytes  INTEGER NOT NULL DEFAULT 0,
+    author_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+    written_at  TEXT NOT NULL,
+    replaced_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (file_id, version)
+  )
+`);
+// Who else sees a folder (and all it holds) or a file. The owner has no row.
+db.run(`
+  CREATE TABLE IF NOT EXISTS library_shares (
+    item_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('folder', 'file')),
+    owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    member_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (item_id, member_id)
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_library_shares_member ON library_shares(member_id)`);
+
 // ── Shared gardens: per-note sharing ────────────────────────────────────────
 // Sharing is a fact about a NOTE (owner's garden file, identified by slug): its
 // audience = owner + these rows. A "shared garden" is derived — the set of
@@ -2061,7 +2101,7 @@ try { db.run(`ALTER TABLE households ADD COLUMN ring_full_eur REAL`); } catch {}
 // see from /healthz which shape of database an instance runs. Bump it by hand
 // whenever a migration above changes the schema; the number is descriptive,
 // nothing branches on it yet.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export default db;

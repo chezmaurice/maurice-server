@@ -5,7 +5,9 @@ import { scanNotes, resolveSubtree } from "../services/composer/notes";
 import { searchBooks, bookCoverage, libraryRootFor, listChapters } from "../services/composer/calibre";
 import { weighItems, validateItems } from "../services/composer/weights";
 import { getSpec, saveSpec, refreshSpec, resolveToText, canCompose } from "../services/composer/specs";
-import { listTable, putOnTable, takeOffTable, addToCarnet, carnetState } from "../services/composer/roomTable";
+import { openFile } from "../services/files";
+import { fileResponse } from "../services/fileResponse";
+import { listTable, putOnTable, takeOffTable, addToCarnet, carnetState, tableFiles } from "../services/composer/roomTable";
 import { offerContextEntries } from "../services/entrySuggestions";
 import { searchFiles, resolveFolderItem } from "../services/composer/files";
 import { searchConversations, SNIPPET_OPEN, SNIPPET_CLOSE } from "../services/conversationSearch";
@@ -348,6 +350,25 @@ composer.delete("/context/:cid/table/:key", (c) => {
   if (done === "not_found") return c.json({ error: "Not found" }, 404);
   if (done === "forbidden") return c.json({ error: "not_yours" }, 403);
   return c.json({ table: listTable(cid) });
+});
+
+// GET /context/:cid/table/:key/files → { files: [{ id, name, kind, size_bytes, path }] }: what a file or a
+//                                       folder on the table holds, for anyone in the room.
+// GET /context/:cid/table/:key/files/:id/raw → the file itself (`?download=1` to be offered it as one).
+composer.get("/context/:cid/table/:key/files", (c) => {
+  const cid = c.req.param("cid");
+  if (!canCompose(c.get("userId") as string, cid)) return c.json({ error: "Forbidden" }, 403);
+  const t = tableFiles(cid, decodeURIComponent(c.req.param("key")));
+  return t ? c.json({ files: t.files }) : c.json({ error: "Not found" }, 404);
+});
+
+composer.get("/context/:cid/table/:key/files/:id/raw", (c) => {
+  const cid = c.req.param("cid");
+  if (!canCompose(c.get("userId") as string, cid)) return c.json({ error: "Forbidden" }, 403);
+  const t = tableFiles(cid, decodeURIComponent(c.req.param("key")));
+  const id = c.req.param("id");
+  const f = t?.files.some((x) => x.id === id) ? openFile(t.owner, id) : null;
+  return f ? fileResponse(f, c.req.query("download") === "1") : c.json({ error: "Not found" }, 404);
 });
 
 composer.get("/context/:cid/table/:key/carnet", (c) => {

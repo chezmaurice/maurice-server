@@ -26,7 +26,8 @@ import {
   freezeItems, getSpec, saveSpec, resolveSpecToText, resolveSpecAttachments,
   type SpecItem, type ResolvedItemText,
 } from "./specs";
-import type { FileAttachment } from "./files";
+import { resolveFileItem, resolveFolderItem, type FileAttachment, type FileTreeNode } from "./files";
+import { listLibrary } from "../files";
 import { entryFace, inCarnet, addToViewerCarnet, type EntryFace, type InCarnet } from "./tableEntries";
 
 /** The kinds of item that can be put on the table. */
@@ -93,6 +94,33 @@ function titleOf(ownerId: string, item: any): string {
   } catch {
     return String(item.id);
   }
+}
+
+export interface TableFile { id: string; name: string; kind: string; size_bytes: number; path: string }
+
+/** The files behind a table entry — a file, or what a folder holds of what its
+ *  depositor left in — for anyone in the room: putting them on the table is
+ *  what showed them. Null when the entry is not there or is no file. */
+export function tableFiles(conversationId: string, key: string): { owner: string; files: TableFile[] } | null {
+  const entry = listTable(conversationId).find((e) => e.key === key);
+  if (!entry || (entry.item.type !== "file" && entry.item.type !== "folder")) return null;
+  const owner = entry.added_by.id;
+  if (entry.item.type === "file") {
+    const f = resolveFileItem(owner, String(entry.item.id));
+    return { owner, files: f.missing ? [] : [{ id: String(entry.item.id), name: f.name, kind: f.kind, size_bytes: f.sizeBytes, path: "" }] };
+  }
+  const sizes = new Map(listLibrary(owner).files.map((f) => [f.id, f.size_bytes]));
+  const files: TableFile[] = [];
+  const walk = (n: FileTreeNode, path: string[]) => {
+    if (!n.isFolder) {
+      if (n.included) files.push({ id: n.id, name: n.name, kind: n.kind, size_bytes: sizes.get(n.id) ?? 0, path: path.join(" / ") });
+      return;
+    }
+    for (const k of n.children) walk(k, k.isFolder ? [...path, k.name] : path);
+  };
+  const tree = resolveFolderItem(owner, entry.item as any)?.tree;
+  if (tree) walk(tree, []);
+  return { owner, files };
 }
 
 export type PutResult =

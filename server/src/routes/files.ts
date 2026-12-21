@@ -1,27 +1,53 @@
-import { Hono } from "hono";
-import { extname } from "path";
+import { Hono, type Context } from "hono";
 import {
-  listLibrary, createFolder, updateFolder, deleteFolder,
-  saveFile, updateFile, deleteFile, readFile, QuotaExceeded,
+  libraryView, createFolder, updateFolder, deleteFolder, saveFile, updateFile, deleteFile, openFile,
+  replaceContent, listVersions, restoreVersion, listTrash, restoreItem, emptyTrash, shareItem, unshareItem,
+  QuotaExceeded, type Replaced,
 } from "../services/files";
+import { fileResponse } from "../services/fileResponse";
+import { getUser } from "../services/users";
 
+// A member's library and what is shared of it (docs/files.md).
 const files = new Hono();
 
-// Every route needs an authenticated owner.
+// Every route needs a signed-in member; what they may do with an item is
+// decided in services/files.ts.
 files.use("*", async (c, next) => {
   if (!c.get("userId")) return c.json({ error: "Unauthorized" }, 401);
   return next();
 });
 
-// GET /api/files — the whole library (flat folders + files + summary).
-files.get("/", (c) => c.json(listLibrary(c.get("userId"))));
+files.onError((e, c) => {
+  if (e instanceof QuotaExceeded) return c.json({ error: "Your files are full", code: "quota_exceeded", used_bytes: e.used, quota_bytes: e.quota }, 413);
+  throw e;
+});
+
+const missing = (c: Context) => c.json({ error: "Not found" }, 404);
+const versionOf = (raw: string | undefined): number | undefined => (raw !== undefined && /^\d{1,9}$/.test(raw) ? Number(raw) : undefined);
+
+// GET /api/files — the whole library: { folders, files, summary, shares, shared }.
+// It carries an ETag: a client that mirrors the library asks again with
+// If-None-Match and gets a 304 while nothing it sees has changed.
+files.get("/", (c) => {
+  const body = JSON.stringify(libraryView(c.get("userId")));
+  const etag = `"${Bun.hash(body).toString(36)}"`;
+  const headers = { ETag: etag, "Cache-Control": "private, no-cache" };
+  if (c.req.header("If-None-Match") === etag) return c.body(null, 304, headers);
+  return c.body(body, 200, { ...headers, "Content-Type": "application/json" });
+});
+
+// ── the trash (before the /:id routes) ───────────────────────────
+files.get("/trash", (c) => c.json({ trash: listTrash(c.get("userId")) }));
+files.delete("/trash", (c) => c.json({ removed: emptyTrash(c.get("userId")) }));
+files.delete("/trash/:id", (c) => (emptyTrash(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
+files.post("/trash/:id/restore", (c) => (restoreItem(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 
 // ── folders ──────────────────────────────────────────────────────
 files.post("/folder", async (c) => {
   const { parent_id, name } = await c.req.json().catch(() => ({}));
   if (!name) return c.json({ error: "name required" }, 400);
   const made = createFolder(c.get("userId"), parent_id ?? null, String(name));
-  return made ? c.json(made) : c.json({ error: "Not found" }, 404);
+  return made ? c.json(made) : missing(c);
 });
 files.patch("/folder/:id", async (c) => {
   const body = await c.req.json().catch(() => ({}));
@@ -29,12 +55,9 @@ files.patch("/folder/:id", async (c) => {
   if ("name" in body) patch.name = String(body.name);
   if ("parent_id" in body) patch.parent_id = body.parent_id ?? null;
   const f = updateFolder(c.get("userId"), c.req.param("id"), patch);
-  return f ? c.json(f) : c.json({ error: "Not found" }, 404);
+  return f ? c.json(f) : missing(c);
 });
-files.delete("/folder/:id", (c) => {
-  deleteFolder(c.get("userId"), c.req.param("id"));
-  return c.json({ ok: true });
-});
+files.delete("/folder/:id", (c) => (deleteFolder(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 
 // ── upload (multipart) — filed at birth into folder_id (null = root) ──
 files.post("/upload", async (c) => {
@@ -43,14 +66,44 @@ files.post("/upload", async (c) => {
   if (!(file instanceof File)) return c.json({ error: "file required" }, 400);
   const folderId = (form.get("folder_id") as string | null) || null;
   const name = (form.get("name") as string | null) || file.name || "file";
-  const buffer = Buffer.from(await file.arrayBuffer());
-  try {
-    const saved = saveFile(c.get("userId"), folderId, name, buffer);
-    return saved ? c.json(saved) : c.json({ error: "Not found" }, 404);
-  } catch (e) {
-    if (e instanceof QuotaExceeded) return c.json({ error: "Your files are full", code: "quota_exceeded", used_bytes: e.used, quota_bytes: e.quota }, 413);
-    throw e;
-  }
+  const saved = saveFile(c.get("userId"), folderId, name, Buffer.from(await file.arrayBuffer()));
+  return saved ? c.json(saved) : missing(c);
+});
+
+// ── sharing: a folder or a file, by its owner ────────────────────
+files.post("/:id/share", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { member_id?: string };
+  const target = getUser(String(body.member_id ?? ""));
+  if (!target || target.role === "guest") return c.json({ error: "Unknown member" }, 400);
+  return shareItem(c.get("userId"), c.req.param("id"), target.id) ? c.json({ ok: true }) : missing(c);
+});
+// The owner takes someone out, or a member takes themselves out.
+files.post("/:id/unshare", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { member_id?: string };
+  return unshareItem(c.get("userId"), c.req.param("id"), String(body.member_id ?? "")) ? c.json({ ok: true }) : missing(c);
+});
+
+// ── content and its versions ─────────────────────────────────────
+const replaced = (c: Context, r: Replaced) =>
+  r.ok ? c.json(r.file)
+  : r.error === "changed" ? c.json({ error: "The file changed meanwhile", code: "changed", file: r.file }, 409)
+  : missing(c);
+
+// The body is the file itself. `?base=<version>`: refused with the present
+// state when the file has moved on since that version.
+files.put("/:id/content", async (c) => {
+  const raw = c.req.query("base");
+  const base = versionOf(raw);
+  if (raw !== undefined && base === undefined) return c.json({ error: "Bad base" }, 400);
+  return replaced(c, replaceContent(c.get("userId"), c.req.param("id"), Buffer.from(await c.req.arrayBuffer()), base));
+});
+files.get("/:id/versions", (c) => {
+  const versions = listVersions(c.get("userId"), c.req.param("id"));
+  return versions ? c.json({ versions }) : missing(c);
+});
+files.post("/:id/versions/:version/restore", (c) => {
+  const version = versionOf(c.req.param("version"));
+  return version === undefined ? missing(c) : replaced(c, restoreVersion(c.get("userId"), c.req.param("id"), version));
 });
 
 // ── files: rename / move / delete / raw ──────────────────────────
@@ -60,26 +113,15 @@ files.patch("/:id", async (c) => {
   if ("name" in body) patch.name = String(body.name);
   if ("folder_id" in body) patch.folder_id = body.folder_id ?? null;
   const f = updateFile(c.get("userId"), c.req.param("id"), patch);
-  return f ? c.json(f) : c.json({ error: "Not found" }, 404);
+  return f ? c.json(f) : missing(c);
 });
-files.delete("/:id", (c) => {
-  deleteFile(c.get("userId"), c.req.param("id"));
-  return c.json({ ok: true });
-});
+files.delete("/:id", (c) => (deleteFile(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 
-// Raw bytes (owner only) — for previewing / attaching.
+// Raw bytes, for whoever may see the file. `?version=` for a former content,
+// `?download=1` to be offered it as a file.
 files.get("/:id/raw", (c) => {
-  const f = readFile(c.get("userId"), c.req.param("id"));
-  if (!f) return c.json({ error: "Not found" }, 404);
-  const ext = extname(f.name).toLowerCase();
-  const mime = ext === ".pdf" ? "application/pdf"
-    : ext === ".png" ? "image/png"
-    : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg"
-    : f.kind === "text" ? "text/plain; charset=utf-8"
-    : "application/octet-stream";
-  return new Response(f.buffer, {
-    headers: { "Content-Type": mime, "Content-Disposition": `inline; filename="${f.name}"` },
-  });
+  const f = openFile(c.get("userId"), c.req.param("id"), versionOf(c.req.query("version")));
+  return f ? fileResponse(f, c.req.query("download") === "1") : missing(c);
 });
 
 export default files;

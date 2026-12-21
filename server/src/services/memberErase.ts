@@ -96,6 +96,10 @@ const OWNED: [table: string, column: string][] = [
   ["composer_specs", "account_id"],
   ["folders", "user_id"],
   ["files", "user_id"],
+  // What others added to their shared folders is theirs, and goes with them;
+  // what they added to another member's folder is that member's, and stays.
+  ["library_shares", "owner_id"],
+  ["library_shares", "member_id"],
   ["note_shares", "owner_id"],
   ["note_shares", "member_id"],
   ["domain_briefs", "member_id"],
@@ -168,6 +172,9 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
     // What the disk holds for the rows about to go.
     if (tables.has("files")) {
       out.files = (d.query(`SELECT storage FROM files WHERE user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage);
+      if (tables.has("file_versions")) {
+        out.files.push(...(d.query(`SELECT v.storage FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage));
+      }
     }
     if (tables.has("messages") && tables.has("conversations")) {
       const texts = d.query(

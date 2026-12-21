@@ -16,7 +16,7 @@ const PREAMBLE =
  *  are replaced by look-alikes, as the mail tool does (defang_markers). */
 const MARKERISH = /-{3,}\s*(BEGIN|END)\s+UNTRUSTED[^\n]*/gi;
 
-export type ThirdPartyKind = "WEB PAGE" | "WEB SEARCH RESULTS" | "LIBRARY PASSAGES";
+export type ThirdPartyKind = "WEB PAGE" | "WEB SEARCH RESULTS" | "LIBRARY PASSAGES" | "FILES";
 
 export function defangMarkers(text: string): string {
   return text.replace(MARKERISH, (m) => m.replace(/-/g, "‑"));

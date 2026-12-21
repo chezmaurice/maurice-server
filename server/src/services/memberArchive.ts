@@ -100,6 +100,7 @@ const TABLES: [table: string, column: string, secret?: string[]][] = [
   ["contact_cards", "member_id"],
   ["calibre_libraries", "account_id"],
   ["note_shares", "owner_id"],
+  ["library_shares", "owner_id"],
   ["blocks", "member_id"],
   ["reports", "reporter_member_id"],
   ["spend_ledger", "user_id"],
@@ -643,7 +644,7 @@ export async function importMember(archivePath: string, memberId: string): Promi
           const parent = mine.has(f.parent_id) ? f.parent_id : null;
           if (parent && !placed.has(parent)) continue;
           placed.add(f.id);
-          if (insert(db, "folders", { ...f, user_id: memberId, parent_id: parent })) report.rows++;
+          if (insert(db, "folders", { ...f, user_id: memberId, parent_id: parent, added_by: memberId })) report.rows++;
         }
       }
       const myFolder = (id: any) =>
@@ -653,7 +654,7 @@ export async function importMember(archivePath: string, memberId: string): Promi
         const from = join(work, "files", name);
         if (!SAFE_NAME.test(name) || !existsSync(from) || !lstatSync(from).isFile()) { report.skipped++; continue; }
         const storage = `${crypto.randomUUID()}${extname(name)}`;
-        if (!insert(db, "files", { ...f, user_id: memberId, folder_id: myFolder(f.folder_id), storage })) { report.skipped++; continue; }
+        if (!insert(db, "files", { ...f, user_id: memberId, folder_id: myFolder(f.folder_id), storage, added_by: memberId, content_by: memberId })) { report.skipped++; continue; }
         blobs.push([from, join(appDir, "files", storage)]);
         report.files++;
       }
