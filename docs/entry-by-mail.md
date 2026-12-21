@@ -1,6 +1,6 @@
 # Entering a Maurice by mail — interface contract
 
-Status: **agreed between the tower and the server, 19 December 2026. Nothing here is built.** This is the
+Status: **agreed between the tower and the server, 19 December 2026; built and in use since Maurice 1.0.5 (21 December 2026). The path from an unknown address to a sign-up (`to_create`) was agreed on 21 December 2026, is written on both sides and tried on a local bench, and is not released.** This is the
 contract between the three parties of the mail-only entry: the app, the tower
 (the hosting and mail service) and the household server. It is written before
 any code so that the tower and the server can be built in parallel.
@@ -82,11 +82,24 @@ before it sends, and the tower takes them as accepted. An older app, which
 sends no `device`, goes through the former path unchanged.
 Answer: `{poll}`.
 
+With `poll` in place of `email` — `{poll, first_name, name, lang, device}` —
+the sign-up goes on from a request in `to_create`: the address is that
+request's, already proved, so no confirmation mail leaves (the "ready" mail
+still does) and the same request moves to `building`, then `approved` with its
+household. The request must be in `to_create`, less than 24 hours old and not
+used yet; the checks of a sign-up apply (name free, address without an open
+account, limits). A refusal leaves the request in `to_create`, so the name can
+be corrected and sent again. Answer: `{poll}`, the same. A `poll` that is not in
+`to_create` (unknown, used, too old, or taken over by another app) answers `410`
+`{error: "gone"}`; an `email` sent beside a `poll` is ignored.
+
 ### `POST /enter`
 
-Request: `{email, lang, device: {kind, label}, use: "enter" | "pin"}`.
+Request: `{email, lang, device: {kind, label}, use: "enter" | "pin", speaks?: ["to_create"]}`.
 Answer: `{poll}`, always, whether or not any household knows the address. An
-unknown address receives a mail that says so.
+unknown address receives a mail that says so. When the app says it speaks
+`to_create`, that mail also carries a link under "Create my Maurice" (below);
+an app that does not say so gets the mail without it.
 
 ### `GET /requests/:poll`
 
@@ -98,6 +111,7 @@ Answer: `{state, households?}` where `state` is one of:
 | --- | --- |
 | `sent` | the mail left; nothing else is known |
 | `undeliverable` | the address does not exist (hard bounce) |
+| `to_create` | the link of the mail to an unknown address was opened: the address answered and no household knows it |
 | `building` | sign-up confirmed, the household is being made |
 | `approved` | the link was opened and, where asked, the device let in |
 | `refused` | someone answered "this is not me" |
@@ -143,6 +157,19 @@ presents both to that household (below). No mail is sent.
 
 - Sign-up link: the click is enough, wherever it is made. Page: "It is done,
   go back to the app."
+- Link of the mail to an unknown address ("Create my Maurice"; 15 minutes, one
+  use). Who opens it is checked again first: if a household has come to know
+  the address meanwhile, it is an ordinary link to enter. Otherwise, opened by
+  the app that asked (it presents its `poll`), `/links/open` answers
+  `{state: "to_create"}`. Opened by an app without that `poll`, it answers
+  `{create: {poll, email}}` with a new `poll`: the link is the proof, the
+  request is that app's from then on, and the former `poll` answers `404` —
+  one holder only. The link is used up by that answer: the app must go on with
+  the `poll` it was given, not open the link again. This is also what happens
+  when a member asked twice and opens the first mail. In a browser, the page asks "Yes, it is me: create my
+  Maurice"; only that button (a `POST`) moves the request to `to_create`, never
+  the page's `GET`, which a mailbox's link scanner makes too. The page then
+  says to go back to the app, and offers to open it.
 - Entry or PIN link opened by the app that asked (it presents its `poll`): the
   request is approved without a page.
 - Entry or PIN link opened anywhere else: the page "This device is waiting"
