@@ -1,6 +1,6 @@
 ---
 title: Maurice — the digest
-date: '2026-12-21'
+date: '2026-12-22'
 flags: []
 locale: en
 description: 'The system documentation condensed to what a user needs: everything
@@ -20,10 +20,10 @@ covers:
   maurice-carnet: '2026-12-21'
   maurice-chat: '2026-12-21'
   maurice-composer: '2026-12-17'
-  maurice-data-model: '2026-12-18'
+  maurice-data-model: '2026-12-22'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
-  maurice-files: '2026-11-28'
+  maurice-files: '2026-12-22'
   maurice-households-rooms: '2026-12-21'
   maurice-knowledge: '2026-12-17'
   maurice-personas-hats: '2026-09-19'
@@ -223,7 +223,14 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 
 Each member has folders and files (5 GB each), in **Settings**: text, images, PDFs and other files, uploaded from the file picker, the camera, or by drag-and-drop on the Mac. Picking a document in a chat uploads and attaches it in one gesture. Text becomes context; PDFs and images are real attachments the model sees.
 
-*Gaps:* no previews, no search inside files, no drag-and-drop on iOS.
+- **Real folders:** files are kept on the server's disk in the member's own folders, under their own names; the member archive gives them back as they are. On a server you run yourself, its operator can give a member a folder of their own disk, open in the Finder and followed both ways.
+- **Shared with the household:** a folder, with all it holds, or a file, with members — never a guest, and never from one household to another: two people who each have their own Maurice share in a household where both are members. Those it is shared with read, add, replace, rename and move inside; what is put there belongs to the folder's owner.
+- **Former versions and a trash,** thirty days each.
+- **Maurice tidies, on request:** alone with you, he looks through your files and those shared with you, reads them, finds exact copies, proposes an arrangement and, on your yes, makes folders, moves and renames. He deletes no file. One word undoes the whole arrangement, for thirty days. A file another member shares is read by him only if that member agreed to the model's provider.
+
+Sharing, versions, the trash and the undo have their screens in the Apple apps on TestFlight only for now; on the other apps, ask Maurice.
+
+*Gaps:* no folder kept in step on your computer from a hosted household; going through the files, he does not read photos, scans without text, spreadsheets or word-processor documents (a photo attached to the conversation he does see); no search inside files, no drag-and-drop on iOS. Check what Maurice concludes from accounts against the papers.
 
 *Detail:* `files`, `composer`.
 

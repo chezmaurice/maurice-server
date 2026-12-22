@@ -1,6 +1,6 @@
 ---
 title: The data model
-date: '2026-12-18'
+date: '2026-12-22'
 flags: []
 locale: en
 description: 'The SQLite schema behind the chat engine: identity, conversations, files,
@@ -85,10 +85,11 @@ holds no quota or balance. It is a fuse's fuel gauge, not a statement.
 
 | Table | Key columns |
 |---|---|
-| `folders` | `id`, `user_id`, `parent_id` (self-FK, nestable), `name` |
-| `files` | `id`, `user_id`, `folder_id`, `name`, `kind`, `size_bytes`, `storage` (disk path), `token_estimate` |
+| `folders` | `id`, `user_id`, `parent_id` (self-FK, nestable), `name`, plus what ties the row to the disk (inode, birth time, `missing_at`), `whole`, the trash |
+| `files` | `id`, `user_id`, `folder_id`, `name`, `kind`, `size_bytes`, `token_estimate`, `version`, `content_at`, `added_by`, plus the same ties to the disk and the trash |
+| `library_shares`, `library_batches`, `library_places` | whom an item is shared with; what Maurice arranged for one request, to undo it; a member's folder on their own disk |
 
-The [[maurice-files|files library]]: rows are metadata; bytes live on disk at `storage`.
+The [[maurice-files|files library]]: rows are an index; the files are real folders under `<dataDir>/library/<username>/`, and the disk is what counts.
 
 ## Shared notes — sharing is *derived*, not stored
 

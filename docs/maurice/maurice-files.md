@@ -1,10 +1,10 @@
 ---
 title: The files library
-date: '2026-11-28'
+date: '2026-12-22'
 flags: []
 locale: en
-description: Per-member folders and files — text, PDF, images — organized on disk
-  and attachable to a chat as real content.
+description: Per-member folders and files, real folders on the disk — shared with
+  the household, with former versions and a trash, and tidied by Maurice on request.
 tags:
 - maurice
 - documentation
@@ -16,29 +16,46 @@ parent: maurice-docs
 
 # The files library
 
-A per-member document library: nestable folders and files you can keep around and hand to Maurice as context. The UI lives in the app's settings (`FilesLibraryView` in `app/Maurice/Views/SettingsView.swift`); the backend is `server/src/services/files.ts` with routes in `server/src/routes/files.ts`.
+A per-member library of folders and files: kept as real folders on the disk, shared with members of the household, read and tidied by Maurice when asked, and handed to him as context. The interface contract is `docs/files.md` in the server's repository; the rules live in `server/src/services/files.ts`, the disk in `libraryDisk.ts`, the routes in `server/src/routes/files.ts`.
 
-## Folders and files
+## Real folders, an index beside them
 
-Folders and files are stored flat (`folders`, `files` tables — see [[maurice-data-model]]) and the client nests them by `parent_id` into a collapsible tree. You can create folders, upload files, rename, and delete; deleting a folder cascades to its contents and unlinks the bytes from disk. Each member has a **5 GB quota**, shown as used-of-total in the library header and, since 28 November 2026, applied: an upload that would pass it is refused (413, `quota_exceeded`) and nothing is written — until then the figure was shown and never checked. A folder or a file goes only into a folder of its own member, and a folder is not moved into itself (`server/test/files-library.test.ts`).
+A member's library is a tree of plain folders and files under the names they see: `<dataDir>/library/<username>/`. **The disk is what counts**; the database ([[maurice-data-model]]) indexes it and holds what a disk cannot say — shares, former contents, authors. Whoever leaves Maurice has their files, in their folders, under their names; the member archive carries the same tree under `files/`.
 
-- **Upload** — iOS via the system file importer (or camera); macOS via drag-and-drop onto the panel or a folder row.
-- **Kinds** are detected by extension: **text** (`.md`, `.txt`, `.csv`, `.json`, `.yaml`, `.log`, `.rtf`), **image** (`.png`, `.jpg`, `.heic`, `.svg`, …), **PDF**, or a generic file.
-- **Storage**: rows hold metadata; bytes live at `{dataDir}/files/{id}{ext}` and are served raw from `/api/files/{id}/raw`.
+- `.maurice/` in that folder holds the trash, the former contents and the owner's id. When it is missing, the disk is taken for unplugged: nothing is written (`503 library_unavailable`) and nothing is concluded deleted.
+- An item moved or renamed by hand stays the same item (told by its inode and birth time), with its shares and its past. One that is gone is marked missing, and dropped from the index after thirty days.
+- A code repository or a program's package is one folder, moved as it is and never opened.
+- The machine's operator can give a member a **place of their own disk**, open in the Finder (`server/scripts/files-place.ts`, server stopped). That folder is watched, its quota is the room on the disk, it is not in the household's archive, and erasing the member leaves their documents there. This exists on a household run on one's own machine; on a hosted one the files are on the server and reached through the app.
+- Files kept before 22 December 2026 (`{dataDir}/files/{id}{ext}`) are moved to their place, under their names, when the server starts.
+
+Each member has a **5 GB quota**, applied (`413 quota_exceeded`); former contents and the trash give way first, never a current file.
+
+## Shared with the household
+
+An owner shares a folder — with all it holds, now and later — or one file with members of the household, never with a guest. Whoever it is shared with reads, adds, replaces, renames and moves inside it. What is put in a shared folder belongs to the folder's owner from then on, counts in their quota, and stays when its author leaves. The owner deletes anything; another member, a file they added. A share ends when either side ends it. **Shares do not cross households**: two people who each have their own Maurice share files in a household where both are members.
+
+Replacing a file keeps the former content as a version, restorable for thirty days. Deleting sends to the trash, for thirty days.
+
+## Maurice's hands in it
+
+In a conversation held alone with him, once there is something in the library, Maurice has four tools (`services/fileTools.ts`): `browse_files`, `read_file` (text, and PDFs that hold text), `duplicate_files` (same byte for byte) and `arrange_files` (make folders, move, rename, send empty folders to the trash). He **deletes no file**, says how he means to arrange things and waits for the yes, and a move that would let more people see an item is refused until asked for by name. All he arranged for one request is undone in one go, for thirty days, by asking him or from the app. What another member shares is read by him only when that member agreed to the model's provider; otherwise he is told something is withheld, not what.
+
+A turn that works in the files has fourteen tool rounds instead of six, and what he arranged is told to the turns that follow. Tried on 22 December 2026 with the hosted default (DeepSeek V4.1 Flash) on invented papers: filing and undoing held in every run of the last series, reading amounts did in most — an unpaid invoice was overlooked in one run out of four.
 
 ## Attaching to a chat
 
-A file becomes context through the [[maurice-composer|composer]], and the two can happen in one gesture: pick a document in a chat and it's uploaded to the library *and* attached. How it reaches the model depends on kind:
-
-- **Text files** become text in the system context (token-estimated like a note).
-- **Binaries (PDF, image)** become real **content blocks** on the user turn — Maurice sees the actual document, not a description. They carry **no token estimate** (shown by size instead) and are de-duplicated by id across the context.
+A file becomes context through the [[maurice-composer|composer]]: pick a document in a chat and it is uploaded to the library *and* attached. **Text files** become text in the system context; **PDFs and images** become content blocks on the user turn, so Maurice sees the document itself.
 
 ## Ships vs. exists
 
-The files library is part of the **core chat engine and ships** — folders, uploads, quota, and attaching files to a conversation all work without any of the experimental [[maurice-tools|tools]].
+Folders, uploads, quota and attaching ship in every app. Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them (`LibraryView.swift`) are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
 
 ## Gaps & notes
 
-- **Browsing lives in Settings.** There's no standalone files browser in the chat view; you reach files for a turn through the composer's omnibox.
-- **iOS has no drag-and-drop** — it uses the file importer and camera; drag-and-drop is macOS-only.
-- **No previews or full-text search** of file contents in the library UI — files are organized and attached, not read in place.
+- **No folder kept in step on a computer** for a hosted household: files are reached through the app, or in the member's archive.
+- **A file edited directly on the disk** keeps no former version.
+- **Maurice does not read**, when he goes through the library, photos, scans without text, spreadsheets or word-processor documents. A photo or a scan attached to the conversation itself he does see.
+- **No search inside files** in the library's screen.
+- **Shared files are not offered in the composer**: only the member's own.
+- **A file on a room's table** leaves with whoever put it there.
+- What Maurice concludes from accounts is to be checked against the papers.
