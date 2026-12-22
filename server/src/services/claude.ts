@@ -68,6 +68,11 @@ interface StreamEvent {
 // that reaches it gets one round more, without tools, to answer from what it
 // found (see LAST_ROUND_NOTICE).
 export const MAX_TOOL_ROUNDS = 6;
+/** The same once the turn has worked in the member's files: a sorting looks at
+ *  several folders, then arranges in several calls, and stopping half-way
+ *  leaves it half-done. The spending caps hold as in any turn. */
+export const MAX_FILE_TOOL_ROUNDS = 14;
+const roundCap = (calls: ToolCallLog[]): number => (calls.some((c) => isFileTool(c.tool)) ? MAX_FILE_TOOL_ROUNDS : MAX_TOOL_ROUNDS);
 
 /**
  * How much of a round's text is held on a turn that answers without reasoning
@@ -335,11 +340,11 @@ export function mailNotice(toolNames: string[], memberId: string | null | undefi
   );
 }
 
-function toolRosterNotice(toolNames: string[], web: boolean, pages: boolean): string {
+function toolRosterNotice(toolNames: string[], web: boolean, pages: boolean, files: boolean): string {
   // The documentation tool is in every roster (services/mauriceDocsTool.ts):
   // a question about Maurice himself is answered from it, never from memory.
   const docs = `Questions about Maurice himself — what you can do, how something works or is set up, what is built — go to maurice_docs; answer them from its result, not from what you assume.`;
-  const names = [...(web ? ["Web search"] : []), ...(pages ? ["Reading a web page by its address (read_web_page)"] : []), ...familyTitles(toolNames)];
+  const names = [...(web ? ["Web search"] : []), ...(pages ? ["Reading a web page by its address (read_web_page)"] : []), ...familyTitles(toolNames), ...(files ? ["The member's files (browse_files, read_file, duplicate_files, arrange_files)"] : [])];
   if (names.length === 0) {
     return `\n\n## Your tools\nYou have no tools this turn but one, maurice_docs, Maurice's own documentation: no web search, and none of the household's personal tools. Answer from what you know and from this conversation. Anything that would need a tool — the calendar, tasks, contacts, health data, their notes, the library — you cannot reach: say so plainly rather than guessing or describing a lookup you didn't make. ${docs}`;
   }
@@ -781,7 +786,7 @@ export async function executeTool(
       // The member's files (services/fileTools.ts): alone with Maurice only,
       // with the member's own rights, checked again there.
       if (isFileTool(name)) {
-        return await runFileTool(name, input || {}, { memberId: ctx.memberId, provider: ctx.provider, alone: countParticipants(ctx.conversationId) === 1 });
+        return await runFileTool(name, input || {}, { memberId: ctx.memberId, provider: ctx.provider, alone: countParticipants(ctx.conversationId) === 1, turn: ctx.searches });
       }
       // A small lasting fact about the member, proposed for their approval
       // (services/lifeFacts.ts). The count is the turn's, not the day's: a
@@ -889,11 +894,11 @@ async function* runOllamaAgentic(
   const searches = newSearchLedger();
 
   let useTools = tools.length > 0;
-  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+  for (let round = 0; round <= roundCap(calls); round++) {
     if (signal?.aborted) return;
     // Past the cap: one round to answer, none to look anything else up. Ollama
     // has no tool_choice; the notice on the last results does the asking.
-    const answerOnly = round === MAX_TOOL_ROUNDS;
+    const answerOnly = round === roundCap(calls);
     let content = "";
     let toolCalls: OllamaToolCall[] = [];
     let unsupported = false;
@@ -948,8 +953,8 @@ async function* runOllamaAgentic(
       if (r.data != null) yield { type: "tool_data", tool: name, data: r.data };
       convo.push({ role: "tool", content: r.text });
     }
-    if (round === MAX_TOOL_ROUNDS - 1) {
-      logToolCapHit(conversationId, "ollama", MAX_TOOL_ROUNDS, calls);
+    if (round === roundCap(calls) - 1) {
+      logToolCapHit(conversationId, "ollama", round + 1, calls);
       convo[convo.length - 1].content += `\n\n[${LAST_ROUND_NOTICE}]`;
     }
   }
@@ -961,6 +966,9 @@ async function* runOllamaAgentic(
  *  rounds; a plugin runs its own loop, so here the calls are what is counted.
  *  Past it a call is answered with LAST_ROUND_NOTICE instead of being run. */
 export const MAX_PLUGIN_TOOL_CALLS = 16;
+/** And one that works in the member's files (MAX_FILE_TOOL_ROUNDS). */
+const MAX_PLUGIN_FILE_CALLS = 40;
+const pluginCap = (calls: ToolCallLog[]): number => (calls.some((c) => isFileTool(c.tool)) ? MAX_PLUGIN_FILE_CALLS : MAX_PLUGIN_TOOL_CALLS);
 
 /** One turn on a plugin provider: its events, in the server's own stream. The
  *  plugin runs whatever loop its model needs; each tool call comes back here
@@ -1018,8 +1026,8 @@ async function* runPluginTurn(
     // Only what this turn was handed: the plugin's model cannot reach a tool
     // the filters above withheld by naming it.
     if (!allowed.has(name)) return { text: t(lang, "chat.tool_unavailable", name), isError: true };
-    if (calls.length >= MAX_PLUGIN_TOOL_CALLS) {
-      if (!capLogged) { capLogged = true; logToolCapHit(conversationId, provider, MAX_PLUGIN_TOOL_CALLS, calls); }
+    if (calls.length >= pluginCap(calls)) {
+      if (!capLogged) { capLogged = true; logToolCapHit(conversationId, provider, calls.length, calls); }
       return { text: `Not run. ${LAST_ROUND_NOTICE}`, isError: true };
     }
     if (wantsPeople(name, input)) peopleRounds.add(round);
@@ -1029,7 +1037,7 @@ async function* runPluginTurn(
     emit({ type: "tool_call", tool: name, status: "end" });
     calls.push({ tool: name, ok: !toolFailed(r) });
     if (r.data != null) emit({ type: "tool_data", tool: name, data: r.data });
-    const last = calls.length === MAX_PLUGIN_TOOL_CALLS ? `\n\n[${LAST_ROUND_NOTICE}]` : "";
+    const last = calls.length === pluginCap(calls) ? `\n\n[${LAST_ROUND_NOTICE}]` : "";
     return { text: r.text + last, isError: r.isError };
   };
 
@@ -1251,10 +1259,10 @@ async function* runOpenAIAgentic(
   // Whether a round of this turn has already been asked again for opening
   // with a trail of its own (see stripCounterfeitTrail).
   let forgedOnce = false;
-  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+  for (let round = 0; round <= roundCap(calls); round++) {
     if (signal?.aborted) { yield* reportUsage(); return; }
     // Past the cap: one round to answer, none to look anything else up.
-    const answerOnly = round === MAX_TOOL_ROUNDS;
+    const answerOnly = round === roundCap(calls);
     // The fuse. Checked every round, not just before the first: a turn with six
     // tool rounds is six billed requests, and a cap consulted once would let the
     // other five through. `priceUsage` gives what this turn has run up so far,
@@ -1382,8 +1390,8 @@ async function* runOpenAIAgentic(
       if (r.data != null) yield { type: "tool_data", tool: name, data: r.data };
       convo.push({ role: "tool", tool_call_id: tc.id, content: r.text });
     }
-    if (round === MAX_TOOL_ROUNDS - 1) {
-      logToolCapHit(conversationId, provider, MAX_TOOL_ROUNDS, calls);
+    if (round === roundCap(calls) - 1) {
+      logToolCapHit(conversationId, provider, round + 1, calls);
       convo[convo.length - 1].content += `\n\n[${LAST_ROUND_NOTICE}]`;
     }
   }
@@ -2172,7 +2180,7 @@ function trackedBooks(
   // The document tools are said in a line of their own: they belong to no
   // family, and the roster's "nothing else" would deny them.
   const holdsDocumentTools = mcpTools.some((t) => isDocumentTool(t.name));
-  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && !isFileTool(n)), wantsWeb && hasWebSearch(), wantsPages);
+  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && !isFileTool(n)), wantsWeb && hasWebSearch(), wantsPages, mcpTools.some((t) => isFileTool(t.name)));
   if (holdsDocumentTools) systemPrompt += DOCUMENT_TOOLS_NOTICE;
   if (mcpTools.some((t) => isFileTool(t.name))) systemPrompt += FILE_TOOLS_NOTICE;
   systemPrompt += corpusNotice(mcpTools.map((t) => t.name));
@@ -2306,9 +2314,9 @@ function trackedBooks(
   }
 
   try {
-    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    for (let round = 0; round <= roundCap(calls); round++) {
       // Past the cap: one round to answer, none to look anything else up.
-      const answerOnly = round === MAX_TOOL_ROUNDS;
+      const answerOnly = round === roundCap(calls);
       // The fuse — see the twin of this check in the OpenAI-compatible loop.
       const budget = budgetVerdict("anthropic", resolved, priceUsage(usage).cost ?? 0, memberId);
       if (!budget.ok) {
@@ -2540,8 +2548,8 @@ function trackedBooks(
       }
 
       // After the tool_result blocks, where Anthropic wants any text beside them.
-      if (round === MAX_TOOL_ROUNDS - 1) {
-        logToolCapHit(conversationId, "anthropic", MAX_TOOL_ROUNDS, calls);
+      if (round === roundCap(calls) - 1) {
+        logToolCapHit(conversationId, "anthropic", round + 1, calls);
         toolResults.push({ type: "text", text: LAST_ROUND_NOTICE });
       }
       messages.push({ role: "user", content: toolResults });

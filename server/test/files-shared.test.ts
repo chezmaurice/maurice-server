@@ -429,6 +429,38 @@ describe("the library on the disk", () => {
     expect(undoBatch(ADA, batch!.id)).toBeNull();
   });
 
+  test("a move renames too, and the last calls are undone without their numbers", async () => {
+    const run = (input: any) => runFileTool("arrange_files", input, { memberId: ADA, provider: "ollama", alone: true });
+    const one = lib.saveFile(ADA, null, "scan.pdf", b("one")), two = lib.saveFile(ADA, null, "scan2.pdf", b("two"));
+    const before = paths(ADA);
+    const r = await run({ steps: [
+      { do: "new_folder", name: "Invoices", as: "i" },
+      { do: "move", id: one!.id, to: "i", name: "2026-11 Print.pdf" }, { do: "rename", id: two!.id, to: "i", name: "2026-11 Print.pdf" },
+    ] });
+    expect(r.text).toContain('"scan.pdf" moved to "Invoices", renamed "2026-11 Print.pdf"');
+    expect(r.text).toContain('as "2026-11 Print (2).pdf": the name asked for was taken there');
+    expect(paths(ADA)).toEqual(expect.arrayContaining(["Invoices/2026-11 Print.pdf", "Invoices/2026-11 Print (2).pdf"]));
+    await run({ steps: [{ do: "rename", id: one!.id, name: "first.pdf" }] });
+    const [, first] = listBatches(ADA);
+    const wrong = await run({ undo: "no-such" });
+    expect(wrong.isError).toBe(true); expect(wrong.text).toContain(first!.id);
+    expect((await run({ undo: "last" })).text).toContain(first!.id);
+    expect(paths(ADA)).toContain("Invoices/2026-11 Print.pdf");
+    expect((await run({ undo: "last" })).text).toContain("3 change(s) taken back.");
+    expect(paths(ADA)).toEqual(before);
+    // One request, two calls: one arrangement. A path is a place, not a name.
+    const turn = {}, inTurn = (input: any) => runFileTool("arrange_files", input, { memberId: ADA, provider: "ollama", alone: true, turn });
+    const acc = lib.createFolder(ADA, null, "Accounts")!; lib.shareItem(ADA, acc.id, BEN);
+    const inside = lib.saveFile(ADA, acc.id, "in.pdf", b("in"))!;
+    const start = paths(ADA), known = listBatches(ADA).length;
+    expect((await inTurn({ steps: [{ do: "new_folder", name: "accounts/2026/Sales", as: "s" }, { do: "move", id: one!.id, to: "s", visible_to_others: true }] })).text).toContain('in "Accounts / 2026"');
+    expect(paths(ADA)).toContain("Accounts/2026/Sales/scan.pdf");
+    expect((await inTurn({ steps: [{ do: "move", id: inside.id, to: "root" }] })).text).toContain("can no longer see it");
+    expect(listBatches(ADA).length).toBe(known + 1);
+    expect((await run({ undo: "last" })).data).toBeTruthy();
+    expect(paths(ADA)).toEqual(start);
+  });
+
   test("a place of one's own: worked in from both sides, and theirs when they leave", async () => {
     const { erase, withoutPlaced, watch, dir } = { erase: await import("../src/services/memberErase"), withoutPlaced: (await import("../src/services/archive")).withoutPlaced, watch: await import("../src/services/libraryWatch"), dir: fs.mkdtempSync(path.join(os.tmpdir(), "place-")) };
     fs.writeFileSync(path.join(dir, "already.txt"), "there before");

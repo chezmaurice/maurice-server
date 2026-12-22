@@ -9,8 +9,15 @@ export type Done =
   | { did: "cleared"; kind: "folder"; id: string }
   | { did: "changed"; kind: Kind; id: string; from: { name: string; up: string | null }; to: { name: string; up: string | null } };
 
-export function keepBatch(memberId: string, steps: Done[]): string | null {
+/** `into`: the batch the same request already made, which these steps join —
+ *  a sorting done in several calls is undone in one go. */
+export function keepBatch(memberId: string, steps: Done[], into?: string): string | null {
   if (!steps.length) return null;
+  const open = into && db.query(`SELECT steps FROM library_batches WHERE id = ? AND member_id = ? AND undone_at IS NULL`).get(into, memberId) as { steps: string } | null;
+  if (into && open) {
+    db.run(`UPDATE library_batches SET steps = ? WHERE id = ?`, [JSON.stringify([...JSON.parse(open.steps), ...steps]), into]);
+    return into;
+  }
   const id = crypto.randomUUID().slice(0, 13);
   db.run(`INSERT INTO library_batches (id, member_id, steps) VALUES (?, ?, ?)`, [id, memberId, JSON.stringify(steps)]);
   return id;
