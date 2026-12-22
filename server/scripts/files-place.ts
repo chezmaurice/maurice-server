@@ -5,7 +5,8 @@
  *   bun scripts/files-place.ts                      who has a place of their own
  *   bun scripts/files-place.ts <username> <folder>  put their library there
  *
- * Stop the server first (scripts/service.sh stop api). The folder may be new,
+ * Stop the server first (scripts/service.sh stop api) and bring it back with
+ * `scripts/service.sh install api`. The folder may be new,
  * or hold documents already: they are left as they are and become part of the
  * library when the server next starts, beside what the library held. From then
  * on it is worked in from both sides, the apps' and the disk's.
