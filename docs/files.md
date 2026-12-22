@@ -62,7 +62,6 @@ An item one may not see answers `404`, like one that does not exist.
 | `DELETE /folder/:id`, `DELETE /:id` | to the trash |
 | `GET /trash`, `POST /trash/:id/restore`, `DELETE /trash/:id`, `DELETE /trash` | the owner's; removing from the trash is for good |
 | `POST /:id/share` `{member_id}`, `POST /:id/unshare` `{member_id}` | by the owner; a member may unshare themselves |
-
 | `GET /arrangements`, `POST /arrangements/:id/undo` | what Maurice arranged, a batch per call, and taking one back: `{undone, left}`, `left` naming what has changed since |
 
 `409 disk_refused` when the disk would not do it (a locked file, a name too
@@ -86,6 +85,6 @@ Alone with a member who has files, or is shared some, he holds `browse_files`
 PDF with a text layer), `duplicate_files` (same content, compared on the
 machine) and `arrange_files` (make folders, move one or many, rename, send
 empty folders to the trash; each call undone whole for thirty days) —
-`server/src/services/fileTools.ts`. He deletes no file. A move that lets more people see an item is refused until it is asked
-for explicitly. What another member shares or added reaches a provider only on
-that member's own yes to it; Maurice is told that something is withheld.
+`server/src/services/fileTools.ts`. He deletes no file. A move that lets
+more people see an item is refused until it is asked for explicitly. What another member shares or added reaches a provider
+only on that member's own yes to it; Maurice is told that something is withheld.
