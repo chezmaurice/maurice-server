@@ -363,11 +363,18 @@ db.run(`
 for (const col of [
   `version INTEGER NOT NULL DEFAULT 1`, `updated_at TEXT`, `content_at TEXT`, `trashed_at TEXT`,
   `added_by TEXT REFERENCES users(id) ON DELETE SET NULL`, `content_by TEXT REFERENCES users(id) ON DELETE SET NULL`,
+  // What the disk said of it when last looked at (services/libraryDisk.ts):
+  // `storage` is empty once the file is in its member's folder under its own
+  // name; `missing_at` is when it was no longer found there.
+  `ino TEXT`, `mtime INTEGER`, `missing_at TEXT`, `hash TEXT`,
 ]) try { db.run(`ALTER TABLE files ADD COLUMN ${col}`); } catch {}
-for (const col of [`updated_at TEXT`, `trashed_at TEXT`, `added_by TEXT REFERENCES users(id) ON DELETE SET NULL`])
+for (const col of [`updated_at TEXT`, `trashed_at TEXT`, `added_by TEXT REFERENCES users(id) ON DELETE SET NULL`, `ino TEXT`, `missing_at TEXT`, `whole INTEGER NOT NULL DEFAULT 0`])
   try { db.run(`ALTER TABLE folders ADD COLUMN ${col}`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, folder_id)`);
 db.run(`CREATE INDEX IF NOT EXISTS idx_folders_user ON folders(user_id, parent_id)`);
+// The few rows with no place on the disk yet, looked for before every change.
+db.run(`CREATE INDEX IF NOT EXISTS idx_files_unsettled ON files(user_id) WHERE storage != ''`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_folders_unsettled ON folders(user_id) WHERE ino IS NULL AND missing_at IS NULL`);
 // What a file held before it was replaced: the bytes stay on disk under their
 // own name until the row goes.
 db.run(`
@@ -394,6 +401,26 @@ db.run(`
   )
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_library_shares_member ON library_shares(member_id)`);
+
+// Where a member's library is, when it is not in the data dir: set on the
+// machine itself (scripts/files-place.ts), never by a route.
+db.run(`
+  CREATE TABLE IF NOT EXISTS library_places (
+    member_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    dir       TEXT NOT NULL UNIQUE
+  )
+`);
+// What Maurice moved and renamed at a member's request, one row per batch,
+// for it to be undone (services/fileBatches.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS library_batches (
+    id         TEXT PRIMARY KEY,
+    member_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    steps      TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    undone_at  TEXT
+  )
+`);
 
 // ── Shared gardens: per-note sharing ────────────────────────────────────────
 // Sharing is a fact about a NOTE (owner's garden file, identified by slug): its
@@ -2101,7 +2128,7 @@ try { db.run(`ALTER TABLE households ADD COLUMN ring_full_eur REAL`); } catch {}
 // see from /healthz which shape of database an instance runs. Bump it by hand
 // whenever a migration above changes the schema; the number is descriptive,
 // nothing branches on it yet.
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export default db;

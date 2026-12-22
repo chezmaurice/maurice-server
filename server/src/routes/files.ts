@@ -2,8 +2,10 @@ import { Hono, type Context } from "hono";
 import {
   libraryView, createFolder, updateFolder, deleteFolder, saveFile, updateFile, deleteFile, openFile,
   replaceContent, listVersions, restoreVersion, listTrash, restoreItem, emptyTrash, shareItem, unshareItem,
-  QuotaExceeded, type Replaced,
+  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced,
 } from "../services/files";
+import { listBatches, undoBatch } from "../services/fileBatches";
+import { ownersSeenBy, upToDate } from "../services/libraryWatch";
 import { fileResponse } from "../services/fileResponse";
 import { getUser } from "../services/users";
 
@@ -19,6 +21,8 @@ files.use("*", async (c, next) => {
 
 files.onError((e, c) => {
   if (e instanceof QuotaExceeded) return c.json({ error: "Your files are full", code: "quota_exceeded", used_bytes: e.used, quota_bytes: e.quota }, 413);
+  if (e instanceof LibraryUnavailable) return c.json({ error: "The library's folder is not available", code: "library_unavailable" }, 503);
+  if (e instanceof DiskRefused) return c.json({ error: "The disk refused the change", code: "disk_refused", reason: e.reason }, 409);
   throw e;
 });
 
@@ -28,7 +32,8 @@ const versionOf = (raw: string | undefined): number | undefined => (raw !== unde
 // GET /api/files — the whole library: { folders, files, summary, shares, shared }.
 // It carries an ETag: a client that mirrors the library asks again with
 // If-None-Match and gets a 304 while nothing it sees has changed.
-files.get("/", (c) => {
+files.get("/", async (c) => {
+  await upToDate(ownersSeenBy(c.get("userId")));
   const body = JSON.stringify(libraryView(c.get("userId")));
   const etag = `"${Bun.hash(body).toString(36)}"`;
   const headers = { ETag: etag, "Cache-Control": "private, no-cache" };
@@ -41,6 +46,13 @@ files.get("/trash", (c) => c.json({ trash: listTrash(c.get("userId")) }));
 files.delete("/trash", (c) => c.json({ removed: emptyTrash(c.get("userId")) }));
 files.delete("/trash/:id", (c) => (emptyTrash(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 files.post("/trash/:id/restore", (c) => (restoreItem(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
+
+// ── what Maurice arranged, and undoing it ─────────────────────────
+files.get("/arrangements", (c) => c.json({ arrangements: listBatches(c.get("userId")) }));
+files.post("/arrangements/:id/undo", (c) => {
+  const r = undoBatch(c.get("userId"), c.req.param("id"));
+  return r ? c.json(r) : missing(c);
+});
 
 // ── folders ──────────────────────────────────────────────────────
 files.post("/folder", async (c) => {

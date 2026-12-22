@@ -77,7 +77,7 @@ export class ArchiveError extends Error {}
  *  nothing, and never in the admin's (forAdmin) — the mail stores stay out of
  *  that one too, and each member reconnects their mail, which is read again.
  *  The passwords it used to open travel in neither — see withoutPasswords. */
-const LIVE_ENTRIES = ["images", "files", "uploads", "avatars", "config.toml", "secret.key"];
+const LIVE_ENTRIES = ["images", "files", "library", "uploads", "avatars", "config.toml", "secret.key"];
 
 /** Patterns tar leaves out of every directory it reads. WAL sidecars belong
  *  to a live database, not to a snapshot; the rest is macOS litter that the
@@ -199,6 +199,26 @@ export function withoutPasswords(snapshot: string): void {
   }
 }
 
+/** A library on a place of its member's own disk (`library_places`) is not in
+ *  the household's folder and does not travel with it: its index would name
+ *  files the new home does not have. The member keeps the folder itself. */
+export function withoutPlaced(snapshot: string): void {
+  if (statSync(snapshot).size === 0) return;
+  const db = new Database(snapshot);
+  try {
+    if (!db.query(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'library_places'`).get()) return;
+    db.run("PRAGMA foreign_keys = ON");
+    const placed = `(SELECT member_id FROM library_places)`;
+    db.run(`DELETE FROM library_shares WHERE owner_id IN ${placed}`);
+    db.run(`DELETE FROM library_batches WHERE member_id IN ${placed}`);
+    db.run(`DELETE FROM files WHERE user_id IN ${placed}`);
+    db.run(`DELETE FROM folders WHERE user_id IN ${placed}`);
+    db.run(`DELETE FROM library_places`);
+  } finally {
+    db.close();
+  }
+}
+
 function hasColumn(db: Database, table: string, column: string): boolean {
   return !!db.query(`SELECT 1 FROM pragma_table_info(?) WHERE name = ?`).get(table, column);
 }
@@ -295,6 +315,7 @@ function prepare(opts: ExportOptions): Prepared {
   try {
     snapshotDb(mauriceDb, join(staging, "maurice.db"));
     withoutPasswords(join(staging, "maurice.db"));
+    withoutPlaced(join(staging, "maurice.db"));
     if (opts.forAdmin) withoutCredentials(join(staging, "maurice.db"));
     checkDb(join(staging, "maurice.db"));
 

@@ -50,6 +50,7 @@ import {
   ArchiveError, TAR_ENV, TAR_EXCLUDES, archiveFilename, snapshotDb, tarFailed, tarFlavor, tarOut,
 } from "./archive";
 import { BUILD } from "./buildInfo";
+import { filesToTake, settle } from "./files";
 import { gardensRoot } from "./gardensRoot";
 import { decryptSecret } from "./mailAccounts";
 import { columnsOf, dataDbPaths, imageRefs, mailStorePath, tablesOf } from "./memberErase";
@@ -235,12 +236,15 @@ function prepare(memberId: string): Prepared {
       json(join(staging, "conversations", `${c.id}.json`), c);
     }
 
+    const library = new Map(filesToTake(memberId).map((f) => [f.id, f]));
     const present = new Set(tablesOf(db));
     for (const [table, column, secret] of TABLES) {
       if (!present.has(table)) continue;
       const rows = db.query(`SELECT * FROM ${ident(table)} WHERE ${ident(column)} = ?`).all(memberId) as Record<string, any>[];
       if (!rows.length) continue;
       for (const row of rows) for (const s of secret ?? []) delete row[s];
+      // Where each file is in the archive's `files/`: the member's folders.
+      if (table === "files") for (const row of rows) row.storage = library.get(row.id)?.path ?? "";
       counts[table] = rows.length;
       json(join(staging, "maurice", `${table}.json`), rows);
     }
@@ -270,10 +274,7 @@ function prepare(memberId: string): Prepared {
 
     // The disk.
     counts.files = 0;
-    for (const f of db.query(`SELECT storage FROM files WHERE user_id = ?`).all(memberId) as { storage: string }[]) {
-      const src = join(appDir, "files", basename(f.storage));
-      if (existsSync(src)) { place(src, join(staging, "files", basename(f.storage))); counts.files++; }
-    }
+    for (const f of library.values()) { place(f.at, join(staging, "files", f.path)); counts.files++; }
     counts.images = 0;
     for (const name of images) {
       const src = join(appDir, "images", basename(name));
@@ -644,17 +645,17 @@ export async function importMember(archivePath: string, memberId: string): Promi
           const parent = mine.has(f.parent_id) ? f.parent_id : null;
           if (parent && !placed.has(parent)) continue;
           placed.add(f.id);
-          if (insert(db, "folders", { ...f, user_id: memberId, parent_id: parent, added_by: memberId })) report.rows++;
+          if (insert(db, "folders", { ...f, user_id: memberId, parent_id: parent, ino: null, missing_at: null, whole: 0, added_by: memberId })) report.rows++;
         }
       }
       const myFolder = (id: any) =>
         id && (db.query(`SELECT 1 FROM folders WHERE id = ? AND user_id = ?`).get(id, memberId) ? id : null);
       for (const f of table("files")) {
-        const name = basename(String(f.storage ?? ""));
-        const from = join(work, "files", name);
-        if (!SAFE_NAME.test(name) || !existsSync(from) || !lstatSync(from).isFile()) { report.skipped++; continue; }
-        const storage = `${crypto.randomUUID()}${extname(name)}`;
-        if (!insert(db, "files", { ...f, user_id: memberId, folder_id: myFolder(f.folder_id), storage, added_by: memberId, content_by: memberId })) { report.skipped++; continue; }
+        const held = join(work, "files");
+        const from = resolve(held, String(f.storage ?? ""));
+        if (!from.startsWith(held + sep) || !existsSync(from) || !lstatSync(from).isFile()) { report.skipped++; continue; }
+        const storage = crypto.randomUUID();
+        if (!insert(db, "files", { ...f, user_id: memberId, folder_id: myFolder(f.folder_id), storage, ino: null, mtime: null, missing_at: null, hash: null, added_by: memberId, content_by: memberId })) { report.skipped++; continue; }
         blobs.push([from, join(appDir, "files", storage)]);
         report.files++;
       }
@@ -668,6 +669,7 @@ export async function importMember(archivePath: string, memberId: string): Promi
     })();
 
     for (const [from, to] of blobs) { mkdirSync(dirname(to), { recursive: true }); copyFileSync(from, to); }
+    settle(memberId); // into the member's folder, under their own names
 
     const images = join(work, "images");
     for (const name of existsSync(images) ? readdirSync(images) : []) {

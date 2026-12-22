@@ -147,7 +147,7 @@ cmd_seed() {
   # for every file carrying extended attributes. They are invisible on macOS and
   # very much not on Linux — Astro's glob loader read ._maurice.md as a note with
   # no title and refused to start the garden engine.
-  echo "→ copying gardens, images, files, uploads…"
+  echo "→ copying gardens, images, files, library, uploads…"
   COPYFILE_DISABLE=1 tar -C "$src" -cf - \
       --exclude='backups' --exclude='logs' --exclude='run' \
       --exclude='data/qdrant' \

@@ -203,7 +203,7 @@ describe("the member archive", () => {
       expect(text).not.toContain(never);
     }
     expect(JSON.parse(fs.readFileSync(path.join(dir, "maurice", "mail_accounts.json"), "utf8"))[0].secret).toBeUndefined();
-    expect(fs.readFileSync(path.join(dir, "files", s.storage), "utf8")).toBe("ada-file-bytes");
+    expect(fs.readFileSync(path.join(dir, "files", "Papers", "note.txt"), "utf8")).toBe("ada-file-bytes");
     expect(fs.existsSync(path.join(dir, "images", s.own))).toBe(true);
     expect(fs.existsSync(path.join(dir, "garden", "notes", "fr", "the.md"))).toBe(true);
     expect(fs.existsSync(path.join(dir, "garden", ".git", "HEAD"))).toBe(true);
@@ -240,10 +240,8 @@ describe("the member archive", () => {
     // A room is not brought along.
     expect(count(`SELECT COUNT(*) n FROM conversation_participants WHERE member_id = ?`, C)).toBe(1);
 
-    // The library file is Cleo's, under a name of its own on disk.
-    const f = db.query(`SELECT storage, folder_id FROM files WHERE user_id = ?`).get(C) as { storage: string; folder_id: string | null };
-    expect(f.storage).not.toBe(s.storage);
-    expect(fs.readFileSync(path.join(APP, "files", f.storage), "utf8")).toBe("ada-file-bytes");
+    // The library file is Cleo's, in a folder of Cleo's own.
+    expect(fs.readFileSync(path.join(APP, "library", userC, "Papers", "note.txt"), "utf8")).toBe("ada-file-bytes");
 
     expect(fs.readFileSync(path.join(GARDENS, userC, "notes", "fr", "the.md"), "utf8")).toContain("ada-garden-note");
     expect(fs.existsSync(path.join(GARDENS, userC, ".git", "config"))).toBe(false);
@@ -266,9 +264,8 @@ describe("the member archive", () => {
     expect(report.files).toBe(1);
     expect(count(`SELECT COUNT(*) n FROM messages WHERE conversation_id = ?`, `c-solo-${s.tag}`)).toBe(2);
     const f = db.query(`SELECT id, storage, folder_id FROM files WHERE user_id = ?`).get(s.A) as { id: string; storage: string; folder_id: string };
-    expect(f.storage).not.toBe(s.storage);
     expect(f.folder_id).toBe(`fo-${s.tag}`);
-    expect(fs.readFileSync(path.join(APP, "files", f.storage), "utf8")).toBe("ada-file-bytes");
+    expect(fs.readFileSync(path.join(APP, "library", s.userA, "Papers", "note.txt"), "utf8")).toBe("ada-file-bytes");
     expect(count(`SELECT COUNT(*) n FROM life_facts WHERE member_id = ?`, s.A)).toBe(1);
     expect(fs.existsSync(path.join(APP, "images", s.own))).toBe(true);
   });

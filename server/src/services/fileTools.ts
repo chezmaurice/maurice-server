@@ -4,8 +4,9 @@
  * Offered only in a conversation the member holds alone with Maurice — what
  * is in their files is not for a room to hear — and only when there is
  * something to see. He holds the member's own rights and no more
- * (services/files.ts), less two things: he deletes nothing, and a move that
- * lets more people see an item is refused until it is asked for by name.
+ * (services/files.ts), less two things: he deletes no file, and a move that
+ * lets more people see an item is refused until it is asked for by name. What
+ * he arranged in one call is undone in one call (services/fileBatches.ts).
  *
  * What another member shares, or added to a shared folder, goes to the turn's
  * provider only on that member's own yes (INV-IA-01); otherwise Maurice is
@@ -16,9 +17,12 @@ import { extractText, getDocumentProxy } from "unpdf";
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
 import {
-  audience, createFolder, libraryView, openFile, updateFile, updateFolder, QuotaExceeded,
+  audience, clearEmpty, createFolder, hashOf, itemNow, libraryView, openFile, updateFile, updateFolder,
+  DiskRefused, LibraryUnavailable, QuotaExceeded,
   type FileRow, type FolderRow,
 } from "./files";
+import { keepBatch, undoBatch, type Done } from "./fileBatches";
+import { ownersSeenBy, upToDate } from "./libraryWatch";
 import type { McpTool } from "./mcpClient";
 import { wrapThirdParty } from "./thirdParty";
 import { getUser } from "./users";
@@ -26,12 +30,15 @@ import { getUser } from "./users";
 export const BROWSE_FILES_TOOL = "browse_files";
 export const READ_FILE_TOOL = "read_file";
 export const ARRANGE_FILES_TOOL = "arrange_files";
-const NAMES = new Set([BROWSE_FILES_TOOL, READ_FILE_TOOL, ARRANGE_FILES_TOOL]);
+export const DUPLICATE_FILES_TOOL = "duplicate_files";
+const NAMES = new Set([BROWSE_FILES_TOOL, READ_FILE_TOOL, ARRANGE_FILES_TOOL, DUPLICATE_FILES_TOOL]);
 export const isFileTool = (name: string): boolean => NAMES.has(name);
 
 const MAX_LISTED = 250;
 const MAX_CHARS = 30_000;
 const MAX_STEPS = 100;
+const MAX_ITEMS = 3000;
+const HASH_MS = 45_000;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 type Item = { kind: "folder" | "file"; id: string; name: string; up: string | null; owner: string; row: FolderRow | FileRow };
@@ -65,7 +72,7 @@ function addersIn(ownerId: string): [string, string][] {
   ).all(ownerId) as { id: string; who: string }[]).map((r) => [r.id, r.who]);
 }
 
-/** The three tools, when the member has files or is shared some. */
+/** The tools, when the member has files or is shared some. */
 export function fileToolsFor(memberId: string): McpTool[] {
   const some = db.query(
     `SELECT 1 FROM files WHERE user_id = ?1 AND trashed_at IS NULL UNION ALL SELECT 1 FROM folders WHERE user_id = ?1 AND trashed_at IS NULL
@@ -79,12 +86,15 @@ const TOOLS: McpTool[] = [
     name: BROWSE_FILES_TOOL,
     description:
       "List the member's files and folders — their own, and those other members share with them — as a tree with each item's id, size and date. " +
-      "Give `query` to find items by name, `folder_id` to see one folder only; with neither, the whole library, cut when it is long.",
+      "Give `query` to find items by name, `folder_id` to see one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). " +
+      "Before arranging a large library, start with `overview: true`: how many files of which types and years, and what each folder holds, without the list of files.",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Words of the name to look for." },
         folder_id: { type: "string", description: "Only what this folder holds." },
+        overview: { type: "boolean", description: "Counts by type, year and folder instead of the files." },
+        from: { type: "number", description: "The line to start from, as given at the end of the previous part." },
       },
     },
   },
@@ -105,36 +115,49 @@ const TOOLS: McpTool[] = [
   {
     name: ARRANGE_FILES_TOOL,
     description:
-      "Tidy the member's files: make folders, move and rename. Steps run in order and each says how it went. It deletes nothing. " +
+      "Tidy the member's files: make folders, move and rename. These are real folders on a disk. Steps run in order and each says how it went. It deletes no file. " +
+      "`move_all` moves many files at once by type, year or words of the name: prefer it to a move per file. Give a folder that is a program's own or a code repository (marked [kept whole]) a place as it is. " +
+      "Once a sorting is done, `clear_empty` sends the folders left with nothing in them to the trash. The answer gives a batch number: to take the whole call back, call again with only `undo` and that number. " +
       "Use it when the member asks you to file, sort or rename. For more than a few items, first tell them in the thread how you mean to arrange things and wait for their yes; to know what a document is, read it rather than guess from its name. " +
       "A move that would let more people see an item is refused until you add `visible_to_others: true`: do so only when the member themselves asked for that destination.",
     inputSchema: {
       type: "object",
       properties: {
+        undo: { type: "string", description: "The number of a former call to take back, given alone." },
         steps: {
           type: "array",
           description: `Up to ${MAX_STEPS} steps.`,
           items: {
             type: "object",
             properties: {
-              do: { type: "string", enum: ["new_folder", "move", "rename"] },
-              id: { type: "string", description: "The file or folder to move or rename." },
+              do: { type: "string", enum: ["new_folder", "move", "move_all", "rename", "clear_empty"] },
+              id: { type: "string", description: "The file or folder to move or rename; for clear_empty, the folder to look under (itself included), or \"root\"." },
               name: { type: "string", description: "The new folder's name, or the new name. Keep a file's extension." },
               to: { type: "string", description: "Where: a folder's id, the `as` of a folder made in an earlier step, or \"root\" for the top of the member's own library." },
               as: { type: "string", description: "For new_folder: a short name by which later steps of this call refer to it." },
               visible_to_others: { type: "boolean" },
+              in: { type: "string", description: "For move_all: the folder whose files are meant, or \"root\"." },
+              deep: { type: "boolean", description: "For move_all: also the files of the folders below it." },
+              types: { type: "array", items: { type: "string" }, description: "For move_all: extensions, such as [\"pdf\", \"docx\"]." },
+              words: { type: "string", description: "For move_all: words that are all in the name." },
+              year: { type: "number", description: "For move_all: the year the content was last written." },
             },
             required: ["do"],
           },
         },
       },
-      required: ["steps"],
     },
+  },
+  {
+    name: DUPLICATE_FILES_TOOL,
+    description:
+      "Find the member's files that are the same byte for byte, under whatever names. It compares and removes nothing: which copy to keep is the member's to say, and they delete it themselves.",
+    inputSchema: { type: "object", properties: { folder_id: { type: "string", description: "Only among what this folder holds." } } },
   },
 ];
 
 export const FILE_TOOLS_NOTICE =
-  `\n\n## Files\nYou can also look through the member's own files and those shared with them (browse_files), read one (read_file) and tidy them (arrange_files). Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
+  `\n\n## Files\nYou can also look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files). What a file is often shows in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and give the batch number so that it can be undone. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
 
 export interface FileToolOutcome { text: string; isError: boolean }
 
@@ -143,7 +166,7 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.rou
 
 function line(x: Item, depth: number): string {
   const pad = "  ".repeat(depth);
-  if (x.kind === "folder") return `${pad}[folder] ${x.name} — ${x.id}`;
+  if (x.kind === "folder") return `${pad}[folder] ${x.name} — ${x.id}${(x.row as FolderRow).whole ? " [kept whole]" : ""}`;
   const f = x.row as FileRow;
   return `${pad}${x.name} — ${x.id} — ${size(f.size_bytes)}, ${f.content_at.slice(0, 10)}`;
 }
@@ -172,9 +195,11 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
     (kids.get(up) ?? kids.set(up, []).get(up)!).push(x);
   }
   const order = (a: Item, b: Item) => (a.kind !== b.kind ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name));
+  if (input?.overview) return { text: wrapThirdParty(overview(items, within), "FILES") + note, isError: false };
   const out: string[] = [];
-  let left = 0;
-  const push = (l: string) => { if (out.length < MAX_LISTED) out.push(l); else left++; };
+  const from = Math.max(0, Math.floor(Number(input?.from) || 0));
+  let at = 0, left = 0;
+  const push = (l: string) => { if (at++ < from) return; if (out.length < MAX_LISTED) out.push(l); else left++; };
   const walk = (up: string | null, depth: number, keep: (x: Item) => boolean = () => true) => {
     for (const x of (kids.get(up) ?? []).filter(keep).sort(order)) {
       push(line(x, depth));
@@ -198,8 +223,74 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
     }
   }
   if (!out.length) return { text: `Nothing found.${note}`, isError: false };
-  const more = left ? `\n… and ${left} more: narrow it with folder_id or query.` : "";
+  const more = left ? `\n… and ${left} more: ask again with from=${from + out.length}, or narrow it with folder_id or query.` : "";
   return { text: wrapThirdParty(out.join("\n") + more, "FILES") + note, isError: false };
+}
+
+const extOf = (name: string) => /\.([^.]{1,8})$/.exec(name)?.[1]?.toLowerCase() ?? "none";
+const tally = (keys: string[], most: number) => {
+  const n = new Map<string, number>();
+  for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1);
+  const all = [...n].sort((a, b) => b[1] - a[1]);
+  return all.slice(0, most).map(([k, c]) => `${k} ${c}`).join(", ") + (all.length > most ? `, and ${all.length - most} other(s)` : "");
+};
+
+/** What a large library is made of, for a sorting to be proposed from. */
+function overview(items: Map<string, Item>, within: string | null): string {
+  const files: Item[] = [], under = new Map<string, Item[]>();
+  let folders = 0;
+  for (const x of items.values()) {
+    const up = pathIds(items, x);
+    if (within && !up.includes(within)) continue;
+    if (x.kind === "folder") { folders++; continue; }
+    files.push(x);
+    for (const id of up) (under.get(id) ?? under.set(id, []).get(id)!).push(x);
+  }
+  const year = (x: Item) => (x.row as FileRow).content_at.slice(0, 4);
+  const bytes = (xs: Item[]) => size(xs.reduce((s, x) => s + (x.row as FileRow).size_bytes, 0));
+  const lines = [
+    `${files.length} file(s) in ${folders} folder(s), ${bytes(files)}`,
+    `Types: ${tally(files.map((x) => extOf(x.name)), 20)}`,
+    `Years last written: ${tally(files.map(year), 15)}`,
+    `Not in any folder: ${files.filter((x) => !x.up).length}`,
+    "Folders (files at any depth):",
+  ];
+  const rows = [...items.values()].filter((x) => x.kind === "folder" && (!within || pathIds(items, x).includes(within)))
+    .map((x) => ({ x, held: under.get(x.id) ?? [], depth: pathIds(items, x).length }))
+    .sort((a, b) => a.depth - b.depth || b.held.length - a.held.length);
+  for (const { x, held } of rows.slice(0, 200)) {
+    const where = pathOf(items, x), whole = (x.row as FolderRow).whole;
+    lines.push(`- ${where ? `${where} / ` : ""}${x.name} — ${x.id} — ${whole ? "[kept whole]" : held.length ? `${held.length}, ${bytes(held)}: ${tally(held.map((f) => extOf(f.name)), 4)}` : "empty"}`);
+  }
+  if (rows.length > 200) lines.push(`… and ${rows.length - 200} deeper folder(s): ask for the overview of one with folder_id.`);
+  return lines.join("\n");
+}
+
+async function duplicates(memberId: string, provider: string, input: any): Promise<FileToolOutcome> {
+  const { items } = visible(memberId, provider);
+  const within = input?.folder_id ? String(input.folder_id) : null;
+  const bySize = new Map<number, Item[]>();
+  for (const x of items.values()) {
+    const n = x.kind === "file" ? (x.row as FileRow).size_bytes : 0;
+    if (n && (!within || pathIds(items, x).includes(within))) (bySize.get(n) ?? bySize.set(n, []).get(n)!).push(x);
+  }
+  const until = Date.now() + HASH_MS;
+  const same = new Map<string, Item[]>();
+  let left = 0;
+  // Largest first: that is where the room is. What is hashed is kept, so
+  // asking again goes further.
+  for (const [, xs] of [...bySize].filter(([, xs]) => xs.length > 1).sort((a, b) => b[0] - a[0])) for (const x of xs) {
+    if (Date.now() > until) { left++; continue; }
+    // The hash is of the content: its mark, before the last colon, is of the row.
+    const h = (await hashOf(memberId, x.id))?.split(":").pop();
+    if (h) (same.get(h) ?? same.set(h, []).get(h)!).push(x);
+  }
+  const groups = [...same.values()].filter((g) => g.length > 1);
+  const more = left ? `\n${left} file(s) were not compared yet: ask again to go on.` : "";
+  if (!groups.length) return { text: `No two files are the same.${more}`, isError: false };
+  const spare = groups.reduce((s, g) => s + (g.length - 1) * (g[0]!.row as FileRow).size_bytes, 0);
+  const text = groups.slice(0, 80).map((g) => `Same content, ${size((g[0]!.row as FileRow).size_bytes)}:\n${g.map((x) => `  ${[pathOf(items, x), x.name].filter(Boolean).join(" / ")} — ${x.id}`).join("\n")}`).join("\n");
+  return { text: wrapThirdParty(`${groups.length} group(s) of copies, ${size(spare)} in spare copies.\n${text}`, "FILES") + (groups.length > 80 ? "\n… the first 80 groups only." : "") + more, isError: false };
 }
 
 function pathIds(items: Map<string, Item>, x: Item): string[] {
@@ -237,14 +328,33 @@ async function read(memberId: string, provider: string, input: any): Promise<Fil
   return { text: wrapThirdParty(`${f.name}\n\n${part}`, "FILES") + rest, isError: false };
 }
 
-function arrange(memberId: string, provider: string, input: any): FileToolOutcome {
+async function arrange(memberId: string, provider: string, input: any): Promise<FileToolOutcome> {
+  if (input?.undo) {
+    const r = undoBatch(memberId, String(input.undo));
+    return r ? { text: `${r.undone} change(s) taken back.${r.left.length ? ` Left as they are, changed since or not the member's to move: ${r.left.slice(0, 20).join(", ")}${r.left.length > 20 ? "…" : ""}.` : ""}`, isError: false }
+      : { text: "No call with that number can be undone.", isError: true };
+  }
   const steps = Array.isArray(input?.steps) ? input.steps : [];
   if (!steps.length) return { text: "No step was given.", isError: true };
   if (steps.length > MAX_STEPS) return { text: `At most ${MAX_STEPS} steps at once: nothing was done. Do it in several calls.`, isError: true };
   const { items } = visible(memberId, provider);
   const made = new Map<string, string>();
   const out: string[] = [];
-  let done = 0;
+  const batch: Done[] = [];
+  let done = 0, moved = 0;
+  /** Move or rename one, and keep what it takes to go back. */
+  const act = (x: Item, patch: { name?: string; to?: string | null }): boolean => {
+    const from = itemNow(memberId, x.kind, x.id);
+    const r = x.kind === "folder"
+      ? updateFolder(memberId, x.id, { name: patch.name, ...(patch.to !== undefined ? { parent_id: patch.to } : {}) })
+      : updateFile(memberId, x.id, { name: patch.name, ...(patch.to !== undefined ? { folder_id: patch.to } : {}) });
+    if (!r || !from) return false;
+    x.name = r.name;
+    if (patch.to !== undefined) { x.up = patch.to; x.owner = patch.to ? items.get(patch.to)!.owner : memberId; }
+    const to = itemNow(memberId, x.kind, x.id);
+    if (to && (to.name !== from.name || to.up !== from.up)) batch.push({ did: "changed", kind: x.kind, id: x.id, from: { name: from.name, up: from.up }, to: { name: to.name, up: to.up } });
+    return true;
+  };
   const where = (to: unknown): string | null | undefined => {
     const t = String(to ?? "root").trim();
     if (!t || t === "root") return null;
@@ -252,59 +362,113 @@ function arrange(memberId: string, provider: string, input: any): FileToolOutcom
     return items.get(id)?.kind === "folder" ? id : undefined;
   };
   const people = (ids: string[]) => ids.filter((m) => m !== memberId).map(nameOf).join(", ");
-  steps.forEach((s: any, i: number) => {
+  const step = async (s: any, i: number): Promise<unknown> => {
     const say = (t: string) => out.push(`${i + 1}. ${t}`);
     try {
       if (s?.do === "new_folder") {
         const to = where(s.to);
         if (to === undefined) return say("not done: no such destination folder.");
+        const there = [...items.values()].find((x) => x.kind === "folder" && x.up === to && fold(x.name) === fold(String(s.name ?? "").trim()) && (to !== null || x.owner === memberId));
+        if (there && !(there.row as FolderRow).whole) {
+          if (s.as) made.set(String(s.as).trim(), there.id);
+          done++;
+          return say(`folder "${there.name}" was there already — ${there.id}`);
+        }
         const f = createFolder(memberId, to, String(s.name ?? ""));
         if (!f) return say("not done: a folder needs a name.");
         items.set(f.id, { kind: "folder", id: f.id, name: f.name, up: to, owner: to ? items.get(to)!.owner : memberId, row: f });
+        batch.push({ did: "made", kind: "folder", id: f.id });
         if (s.as) made.set(String(s.as).trim(), f.id);
         done++;
         return say(`folder "${f.name}" made — ${f.id}`);
       }
+      const newlySeeing = (x: Item, to: string | null) => {
+        const owner = to ? items.get(to)!.owner : memberId;
+        const sees = new Set([x.owner, ...audience(x.kind, x.id)]);
+        return [...new Set([owner, ...(to ? audience("folder", to) : [])])].filter((m) => !sees.has(m));
+      };
+      if (s?.do === "move_all") {
+        const to = where(s.to), inside = where(s.in);
+        if (s.to === undefined || to === undefined) return say("nothing moved: no such destination folder.");
+        if (s.in === undefined || inside === undefined) return say("nothing moved: say which folder's files with `in`.");
+        const types = (Array.isArray(s.types) ? s.types : []).map((t: unknown) => String(t).replace(/^\./, "").toLowerCase());
+        const words = fold(String(s.words ?? "")).split(/\s+/).filter(Boolean);
+        const meant = [...items.values()].filter((x) => x.kind === "file" && x.up !== to
+          && (s.deep ? (inside === null ? x.owner === memberId : pathIds(items, x).includes(inside)) : x.up === inside && (inside !== null || x.owner === memberId))
+          && !(s.deep && to !== null && pathIds(items, x).includes(to))
+          && (!types.length || types.includes(extOf(x.name))) && words.every((w) => fold(x.name).includes(w))
+          && (s.year === undefined || (x.row as FileRow).content_at.startsWith(String(s.year))));
+        if (!meant.length) return say("no file answers to that.");
+        if (moved + meant.length > MAX_ITEMS) return say(`nothing moved: ${meant.length} files answer to that, and a call moves ${MAX_ITEMS} at most. Narrow it.`);
+        const fresh = [...new Set(meant.flatMap((x) => newlySeeing(x, to)))];
+        if (fresh.length && s.visible_to_others !== true) return say(`nothing moved: in that folder ${people(fresh)} would see these ${meant.length} file(s) too. If the member asked for this very destination, do it again with visible_to_others: true; otherwise ask them.`);
+        let n = 0;
+        // The server has other members to answer meanwhile.
+        for (const [i, x] of meant.entries()) { if (act(x, { to })) n++; if (i % 20 === 19) await Bun.sleep(0); }
+        moved += n;
+        if (n) done++;
+        return say(`${n} file(s) moved to ${to ? `"${items.get(to)!.name}"` : "the top of the library"}${n < meant.length ? `; ${meant.length - n} could not be` : ""}`);
+      }
+      if (s?.do === "clear_empty") {
+        const root = where(s.id);
+        if (s.id === undefined || root === undefined) return say("not done: no such folder.");
+        // Deepest last: a folder that holds only empty folders goes as one.
+        const under = [...items.values()].filter((x) => x.kind === "folder" && x.owner === memberId && (root === null || x.id === root || pathIds(items, x).includes(root)))
+          .sort((a, b) => pathIds(items, a).length - pathIds(items, b).length);
+        const names: string[] = [];
+        for (const x of under) if (items.has(x.id) && clearEmpty(memberId, x.id)) {
+          batch.push({ did: "cleared", kind: "folder", id: x.id });
+          for (const y of [...items.values()]) if (pathIds(items, y).includes(x.id)) items.delete(y.id);
+          items.delete(x.id);
+          names.push(x.name);
+        }
+        done++;
+        return say(names.length ? `${names.length} empty folder(s) sent to the trash: ${names.slice(0, 15).join(", ")}${names.length > 15 ? "…" : ""}` : "no empty folder there.");
+      }
       const x = items.get(made.get(String(s?.id ?? "")) ?? String(s?.id ?? ""));
       if (!x) return say("not done: no item with that id is visible here.");
       if (s.do === "rename") {
-        const r = x.kind === "folder" ? updateFolder(memberId, x.id, { name: String(s.name ?? "") }) : updateFile(memberId, x.id, { name: String(s.name ?? "") });
-        if (!r) return say(`"${x.name}" not renamed: a name is missing, or it is the shared item itself, which only its owner renames.`);
         const before = x.name;
-        x.name = r.name;
+        if (!act(x, { name: String(s.name ?? "") })) return say(`"${x.name}" not renamed: a name is missing, or it is the shared item itself, which only its owner renames.`);
         done++;
-        return say(`"${before}" renamed "${r.name}"`);
+        return say(`"${before}" renamed "${x.name}"`);
       }
       if (s.do === "move") {
         const to = where(s.to);
         if (s.to === undefined || to === undefined) return say(`"${x.name}" not moved: no such destination folder.`);
-        const owner = to ? items.get(to)!.owner : memberId;
-        const sees = new Set([x.owner, ...audience(x.kind, x.id)]);
-        const fresh = [...new Set([owner, ...(to ? audience("folder", to) : [])])].filter((m) => !sees.has(m));
+        const fresh = newlySeeing(x, to);
         if (fresh.length && s.visible_to_others !== true) {
           return say(`"${x.name}" not moved: in that folder ${people(fresh)} would see it too. If the member asked for this very destination, do it again with visible_to_others: true; otherwise ask them.`);
         }
-        const r = x.kind === "folder" ? updateFolder(memberId, x.id, { parent_id: to }) : updateFile(memberId, x.id, { folder_id: to });
-        if (!r) return say(`"${x.name}" not moved: a folder cannot go inside itself, and what another member shares stays within what they share.`);
-        const handed = owner !== x.owner;
-        x.up = to;
-        x.owner = owner;
+        const before = x.name, had = x.owner;
+        if (!act(x, { to })) return say(`"${x.name}" not moved: a folder cannot go inside itself or into one that is kept whole, and what another member shares stays within what they share.`);
         done++;
-        return say(`"${x.name}" moved to ${to ? `"${items.get(to)!.name}"` : "the top of the library"}${handed ? `; it now belongs to ${nameOf(owner)}, who shares that folder` : ""}${fresh.length ? `; ${people(fresh)} can now see it` : ""}`);
+        return say(`"${before}" moved to ${to ? `"${items.get(to)!.name}"` : "the top of the library"}${x.name !== before ? `, as "${x.name}": its name was taken there` : ""}${had !== x.owner ? `; it now belongs to ${nameOf(x.owner)}, who shares that folder` : ""}${fresh.length ? `; ${people(fresh)} can now see it` : ""}`);
       }
-      return say("not done: `do` is new_folder, move or rename.");
+      return say("not done: `do` is new_folder, move, move_all, rename or clear_empty.");
     } catch (e) {
       if (e instanceof QuotaExceeded) return say("not done: the folder's owner has no room left for it.");
+      if (e instanceof DiskRefused) return say(`not done: the disk refused (${e.reason}).`);
+      if (e instanceof LibraryUnavailable) return say("not done: the folder that holds these files is not available any more.");
       throw e;
     }
-  });
-  return { text: `${done} of ${steps.length} step(s) done.\n${out.join("\n")}`, isError: done === 0 };
+  };
+  for (const [i, s] of steps.entries()) await step(s, i);
+  const number = keepBatch(memberId, batch);
+  return { text: `${done} of ${steps.length} step(s) done.${number ? ` Batch ${number}: call again with undo: "${number}" to take it back.` : ""}\n${out.join("\n")}`, isError: done === 0 };
 }
 
-/** Run one of the three for the member whose turn it is. */
+/** Run one of them for the member whose turn it is. */
 export async function runFileTool(name: string, input: any, ctx: { memberId?: string | null; provider: string; alone: boolean }): Promise<FileToolOutcome> {
   if (!ctx.memberId || !ctx.alone) return { text: `Tool ${name} is unavailable.`, isError: true };
-  if (name === BROWSE_FILES_TOOL) return browse(ctx.memberId, ctx.provider, input);
-  if (name === READ_FILE_TOOL) return read(ctx.memberId, ctx.provider, input);
-  return arrange(ctx.memberId, ctx.provider, input);
+  await upToDate(ownersSeenBy(ctx.memberId));
+  try {
+    if (name === BROWSE_FILES_TOOL) return browse(ctx.memberId, ctx.provider, input);
+    if (name === READ_FILE_TOOL) return await read(ctx.memberId, ctx.provider, input);
+    if (name === DUPLICATE_FILES_TOOL) return await duplicates(ctx.memberId, ctx.provider, input);
+    return await arrange(ctx.memberId, ctx.provider, input);
+  } catch (e) {
+    if (!(e instanceof LibraryUnavailable)) throw e;
+    return { text: "The folder that holds these files is not available right now (a disk unplugged, or a folder moved away). Nothing was changed. Say so.", isError: true };
+  }
 }

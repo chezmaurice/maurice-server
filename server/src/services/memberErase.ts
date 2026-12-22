@@ -56,6 +56,7 @@ import { getAppDir } from "../../lib/appDir";
 import { getDataDir } from "../../data-api/lib/config";
 import db from "../db";
 import { gardensRoot } from "./gardensRoot";
+import { forgetRoot, libraryOf, PRIVATE } from "./libraryDisk";
 import { sweepLiveSockets } from "./roomBus";
 import { corpusCall } from "./mcpClient";
 
@@ -98,6 +99,8 @@ const OWNED: [table: string, column: string][] = [
   ["files", "user_id"],
   // What others added to their shared folders is theirs, and goes with them;
   // what they added to another member's folder is that member's, and stays.
+  ["library_places", "member_id"],
+  ["library_batches", "member_id"],
   ["library_shares", "owner_id"],
   ["library_shares", "member_id"],
   ["note_shares", "owner_id"],
@@ -136,7 +139,8 @@ export interface MauricePurge {
   rows: number;
   /** Image names the removed messages pointed at. */
   images: string[];
-  /** `files.storage` of the removed library files. */
+  /** The removed library files: their id, or the name their bytes had while
+   *  they were kept under opaque ones; then their former contents. */
   files: string[];
   /** Documents of rooms that stay in which the member wrote by hand and
    *  which are still there afterwards: their text may hold words of theirs
@@ -171,7 +175,7 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
 
     // What the disk holds for the rows about to go.
     if (tables.has("files")) {
-      out.files = (d.query(`SELECT storage FROM files WHERE user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage);
+      out.files = (d.query(`SELECT COALESCE(NULLIF(storage, ''), id) AS storage FROM files WHERE user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage);
       if (tables.has("file_versions")) {
         out.files.push(...(d.query(`SELECT v.storage FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage));
       }
@@ -681,6 +685,9 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
   const gardenPath = user.username ? join(gardensRoot(), user.username) : null;
   const corpus = await forgetCorpus(memberId, gardenPath);
 
+  // Where their files are, asked while their row can still say it.
+  const library = libraryOf(memberId);
+
   // 2. maurice.db.
   const purge = purgeMauriceDb(db, memberId, scope);
   // Their sessions and tokens went with the rows: what they were listening on
@@ -710,12 +717,16 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
   }
 
   // 4. The disk.
-  let files = 0;
+  const files = purge.files.length;
   const filesDir = join(appDir, "files");
   for (const storage of purge.files) {
     const p = join(filesDir, storage);
-    if (within(p, filesDir) && existsSync(p)) { rm(p); files++; }
+    if (within(p, filesDir) && existsSync(p)) rm(p);
   }
+  // Their folder, whole. On a place of their own disk it is their documents,
+  // which were there without Maurice: he takes back only what is his.
+  if (library) rm(library.placed ? join(library.root, PRIVATE) : library.root);
+  forgetRoot(memberId);
   const images = removeImages(purge.images);
   const uploads = join(appDir, "uploads");
   for (const f of existsSync(uploads) ? readdirSync(uploads) : []) {

@@ -1,9 +1,36 @@
 # The files library — interface contract
 
-Status: **written on 21 December 2026 on the branch `files-shared`; not released.**
+Status: **written on 21 and 22 December 2026 on the branch `files-shared`; not released.**
 For the apps, and for the clients that will show the library in a system's own
 file browser (Files and the Finder, Android's document picker, the Windows
 Explorer). The rules live in `server/src/services/files.ts`.
+
+## On the disk
+
+A member's library is a folder of plain folders and files, under the names they
+see: `<dataDir>/library/<username>/`. The disk is what counts. The database
+indexes it and holds what a disk cannot say: shares, former contents, authors.
+Without it, the folder is still whole and in order; a member's own archive
+carries the same tree under `files/`.
+
+- `.maurice/` in that folder holds the trash, the former contents and the
+  owner's id. When it is not there, the disk is taken for unplugged: nothing is
+  written (`503 library_unavailable`) and nothing is taken for deleted.
+- The machine's operator can give a member a place of their own disk, open in
+  the Finder: `bun scripts/files-place.ts <username> <folder>`, server stopped.
+  No route does it. That folder is watched; the others are looked at when the
+  server starts and every hour. Its quota is the room the disk has. It is not in
+  the household's archive, and erasing the member leaves their documents there.
+- An item moved or renamed by hand stays the same item (told by its inode and
+  birth time), with its shares and its past. One that is gone is marked missing
+  and dropped from the index after thirty days; no byte is ever removed for it.
+- A file edited in place on the disk moves its `version`, but its former
+  content is not kept: only what is replaced through the server is.
+- Hidden files, links and programs' temporary files are not listed. A code
+  repository or a program's package is one folder, `whole: 1`: moved as it is,
+  never listed inside, nothing put into it.
+- Two items of one folder never bear the same name: the second becomes
+  `name (2)`, and the answer says so. A client uses the name it gets back.
 
 ## Who owns, who sees
 
@@ -36,10 +63,12 @@ An item one may not see answers `404`, like one that does not exist.
 | `GET /trash`, `POST /trash/:id/restore`, `DELETE /trash/:id`, `DELETE /trash` | the owner's; removing from the trash is for good |
 | `POST /:id/share` `{member_id}`, `POST /:id/unshare` `{member_id}` | by the owner; a member may unshare themselves |
 
-`413 quota_exceeded` when the owner's current files would pass their quota.
+| `GET /arrangements`, `POST /arrangements/:id/undo` | what Maurice arranged, a batch per call, and taking one back: `{undone, left}`, `left` naming what has changed since |
+
+`409 disk_refused` when the disk would not do it (a locked file, a name too
+long). `413 quota_exceeded` when the owner's current files would pass their quota.
 A file carries `version`, `content_at` and `updated_at`. Names lose slashes and
-control characters. Two items of one folder may bear the same name: a client
-that writes them on a disk tells them apart itself.
+control characters.
 
 Former contents and the trash are kept thirty days, or less when the owner's
 quota runs out: the oldest go first, and never a current file.
@@ -52,9 +81,11 @@ room. An entry still leaves with whoever put it there.
 
 ## Maurice
 
-Alone with a member who has files, or is shared some, he holds `browse_files`,
-`read_file` (text, Markdown, CSV, PDF with a text layer) and `arrange_files`
-(make folders, move, rename) — `server/src/services/fileTools.ts`. He deletes
-nothing. A move that lets more people see an item is refused until it is asked
+Alone with a member who has files, or is shared some, he holds `browse_files`
+(with an overview by type, year and folder), `read_file` (text, Markdown, CSV,
+PDF with a text layer), `duplicate_files` (same content, compared on the
+machine) and `arrange_files` (make folders, move one or many, rename, send
+empty folders to the trash; each call undone whole for thirty days) —
+`server/src/services/fileTools.ts`. He deletes no file. A move that lets more people see an item is refused until it is asked
 for explicitly. What another member shares or added reaches a provider only on
 that member's own yes to it; Maurice is told that something is withheld.
