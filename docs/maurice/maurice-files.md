@@ -38,9 +38,19 @@ Replacing a file keeps the former content as a version, restorable for thirty da
 
 ## Maurice's hands in it
 
-In a conversation held alone with him, once there is something in the library, Maurice has four tools (`services/fileTools.ts`): `browse_files`, `read_file` (text, and PDFs that hold text), `duplicate_files` (same byte for byte) and `arrange_files` (make folders, move, rename, send empty folders to the trash). He **deletes no file**, says how he means to arrange things and waits for the yes, and a move that would let more people see an item is refused until asked for by name. All he arranged for one request is undone in one go, for thirty days, by asking him or from the app. What another member shares is read by him only when that member agreed to the model's provider; otherwise he is told something is withheld, not what.
+In a conversation held alone with him, once there is something in the library, Maurice has five tools (`services/fileTools.ts`): `browse_files`, `read_file` (text, PDF, Word, Excel, PowerPoint, OpenDocument, and scans and photos, page by page through a model that reads images), `show_file` (hands files over as a card that opens them), `duplicate_files` (same byte for byte) and `arrange_files` (make folders, move, rename, send empty folders to the trash). He **deletes no file**, says how he means to arrange things and waits for the yes, and a move that would let more people see an item is refused until asked for by name. All he arranged for one request is undone in one go, for thirty days, by asking him or from the app. What another member shares is read by him only when that member agreed to the model's provider; otherwise he is told something is withheld, not what.
 
 A turn that works in the files has fourteen tool rounds instead of six, and what he arranged is told to the turns that follow. Tried on 22 December 2026 with the hosted default (DeepSeek V4.1 Flash) on invented papers: filing and undoing held in every run of the last series, reading amounts did in most — an unpaid invoice was overlooked in one run out of four.
+
+## Read once, to be found by what they are
+
+**Off until the member turns it on** (the library's screen, *Maurice reads your documents*; `library_reading`). Each document is then read once by a light model — `file_reading`, Gemma 4 26B on Scaleway — which writes its card: type, title, a line about it, parties, date, words to look for it by (`services/documents/reading.ts`, table `file_readings` with a full-text index). `browse_files` answers from the names and from those cards and texts, so "give me the articles of association" finds `scan0042.pdf`. New and changed documents follow within a minute or so; a moved one is not read again. A scan gives its first three pages to the card and the rest when it is opened, up to forty. At most 500 documents a day per member, under their caps. Turning it off forgets everything kept.
+
+**A folder closed to Maurice** (`folders.private`, its owner's choice): he knows the names in it, at any depth, and reads nothing there, asked or not; what was kept is forgotten, and he does not move anything out of it. The rule holds for everyone the folder is shared with.
+
+Files are parsed in a process of their own (`services/documents/extract.ts`), with limits on size and time. What another member added is read only if they agreed to the provider too.
+
+Tried on 22 December 2026 on six invented documents with mute names: all six rightly told, in five seconds; asked for in a conversation, the right one was handed over each time.
 
 ## Attaching to a chat
 
@@ -48,14 +58,15 @@ A file becomes context through the [[maurice-composer|composer]]: pick a documen
 
 ## Ships vs. exists
 
-Folders, uploads, quota and attaching ship in every app. Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them (`LibraryView.swift`) are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
+Folders, uploads, quota and attaching ship in every app. Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them, the reading switch and the card included (`LibraryView.swift`), are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
 
 ## Gaps & notes
 
 - **No folder kept in step on a computer** for a hosted household: files are reached through the app, or in the member's archive.
 - **A file edited directly on the disk** keeps no former version.
-- **Maurice does not read**, when he goes through the library, photos, scans without text, spreadsheets or word-processor documents. A photo or a scan attached to the conversation itself he does see.
-- **No search inside files** in the library's screen.
+- **Not read:** the old Word and Excel formats (`.doc`, `.xls`), files locked with a password, a PDF whose words are drawn as shapes, and HEIC photos on a hosted household. The screen says how many could not be read, not yet which.
+- **No search** in the library's screen: one asks Maurice.
+- **A dropped file is not filed by itself** yet; one asks for it.
 - **Shared files are not offered in the composer**: only the member's own.
 - **A file on a room's table** leaves with whoever put it there.
 - What Maurice concludes from accounts is to be checked against the papers.

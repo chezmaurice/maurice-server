@@ -226,11 +226,13 @@ Each member has folders and files (5 GB each), in **Settings**: text, images, PD
 - **Real folders:** files are kept on the server's disk in the member's own folders, under their own names; the member archive gives them back as they are. On a server you run yourself, its operator can give a member a folder of their own disk, open in the Finder and followed both ways.
 - **Shared with the household:** a folder, with all it holds, or a file, with members, and with a guest who has the owner among their contacts — the share ends when that contact does. Never from one household to another: two people who each have their own Maurice share where both have an account, one of them as a guest if they like. Those it is shared with read, add, replace, rename and move inside; what is put there belongs to the folder's owner.
 - **Former versions and a trash,** thirty days each.
+- **Found by what they are:** off until you turn it on in the library's screen (*Maurice reads your documents*). He then reads each document once — scans, photos, Word and Excel included — and keeps its text and a short description, so that "give me the articles of association" finds the right scan whatever its name, and hands it over as a card to open. The content of each document goes once to the household's provider. Turning it off forgets what was kept.
+- **A folder closed to Maurice** (its "…" menu): he knows the names of what is in it and reads nothing there, even when asked.
 - **Maurice tidies, on request:** alone with you, he looks through your files and those shared with you, reads them, finds exact copies, proposes an arrangement and, on your yes, makes folders, moves and renames. He deletes no file. One word undoes the whole arrangement, for thirty days. A file another member shares is read by him only if that member agreed to the model's provider.
 
-Sharing, versions, the trash and the undo have their screens in the Apple apps on TestFlight only for now; on the other apps, ask Maurice.
+Sharing, versions, the trash, the undo, the reading switch and the card have their screens in the Apple apps on TestFlight only for now; on the other apps, ask Maurice.
 
-*Gaps:* no folder kept in step on your computer from a hosted household; going through the files, he does not read photos, scans without text, spreadsheets or word-processor documents (a photo attached to the conversation he does see); no search inside files, no drag-and-drop on iOS. Check what Maurice concludes from accounts against the papers.
+*Gaps:* no folder kept in step on your computer from a hosted household; old `.doc` and `.xls` files, files locked with a password, and HEIC photos on a hosted household are not read; a file you drop is not filed by itself; no search field in the library's screen, no drag-and-drop on iOS. Check what Maurice concludes from accounts against the papers.
 
 *Detail:* `files`, `composer`.
 

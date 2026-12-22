@@ -87,6 +87,7 @@ holds no quota or balance. It is a fuse's fuel gauge, not a statement.
 |---|---|
 | `folders` | `id`, `user_id`, `parent_id` (self-FK, nestable), `name`, plus what ties the row to the disk (inode, birth time, `missing_at`), `whole`, the trash |
 | `files` | `id`, `user_id`, `folder_id`, `name`, `kind`, `size_bytes`, `token_estimate`, `version`, `content_at`, `added_by`, plus the same ties to the disk and the trash |
+| `library_reading`, `file_readings` (+ `file_readings_fts`) | who has their documents read; the card and text kept of each, gone with the file, with a folder closed (`folders.private`) or when turned off |
 | `library_shares`, `library_batches`, `library_places` | whom an item is shared with; what Maurice arranged for one request, to undo it; a member's folder on their own disk |
 
 The [[maurice-files|files library]]: rows are an index; the files are real folders under `<dataDir>/library/<username>/`, and the disk is what counts.
