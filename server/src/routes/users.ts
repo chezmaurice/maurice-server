@@ -10,6 +10,7 @@ import {
   getUserPreferences,
   updateUserPreferences,
   getGuestContacts,
+  guestCanReach,
   updateHousehold,
 } from "../services/users";
 import { unreadRoomCount } from "../services/conversations";
@@ -46,6 +47,9 @@ users.get("/", async (c) => {
     const reach = new Set([c.get("userId"), ...getGuestContacts(c.get("userId"))]);
     all = all.filter((u) => reach.has(u.id));
   }
+  // `reachable`: whether the one asking may talk and share files with them,
+  // which a guest's contact list decides.
+  const reachable = (id: string) => guestCanReach(c.get("userId"), id);
   // Standard/guest users get a minimal view
   if (role !== "admin") {
     return c.json(
@@ -56,10 +60,11 @@ users.get("/", async (c) => {
         avatar_url: u.avatar_url,
         has_pin: u.has_pin,
         role: u.role,
+        reachable: reachable(u.id),
       }))
     );
   }
-  return c.json(all);
+  return c.json(all.map((u) => ({ ...u, reachable: reachable(u.id) })));
 });
 
 // ── GET /api/users/me ───────────────────────────────────────────

@@ -17,6 +17,7 @@ const lib = await import("../src/services/files");
 const disk = await import("../src/services/libraryDisk");
 const { listBatches, undoBatch } = await import("../src/services/fileBatches");
 const { runFileTool, fileToolsFor } = await import("../src/services/fileTools");
+const { setGuestContacts, setUserRole } = await import("../src/services/users");
 const { purgeMauriceDb } = await import("../src/services/memberErase");
 const routes = (await import("../src/routes/files")).default;
 const composer = (await import("../src/routes/composer")).default;
@@ -199,12 +200,58 @@ describe("the routes", () => {
     expect((await as(BEN)("/f", { headers: { "If-None-Match": etag } })).status).toBe(200);
   });
 
-  test("sharing is the owner's, and never with a guest", async () => {
+  test("sharing is the owner's, and with a guest only within their reach", async () => {
     const { shared, bill } = accounts();
     expect((await as(BEN)(`/f/${shared.id}/share`, post({ member_id: CLEO }))).status).toBe(404);
     expect((await as(ADA)(`/f/${shared.id}/share`, post({ member_id: GUS }))).status).toBe(400);
     expect((await as(ADA)(`/f/${bill.id}/share`, post({ member_id: CLEO }))).status).toBe(200);
     expect(seen(CLEO)).toEqual(["bill.txt"]);
+  });
+
+  test("a guest sees what a contact shares and nothing else, until the contact ends", async () => {
+    const { shared, secret, bill } = accounts();
+    setGuestContacts(GUS, [ADA]);
+    expect((await as(ADA)(`/f/${shared.id}/share`, post({ member_id: GUS }))).status).toBe(200);
+    expect(seen(GUS)).toEqual(["2026", "Accounts", "bill.txt"]);
+    expect((await as(GUS)(`/f/${secret.id}/raw`)).status).toBe(404);
+    expect((await as(GUS)(`/f/${bill.id}/raw`)).status).toBe(200);
+    // Ben is not one of the guest's contacts, in either direction.
+    const bens = lib.saveFile(BEN, null, "ben.txt", b("b"))!, own = lib.saveFile(GUS, null, "gus.txt", b("g"))!;
+    expect((await as(BEN)(`/f/${bens.id}/share`, post({ member_id: GUS }))).status).toBe(400);
+    expect((await as(GUS)(`/f/${own.id}/share`, post({ member_id: BEN }))).status).toBe(400);
+    expect((await as(GUS)(`/f/${own.id}/share`, post({ member_id: ADA }))).status).toBe(200);
+    // Another contact added changes nothing; the first one removed ends both ways.
+    setGuestContacts(GUS, [ADA, CLEO]);
+    expect(seen(GUS)).toContain("bill.txt");
+    setGuestContacts(GUS, [CLEO]);
+    expect(seen(GUS)).toEqual([]);
+    expect(seen(ADA)).toEqual([]);
+    expect((await as(GUS)(`/f/${bill.id}/raw`)).status).toBe(404);
+    setGuestContacts(GUS, [ADA]);
+    expect(seen(GUS)).toEqual([]);
+    expect(seen(BEN)).toContain("bill.txt");
+  });
+
+  test("a member made a guest keeps only their contacts' shares; a guest made a member keeps them all", () => {
+    const { bill } = accounts();
+    setUserRole(BEN, "guest");
+    setGuestContacts(BEN, [CLEO]);
+    expect(seen(BEN)).toEqual([]);
+    setGuestContacts(GUS, [ADA]);
+    lib.shareItem(ADA, bill.id, GUS);
+    setUserRole(GUS, "standard");
+    setGuestContacts(GUS, []);
+    expect(seen(GUS)).toEqual(["bill.txt"]);
+  });
+
+  test("Maurice asks before he puts something where a guest would see it", async () => {
+    const { shared, secret } = accounts();
+    setGuestContacts(GUS, [ADA]);
+    lib.unshareItem(ADA, shared.id, BEN);
+    lib.shareItem(ADA, shared.id, GUS);
+    const r = await runFileTool("arrange_files", { steps: [{ do: "move", id: secret.id, to: shared.id }] }, { memberId: ADA, provider: "ollama", alone: true });
+    expect(r.text).toContain("not moved");
+    expect(seen(GUS)).not.toContain("diary.txt");
   });
 
   test("content, conflict, and a name that cannot break the header", async () => {

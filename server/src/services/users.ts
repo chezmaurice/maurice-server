@@ -304,10 +304,21 @@ export function setGuestContacts(guestId: string, memberIds: string[]): void {
         db.run(`INSERT OR IGNORE INTO guest_contacts (guest_user_id, member_id) VALUES (?, ?)`, [guestId, m]);
       }
     }
+    endSharesOutOfReach(guestId);
   })();
 }
 
-/** May `actorId` and `targetId` share a conversation? A guest is limited to its
+/** Files shared with a guest, or by them, end with the contact they rested on:
+ *  bringing the contact back does not bring the share back. */
+function endSharesOutOfReach(guestId: string): void {
+  if (!isGuest(guestId)) return;
+  const pairs = db.query(`SELECT DISTINCT owner_id, member_id FROM library_shares WHERE owner_id = ?1 OR member_id = ?1`).all(guestId) as { owner_id: string; member_id: string }[];
+  for (const p of pairs) {
+    if (!guestCanReach(p.owner_id, p.member_id)) db.run(`DELETE FROM library_shares WHERE owner_id = ? AND member_id = ?`, [p.owner_id, p.member_id]);
+  }
+}
+
+/** May `actorId` and `targetId` share a conversation, or files? A guest is limited to its
  *  contacts; enforced both directions (guest → contact, and someone → guest). */
 export function guestCanReach(actorId: string, targetId: string): boolean {
   if (actorId === targetId) return true;

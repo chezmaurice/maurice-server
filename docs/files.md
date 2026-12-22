@@ -1,6 +1,6 @@
 # The files library — interface contract
 
-Status: **written on 21 and 22 December 2026 on the branch `files-shared`; not released.**
+Status: **in the server since 22 December 2026.**
 For the apps, and for the clients that will show the library in a system's own
 file browser (Files and the Finder, Android's document picker, the Windows
 Explorer). The rules live in `server/src/services/files.ts`.
@@ -35,8 +35,9 @@ carries the same tree under `files/`.
 ## Who owns, who sees
 
 - Every folder and file has one owner. An owner shares a folder — with all it
-  holds, now and later — or a single file with members of the household, never
-  with a guest.
+  holds, now and later — or a single file with members of the household. With
+  a guest, only when the two may reach each other (the guest's contacts); when
+  that contact ends, so do the shares between them, for good.
 - Whoever it is shared with reads, adds, replaces, renames and moves inside it.
   They cannot rename or move the shared item itself, move anything out of what
   they see, or move it where others than its present audience would see it.

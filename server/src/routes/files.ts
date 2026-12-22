@@ -7,7 +7,7 @@ import {
 import { listBatches, undoBatch } from "../services/fileBatches";
 import { ownersSeenBy, upToDate } from "../services/libraryWatch";
 import { fileResponse } from "../services/fileResponse";
-import { getUser } from "../services/users";
+import { getUser, guestCanReach } from "../services/users";
 
 // A member's library and what is shared of it (docs/files.md).
 const files = new Hono();
@@ -83,10 +83,11 @@ files.post("/upload", async (c) => {
 });
 
 // ── sharing: a folder or a file, by its owner ────────────────────
+// With a guest too, when the two may reach each other (services/users.ts).
 files.post("/:id/share", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { member_id?: string };
   const target = getUser(String(body.member_id ?? ""));
-  if (!target || target.role === "guest") return c.json({ error: "Unknown member" }, 400);
+  if (!target || !guestCanReach(c.get("userId"), target.id)) return c.json({ error: "Unknown member" }, 400);
   return shareItem(c.get("userId"), c.req.param("id"), target.id) ? c.json({ ok: true }) : missing(c);
 });
 // The owner takes someone out, or a member takes themselves out.
