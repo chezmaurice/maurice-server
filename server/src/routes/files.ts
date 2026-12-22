@@ -2,10 +2,11 @@ import { Hono, type Context } from "hono";
 import {
   libraryView, createFolder, updateFolder, deleteFolder, saveFile, updateFile, deleteFile, openFile,
   replaceContent, listVersions, restoreVersion, listTrash, restoreItem, emptyTrash, shareItem, unshareItem,
-  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced,
+  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced, setPrivate,
 } from "../services/files";
 import { listBatches, undoBatch } from "../services/fileBatches";
 import { ownersSeenBy, upToDate } from "../services/libraryWatch";
+import { forgetClosed, readingState, readWaiting, setReading } from "../services/documents/reading";
 import { fileResponse } from "../services/fileResponse";
 import { getUser, guestCanReach } from "../services/users";
 
@@ -54,6 +55,15 @@ files.post("/arrangements/:id/undo", (c) => {
   return r ? c.json(r) : missing(c);
 });
 
+// ── having one's documents read, to find them by what they are ─────
+files.get("/reading", (c) => c.json(readingState(c.get("userId"))));
+files.put("/reading", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { on?: unknown };
+  if (typeof body.on !== "boolean") return c.json({ error: "on: true or false" }, 400);
+  if (setReading(c.get("userId"), body.on) === "consent") return c.json({ error: "The member has not agreed to this provider", code: "consent_needed" }, 409);
+  return c.json(readingState(c.get("userId")));
+});
+
 // ── folders ──────────────────────────────────────────────────────
 files.post("/folder", async (c) => {
   const { parent_id, name } = await c.req.json().catch(() => ({}));
@@ -68,6 +78,15 @@ files.patch("/folder/:id", async (c) => {
   if ("parent_id" in body) patch.parent_id = body.parent_id ?? null;
   const f = updateFolder(c.get("userId"), c.req.param("id"), patch);
   return f ? c.json(f) : missing(c);
+});
+// PUT { private }: Maurice knows the names in it and reads nothing of it. Its owner's to say.
+files.put("/folder/:id/private", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { private?: unknown };
+  if (typeof body.private !== "boolean") return c.json({ error: "private: true or false" }, 400);
+  const f = setPrivate(c.get("userId"), c.req.param("id"), body.private);
+  if (!f) return missing(c);
+  if (body.private) forgetClosed(c.get("userId")); else void readWaiting();
+  return c.json(f);
 });
 files.delete("/folder/:id", (c) => (deleteFolder(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 

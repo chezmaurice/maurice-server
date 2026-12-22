@@ -410,6 +410,47 @@ db.run(`
     dir       TEXT NOT NULL UNIQUE
   )
 `);
+// A folder whose contents Maurice does not read: he knows the names, no more.
+try { db.run(`ALTER TABLE folders ADD COLUMN private INTEGER NOT NULL DEFAULT 0`); } catch {}
+// Who has their documents read, and what is kept of each (services/documents/
+// reading.ts). No row in the first: nothing is read.
+db.run(`
+  CREATE TABLE IF NOT EXISTS library_reading (
+    member_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    since     TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS file_readings (
+    rowid      INTEGER PRIMARY KEY,
+    file_id    TEXT NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE,
+    version    INTEGER NOT NULL,
+    status     TEXT NOT NULL CHECK (status IN ('read', 'failed', 'skipped')),
+    reader     INTEGER NOT NULL,
+    type       TEXT NOT NULL DEFAULT '',
+    title      TEXT NOT NULL DEFAULT '',
+    about      TEXT NOT NULL DEFAULT '',
+    parties    TEXT NOT NULL DEFAULT '',
+    date       TEXT,
+    keywords   TEXT NOT NULL DEFAULT '',
+    text       TEXT NOT NULL DEFAULT '',
+    pages      INTEGER NOT NULL DEFAULT 0,
+    pages_read INTEGER NOT NULL DEFAULT 0,
+    tries      INTEGER NOT NULL DEFAULT 1,
+    read_at    TEXT NOT NULL
+  )
+`);
+db.run(`
+  CREATE VIRTUAL TABLE IF NOT EXISTS file_readings_fts USING fts5(
+    title, type, about, parties, keywords, text,
+    content='file_readings', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2'
+  )
+`);
+for (const [when, does] of [
+  ["ai AFTER INSERT", "INSERT INTO file_readings_fts(rowid, title, type, about, parties, keywords, text) VALUES (new.rowid, new.title, new.type, new.about, new.parties, new.keywords, new.text);"],
+  ["ad AFTER DELETE", "INSERT INTO file_readings_fts(file_readings_fts, rowid, title, type, about, parties, keywords, text) VALUES ('delete', old.rowid, old.title, old.type, old.about, old.parties, old.keywords, old.text);"],
+  ["au AFTER UPDATE", "INSERT INTO file_readings_fts(file_readings_fts, rowid, title, type, about, parties, keywords, text) VALUES ('delete', old.rowid, old.title, old.type, old.about, old.parties, old.keywords, old.text); INSERT INTO file_readings_fts(rowid, title, type, about, parties, keywords, text) VALUES (new.rowid, new.title, new.type, new.about, new.parties, new.keywords, new.text);"],
+]) db.run(`CREATE TRIGGER IF NOT EXISTS file_readings_fts_${when} ON file_readings BEGIN ${does} END`);
 // What Maurice moved and renamed at a member's request, one row per batch,
 // for it to be undone (services/fileBatches.ts).
 db.run(`

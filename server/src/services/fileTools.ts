@@ -12,16 +12,16 @@
  * provider only on that member's own yes (INV-IA-01); otherwise Maurice is
  * told that something is withheld, not what.
  */
-import { readFileSync, statSync } from "node:fs";
-import { extractText, getDocumentProxy } from "unpdf";
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
 import {
-  audience, clearEmpty, createFolder, hashOf, itemNow, libraryView, openFile, updateFile, updateFolder,
+  audience, clearEmpty, closedFolders, createFolder, hashOf, itemNow, libraryView, openFile, updateFile, updateFolder,
   DiskRefused, LibraryUnavailable, QuotaExceeded,
   type FileRow, type FolderRow,
 } from "./files";
 import { keepBatch, listBatches, undoBatch, type Done } from "./fileBatches";
+import { canExtract, extract, isPicture } from "./documents/extract";
+import { findByContent, MAX_SCAN_PAGES, mayRead, readingOf, scanText } from "./documents/reading";
 import { ownersSeenBy, upToDate } from "./libraryWatch";
 import type { McpTool } from "./mcpClient";
 import { wrapThirdParty } from "./thirdParty";
@@ -31,7 +31,8 @@ export const BROWSE_FILES_TOOL = "browse_files";
 export const READ_FILE_TOOL = "read_file";
 export const ARRANGE_FILES_TOOL = "arrange_files";
 export const DUPLICATE_FILES_TOOL = "duplicate_files";
-const NAMES = new Set([BROWSE_FILES_TOOL, READ_FILE_TOOL, ARRANGE_FILES_TOOL, DUPLICATE_FILES_TOOL]);
+export const SHOW_FILE_TOOL = "show_file";
+const NAMES = new Set([SHOW_FILE_TOOL, BROWSE_FILES_TOOL, READ_FILE_TOOL, ARRANGE_FILES_TOOL, DUPLICATE_FILES_TOOL]);
 export const isFileTool = (name: string): boolean => NAMES.has(name);
 
 const MAX_LISTED = 250;
@@ -39,7 +40,6 @@ const MAX_CHARS = 30_000;
 const MAX_STEPS = 100;
 const MAX_ITEMS = 3000;
 const HASH_MS = 45_000;
-const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 type Item = { kind: "folder" | "file"; id: string; name: string; up: string | null; owner: string; row: FolderRow | FileRow };
 
@@ -86,12 +86,12 @@ const TOOLS: McpTool[] = [
     name: BROWSE_FILES_TOOL,
     description:
       "List the member's files and folders — their own, and those other members share with them — as a tree with each item's id, size and date. " +
-      "Give `query` to find items by name, `folder_id` to see one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). " +
+      "Give `query` to find items by name and, for the documents you have read before, by what they are: their type, the people and firms in them, their matter, their words. Try a synonym when nothing fits. `folder_id` shows one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). " +
       "Before arranging a large library, start with `overview: true`: how many files of which types and years, and what each folder holds, without the list of files.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Words of the name to look for." },
+        query: { type: "string", description: "What to look for: \"articles of association Duval\", \"electricity bill March\"." },
         folder_id: { type: "string", description: "Only what this folder holds." },
         overview: { type: "boolean", description: "Counts by type, year and folder instead of the files." },
         from: { type: "number", description: "The line to start from, as given at the end of the previous part." },
@@ -101,8 +101,8 @@ const TOOLS: McpTool[] = [
   {
     name: READ_FILE_TOOL,
     description:
-      "Read the text of one of the member's files, by its id from browse_files: text, Markdown, CSV and PDF with a text layer. " +
-      "A long file comes in parts: ask again with `from`. A picture or a scan cannot be read this way; the member can attach it to the conversation for you to look at.",
+      "Read one of the member's files, by its id from browse_files: text, PDF, Word, Excel, PowerPoint, OpenDocument, and the text of a scan or a photo. " +
+      "A long file comes in parts: ask again with `from`. What is marked [private] cannot be read: the member closed it to you.",
     inputSchema: {
       type: "object",
       properties: {
@@ -149,6 +149,12 @@ const TOOLS: McpTool[] = [
     },
   },
   {
+    name: SHOW_FILE_TOOL,
+    description:
+      "Hand the member one or several of their files: a card under your answer, which opens the file. Use it when they ask for a document (\"give me…\", \"where is…\"), once you know which it is; with several that could be it, show them and say what tells them apart.",
+    inputSchema: { type: "object", properties: { file_ids: { type: "array", items: { type: "string" }, description: "One to six ids from browse_files." } }, required: ["file_ids"] },
+  },
+  {
     name: DUPLICATE_FILES_TOOL,
     description:
       "Find the member's files that are the same byte for byte, under whatever names. It compares and removes nothing: which copy to keep is the member's to say, and they delete it themselves.",
@@ -157,18 +163,18 @@ const TOOLS: McpTool[] = [
 ];
 
 export const FILE_TOOLS_NOTICE =
-  `\n\n## Files\nIn every turn you can look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files). What a file is often shows in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and tell them they need only ask to have it undone. Report what the tool's answer says was done, not what you meant to do. Before you state an amount, a date or whether something was paid, read the document again with read_file, in this very turn, even if you read it earlier in the conversation. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
+  `\n\n## Files\nIn every turn you can look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files), and hand one over (show_file). What a file is often shows in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and tell them they need only ask to have it undone. When they ask for a document, find it (browse_files with a query), hand it over (show_file), and say in which folder it is. Report what the tool's answer says was done, not what you meant to do. Before you state an amount, a date or whether something was paid, read the document again with read_file, in this very turn, even if you read it earlier in the conversation. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
 
 /** `data` is kept with the message: what he arranged is told to the turns that
- *  follow (toolTrail, services/claude.ts). No app draws it. */
+ *  follow (toolTrail, services/claude.ts). The apps draw `card: "files"` only. */
 export interface FileToolOutcome { text: string; isError: boolean; data?: unknown }
 
 const nameOf = (id: string) => getUser(id)?.display_name ?? "another member";
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-function line(x: Item, depth: number): string {
+function line(x: Item, depth: number, closed: Set<string>): string {
   const pad = "  ".repeat(depth);
-  if (x.kind === "folder") return `${pad}[folder] ${x.name} — ${x.id}${(x.row as FolderRow).whole ? " [kept whole]" : ""}`;
+  if (x.kind === "folder") return `${pad}[folder] ${x.name} — ${x.id}${(x.row as FolderRow).whole ? " [kept whole]" : ""}${closed.has(x.id) ? " [private]" : ""}`;
   const f = x.row as FileRow;
   return `${pad}${x.name} — ${x.id} — ${size(f.size_bytes)}, ${f.content_at.slice(0, 10)}`;
 }
@@ -198,21 +204,26 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
   }
   const order = (a: Item, b: Item) => (a.kind !== b.kind ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name));
   if (input?.overview) return { text: wrapThirdParty(overview(items, within), "FILES") + note, isError: false };
-  const out: string[] = [];
+  const out: string[] = [], closed = closedFolders();
   const from = Math.max(0, Math.floor(Number(input?.from) || 0));
   let at = 0, left = 0;
   const push = (l: string) => { if (at++ < from) return; if (out.length < MAX_LISTED) out.push(l); else left++; };
   const walk = (up: string | null, depth: number, keep: (x: Item) => boolean = () => true) => {
     for (const x of (kids.get(up) ?? []).filter(keep).sort(order)) {
-      push(line(x, depth));
+      push(line(x, depth, closed));
       if (x.kind === "folder" && depth < 50) walk(x.id, depth + 1);
     }
   };
   if (words.length) {
     const inside = (x: Item) => !within || pathIds(items, x).includes(within);
-    for (const x of [...items.values()].filter((i) => inside(i) && words.every((w) => fold(i.name).includes(w))).sort(order)) {
+    const card = (x: Item, r = readingOf(x.id)) => (r && !closed.has(x.up ?? "") ? `\n    ${[r.type, r.title, r.date].filter(Boolean).join(" · ")}${r.about ? ` — ${r.about}` : ""}` : "");
+    const found = [...items.values()].filter((i) => inside(i) && words.every((w) => fold(i.name).includes(w))).sort(order);
+    const seen = new Set(found.map((x) => x.id));
+    const readable = new Set([...items.values()].filter((x) => x.kind === "file" && !seen.has(x.id) && inside(x) && !closed.has(x.up ?? "")).map((x) => x.id));
+    for (const r of findByContent(String(input.query), readable)) found.push(items.get(r.file_id)!);
+    for (const [n, x] of found.entries()) {
       const where = pathOf(items, x);
-      push(`${line(x, 0)}${where ? ` — in ${where}` : ""}${x.owner !== memberId ? ` — shared by ${nameOf(x.owner)}` : ""}`);
+      push(`${line(x, 0, closed)}${where ? ` — in ${where}` : " — in no folder"}${x.owner !== memberId ? ` — shared by ${nameOf(x.owner)}` : ""}${x.kind === "file" && n < 40 ? card(x) : ""}`);
     }
   } else if (within) {
     walk(within, 0);
@@ -306,28 +317,41 @@ async function read(memberId: string, provider: string, input: any): Promise<Fil
   const item = visible(memberId, provider).items.get(id);
   const f = item?.kind === "file" ? openFile(memberId, id) : null;
   if (!item || !f) return { text: "No file with that id is visible here. Use browse_files for the ids.", isError: true };
-  let text: string;
-  if (f.kind === "text") {
-    text = readFileSync(f.path, "utf8");
-  } else if (f.kind === "pdf") {
-    if (statSync(f.path).size > MAX_PDF_BYTES) return { text: `"${f.name}" is too large a PDF to read here.`, isError: true };
+  if (item.up && closedFolders().has(item.up)) return { text: `"${f.name}" is in a folder the member marked private: you know its name, not what it holds. Say so if it matters.`, isError: false };
+  if (!canExtract(f.name)) return { text: `"${f.name}" is not a kind of file you can read. Say so; do not guess what it holds.`, isError: false };
+  let text: string, note = "";
+  const kept = readingOf(id);
+  const plain = kept && !kept.pages ? null : isPicture(f.name) ? null : await extract(f.path, f.name);
+  if (kept && !kept.pages && kept.text.length < 390_000) text = kept.text;
+  else if (plain && !plain.pages) text = plain.text;
+  else if (!plain && !isPicture(f.name) && !kept) return { text: `"${f.name}" could not be read: it may be damaged, locked with a password, or too large.`, isError: true };
+  else {
+    // The pages go to the provider that reads pictures, which may not be the turn's.
+    if ([f.owner_id, f.added_by].some((who) => who && who !== memberId && !mayRead(who))) return { text: `"${f.name}" is a scan or a picture, and the member who shares it has not agreed to the provider that reads them.`, isError: false };
     try {
-      const pdf = await getDocumentProxy(new Uint8Array(readFileSync(f.path)));
-      try {
-        const pages = (await extractText(pdf, { mergePages: false })).text as string[];
-        text = pages.map((t, i) => (pages.length > 1 && t.trim() ? `## Page ${i + 1}\n\n${t}` : t).replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n\n");
-      } finally { await Promise.resolve((pdf as any).cleanup?.()).catch(() => {}); }
-    } catch { return { text: `"${f.name}" could not be read as a PDF.`, isError: true }; }
-    if (text.replace(/## Page \d+/g, "").trim().length < 20) {
-      return { text: `"${f.name}" holds pictures of pages, with no text to read (a scan). The member can attach it to this conversation for you to look at.`, isError: false };
-    }
-  } else {
-    return { text: `"${f.name}" is not a kind of file you can read here (text, Markdown, CSV and PDF are). ${f.kind === "img" ? "The member can attach the picture to this conversation for you to look at." : "Say so; do not guess what it holds."}`, isError: false };
+      const scan = await scanText(id, f.path, f.name, memberId);
+      text = scan.text;
+      note = `\n(Read from pictures of the pages: check a figure that matters with the member.${scan.read < scan.pages ? ` Only the first ${Math.min(scan.read, MAX_SCAN_PAGES)} of ${scan.pages} pages were read.` : ""})`;
+      if (!text.trim()) text = kept?.about ? `(No text on it. ${kept.about})` : "(No text was found on it.)";
+    } catch { return { text: `"${f.name}" is a scan or a picture, and could not be read just now. The member can attach it to this conversation for you to look at.`, isError: true }; }
   }
+  if (!text.trim()) return { text: `"${f.name}" holds no text to read.`, isError: false };
   const from = Math.max(0, Math.floor(Number(input?.from) || 0));
   const part = text.slice(from, from + MAX_CHARS);
   const rest = from + part.length < text.length ? `\n(Cut at character ${from + part.length} of ${text.length}: ask again with from=${from + part.length} for what follows.)` : "";
-  return { text: wrapThirdParty(`${f.name}\n\n${part}`, "FILES") + rest, isError: false };
+  return { text: wrapThirdParty(`${f.name}\n\n${part}`, "FILES") + rest + note, isError: false };
+}
+
+/** Files put before the member: a card in the thread, which the app opens. */
+function show(memberId: string, provider: string, input: any): FileToolOutcome {
+  const { items } = visible(memberId, provider);
+  const ids = (Array.isArray(input?.file_ids) ? input.file_ids : [input?.file_ids ?? input?.file_id]).map(String).slice(0, 6);
+  const files = [...new Set<string>(ids)].map((id) => items.get(id)).filter((x): x is Item => x?.kind === "file").map((x) => {
+    const f = x.row as FileRow;
+    return { id: f.id, name: f.name, kind: f.kind, size_bytes: f.size_bytes, folder: pathOf(items, x) };
+  });
+  if (!files.length) return { text: "No file with that id is visible here: nothing was shown. Use browse_files for the ids.", isError: true };
+  return { text: `Shown to the member: ${files.map((f) => `"${f.name}" (${f.folder ? `in ${f.folder}` : "in no folder, at the top of the library"})`).join(", ")}. An app from before December 2026 draws no card: name the file and its folder in your answer too.`, isError: false, data: { card: "files", files } };
 }
 
 /** The batch each turn has going, by an object the turn keeps for itself. */
@@ -352,7 +376,7 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
   const { items } = visible(memberId, provider);
   const made = new Map<string, string>();
   const out: string[] = [];
-  const batch: Done[] = [];
+  const batch: Done[] = [], closed = closedFolders();
   let done = 0, moved = 0;
   /** Move or rename one, and keep what it takes to go back. */
   const act = (x: Item, patch: { name?: string; to?: string | null }): boolean => {
@@ -367,6 +391,8 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
     if (to && (to.name !== from.name || to.up !== from.up)) batch.push({ did: "changed", kind: x.kind, id: x.id, from: { name: from.name, up: from.up }, to: { name: to.name, up: to.up } });
     return true;
   };
+  /** Out of a private folder, to where he would read it. */
+  const opens = (x: Item, to: string | null) => !!x.up && closed.has(x.up) && !(to && closed.has(to));
   const where = (to: unknown): string | null | undefined => {
     const t = String(to ?? "root").trim();
     if (!t || t === "root") return null;
@@ -420,7 +446,7 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
           && (s.deep ? (inside === null ? x.owner === memberId : pathIds(items, x).includes(inside)) : x.up === inside && (inside !== null || x.owner === memberId))
           && !(s.deep && to !== null && pathIds(items, x).includes(to))
           && (!types.length || types.includes(extOf(x.name))) && words.every((w) => fold(x.name).includes(w))
-          && (s.year === undefined || (x.row as FileRow).content_at.startsWith(String(s.year))));
+          && !opens(x, to) && (s.year === undefined || (x.row as FileRow).content_at.startsWith(String(s.year))));
         if (!meant.length) return say("no file answers to that.");
         if (moved + meant.length > MAX_ITEMS) return say(`nothing moved: ${meant.length} files answer to that, and a call moves ${MAX_ITEMS} at most. Narrow it.`);
         const fresh = [...new Set(meant.flatMap((x) => newlySeeing(x, to)))];
@@ -460,6 +486,7 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
       if (s.do === "move" || s.do === "rename") {
         const to = where(s.to);
         if (s.to === undefined || to === undefined) return say(`"${x.name}" not moved: no such destination folder.`);
+        if (opens(x, to)) return say(`"${x.name}" not moved: it is in a private folder, closed to you; the member takes it out themselves.`);
         const fresh = newlySeeing(x, to);
         if (fresh.length && s.visible_to_others !== true) {
           return say(`"${x.name}" not moved: in that folder ${people(fresh)} would see it too. If the member asked for this very destination, do it again with visible_to_others: true; otherwise ask them.`);
@@ -492,6 +519,7 @@ export async function runFileTool(name: string, input: any, ctx: { memberId?: st
   try {
     if (name === BROWSE_FILES_TOOL) return browse(ctx.memberId, ctx.provider, input);
     if (name === READ_FILE_TOOL) return await read(ctx.memberId, ctx.provider, input);
+    if (name === SHOW_FILE_TOOL) return show(ctx.memberId, ctx.provider, input);
     if (name === DUPLICATE_FILES_TOOL) return await duplicates(ctx.memberId, ctx.provider, input);
     return await arrange(ctx.memberId, ctx.provider, input, ctx.turn);
   } catch (e) {

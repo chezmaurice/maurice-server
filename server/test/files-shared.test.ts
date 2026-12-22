@@ -288,7 +288,7 @@ describe("Maurice in the files", () => {
   test("has the tools only where there is something, and never in a room", async () => {
     expect(fileToolsFor(BEN)).toEqual([]);
     accounts();
-    expect(fileToolsFor(BEN).map((t) => t.name)).toEqual(["browse_files", "read_file", "arrange_files", "duplicate_files"]);
+    expect(fileToolsFor(BEN).map((t) => t.name)).toEqual(["browse_files", "read_file", "arrange_files", "show_file", "duplicate_files"]);
     expect((await run(BEN, "browse_files", {}, "ollama", false)).isError).toBe(true);
   });
 

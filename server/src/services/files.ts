@@ -48,6 +48,8 @@ export interface FolderRow {
   /** 1 for a folder that is one thing — a program's own, a code repository:
    *  what it holds is not listed, and nothing goes into it. */
   whole: number;
+  /** 1 for a folder Maurice does not read: nor what lies below it. */
+  private: number;
 }
 export interface FileRow {
   id: string; folder_id: string | null; name: string; kind: string;
@@ -66,7 +68,7 @@ type Full<T> = T & {
 };
 type FullFile = Full<FileRow> & { storage: string; mtime: number | null; hash: string | null };
 
-const FOLDER_COLS = `id, parent_id, name, whole, created_at, COALESCE(updated_at, created_at) AS updated_at`;
+const FOLDER_COLS = `id, parent_id, name, whole, private, created_at, COALESCE(updated_at, created_at) AS updated_at`;
 const FILE_COLS = `id, folder_id, name, kind, size_bytes, token_estimate, created_at, version,
   COALESCE(content_at, created_at) AS content_at, COALESCE(updated_at, created_at) AS updated_at`;
 const FOLDER_FULL = `${FOLDER_COLS}, parent_id AS up, user_id, added_by, trashed_at, ino, missing_at`;
@@ -750,6 +752,22 @@ export function unshareItem(actorId: string, id: string, memberId: string): bool
   return db.query(`SELECT 1 FROM library_shares WHERE item_id = ? AND member_id = ? AND (owner_id = ? OR member_id = ?)`).get(id, memberId, actorId, actorId)
     ? (db.run(`DELETE FROM library_shares WHERE item_id = ? AND member_id = ?`, [id, memberId]), true)
     : false;
+}
+
+// ── What Maurice does not read ──────────────────────────────────
+
+/** Its owner marks a folder private, or no longer. */
+export function setPrivate(ownerId: string, id: string, is: boolean): FolderRow | null {
+  if (!live(ownerId, "folder", id)?.owner) return null;
+  db.run(`UPDATE folders SET private = ?, updated_at = datetime('now') WHERE id = ?`, [is ? 1 : 0, id]);
+  return publicFolder(id);
+}
+
+/** The folders marked private and all those below them: an owner's, or everyone's. */
+export function closedFolders(ownerId?: string): Set<string> {
+  return new Set((db.query(
+    `WITH RECURSIVE p(id) AS (SELECT id FROM folders WHERE private = 1 AND (?1 IS NULL OR user_id = ?1) UNION SELECT f.id FROM folders f JOIN p ON f.parent_id = p.id) SELECT id FROM p`,
+  ).all(ownerId ?? null) as { id: string }[]).map((r) => r.id));
 }
 
 // ── What was done by hand ───────────────────────────────────────

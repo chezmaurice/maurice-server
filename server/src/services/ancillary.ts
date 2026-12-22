@@ -214,6 +214,11 @@ export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
   { id: "attachment_vision", side: "tools", tier: "light", label: "Scanned attachments",
     blurb: "Reading a scanned PDF or a photo attached to a mail, page by page, when a member asks for it.",
     needs: "tools/email", prefer: ["gemma-4-26b-a4b-it", "qwen3.6-35b-a3b", "qwen3.5-397b-a17b"] },
+  // One card a document, from its text or its pages: it must read images. Gemma
+  // for the same reasons as the line above.
+  { id: "file_reading", side: "server", tier: "light", label: "The files library, read",
+    blurb: "Reading each document of a member's library once, scans included, when they have turned that on — to find it by what it is.",
+    prefer: ["gemma-4-26b-a4b-it", "qwen3.6-35b-a3b"] },
   { id: "book_classification", side: "tools", tier: "standard", label: "Book classification", blurb: "Front matter, body, back matter — which chapters count.", needs: "tools/calibre" },
 ];
 

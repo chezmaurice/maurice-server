@@ -101,6 +101,7 @@ const OWNED: [table: string, column: string][] = [
   // what they added to another member's folder is that member's, and stays.
   ["library_places", "member_id"],
   ["library_batches", "member_id"],
+  ["library_reading", "member_id"],
   ["library_shares", "owner_id"],
   ["library_shares", "member_id"],
   ["note_shares", "owner_id"],
