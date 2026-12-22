@@ -32,7 +32,7 @@ Each member has a **5 GB quota**, applied (`413 quota_exceeded`); former content
 
 ## Shared with the household
 
-An owner shares a folder — with all it holds, now and later — or one file with members of the household, never with a guest. Whoever it is shared with reads, adds, replaces, renames and moves inside it. What is put in a shared folder belongs to the folder's owner from then on, counts in their quota, and stays when its author leaves. The owner deletes anything; another member, a file they added. A share ends when either side ends it. **Shares do not cross households**: two people who each have their own Maurice share files in a household where both are members.
+An owner shares a folder — with all it holds, now and later — or one file with members of the household. With a **guest**, only when the two may reach each other ([[maurice-households-rooms]]): the guest sees what is shared and nothing else of the library, and when the contact ends, or the guest is removed, the shares between the two end for good. The app's sharing sheet marks a guest as one. Whoever it is shared with reads, adds, replaces, renames and moves inside it. What is put in a shared folder belongs to the folder's owner from then on, counts in their quota, and stays when its author leaves. The owner deletes anything; another member, a file they added. A share ends when either side ends it. **Shares do not cross households**: two people who each have their own Maurice share files in a household where both have an account, as a member or as a guest.
 
 Replacing a file keeps the former content as a version, restorable for thirty days. Deleting sends to the trash, for thirty days.
 
