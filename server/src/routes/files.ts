@@ -2,11 +2,10 @@ import { Hono, type Context } from "hono";
 import {
   libraryView, createFolder, updateFolder, deleteFolder, saveFile, updateFile, deleteFile, openFile,
   replaceContent, listVersions, restoreVersion, listTrash, restoreItem, emptyTrash, shareItem, unshareItem,
-  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced, setPrivate,
+  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced,
 } from "../services/files";
 import { listBatches, undoBatch } from "../services/fileBatches";
 import { ownersSeenBy, upToDate } from "../services/libraryWatch";
-import { forgetClosed, readingState, readWaiting, setReading } from "../services/documents/reading";
 import { fileResponse } from "../services/fileResponse";
 import { getUser, guestCanReach } from "../services/users";
 
@@ -53,15 +52,6 @@ files.get("/arrangements", (c) => c.json({ arrangements: listBatches(c.get("user
 files.post("/arrangements/:id/undo", (c) => {
   const r = undoBatch(c.get("userId"), c.req.param("id"));
   return r ? c.json(r) : missing(c);
-});
-
-// ── having one's documents read, to find them by what they are ─────
-files.get("/reading", (c) => c.json(readingState(c.get("userId"))));
-files.put("/reading", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { on?: unknown };
-  if (typeof body.on !== "boolean") return c.json({ error: "on: true or false" }, 400);
-  if (setReading(c.get("userId"), body.on) === "consent") return c.json({ error: "The member has not agreed to this provider", code: "consent_needed" }, 409);
-  return c.json(readingState(c.get("userId")));
 });
 
 // ── folders ──────────────────────────────────────────────────────

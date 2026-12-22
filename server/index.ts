@@ -43,7 +43,6 @@ import auth from "./src/routes/auth";
 import users from "./src/routes/users";
 import files from "./src/routes/files";
 import { sweepLibrary } from "./src/services/files";
-import { readWaiting } from "./src/services/documents/reading";
 import { lookAtAll, startLibraryWatch } from "./src/services/libraryWatch";
 import conversations from "./src/routes/conversations";
 import conversationDocuments from "./src/routes/conversationDocuments";
@@ -302,8 +301,6 @@ scheduleConversationSummaries();
   sweep();
   startLibraryWatch();
   setInterval(() => { sweep(); void lookAtAll(); }, 3600_000).unref?.();
-  // Documents to read, where a member has turned that on: new ones within the minute.
-  setInterval(() => void readWaiting(), 60_000).unref?.();
 }
 // The files library's trash and former contents, past their thirty days.
 {

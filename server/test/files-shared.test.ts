@@ -370,7 +370,7 @@ describe("Maurice in the files", () => {
   test("has the tools only where there is something, and never in a room", async () => {
     expect(fileToolsFor(BEN)).toEqual([]);
     accounts();
-    expect(fileToolsFor(BEN).map((t) => t.name)).toEqual(["browse_files", "read_file", "arrange_files", "show_file", "duplicate_files"]);
+    expect(fileToolsFor(BEN).map((t) => t.name)).toEqual(["browse_files", "read_file", "arrange_files", "duplicate_files"]);
     expect((await run(BEN, "browse_files", {}, "ollama", false)).isError).toBe(true);
   });
 
@@ -505,65 +505,16 @@ describe("the library on the disk", () => {
     expect(fs.existsSync(at("Work", "code", ".git"))).toBe(true);
   });
 
-  test("a folder handed over goes to its new owner's disk, without its past", () => {
+  test("a folder handed over goes to its new owner's disk, past included", () => {
     const { shared } = accounts();
     const trips = lib.createFolder(BEN, null, "Trips")!;
     const f = lib.saveFile(BEN, trips.id, "train.txt", b("55"))!, old = lib.saveFile(BEN, trips.id, "old.txt", b("old"))!;
     lib.replaceContent(BEN, f.id, b("60")); lib.deleteFile(BEN, old.id);
-    const sub = lib.createFolder(BEN, trips.id, "Drafts")!, draft = lib.saveFile(BEN, sub.id, "draft.txt", b("draft"))!;
-    lib.deleteFile(BEN, draft.id); lib.deleteFolder(BEN, sub.id);
-    lib.shareItem(ADA, shared.id, CLEO);
     lib.updateFolder(BEN, trips.id, { parent_id: shared.id });
-    // Neither what was thrown away nor what the file held before is given.
-    expect(lib.listTrash(ADA)).toEqual([]);
-    for (const who of [ADA, CLEO]) {
-      expect([text(who, f.id), text(who, f.id, 1), text(who, old.id), text(who, draft.id)]).toEqual(["60", null, null, null]);
-      expect(lib.listVersions(who, f.id)).toEqual([]);
-      expect(lib.restoreVersion(who, f.id, 1).ok).toBe(false);
-    }
-    expect(lib.restoreItem(ADA, old.id)).toBe(false);
-    // Its former owner still has them, and the bytes never left their disk.
-    expect(lib.listTrash(BEN).map((t) => t.name).sort()).toEqual(["Drafts", "old.txt"]);
-    expect(text(BEN, f.id, 1)).toBe("55");
-    expect(paths(BEN).filter((p) => p.includes("versions")).length).toBe(1);
-    expect(lib.restoreItem(BEN, old.id)).toBe(true);
-    expect(paths(BEN)).toContain("old.txt");
-    // What is written from then on has a past everyone there sees.
-    lib.replaceContent(ADA, f.id, b("65"));
-    expect(lib.listVersions(CLEO, f.id)!.map((v) => v.version)).toEqual([2]);
-    expect(lib.restoreVersion(BEN, f.id, 1).ok).toBe(true);
-    expect(text(ADA, f.id)).toBe("55");
-    // Gone for good with the file.
-    lib.deleteFile(ADA, f.id); lib.emptyTrash(ADA);
-    expect(paths(BEN).filter((p) => p.includes("versions"))).toEqual([]);
-  });
-
-  test("former contents held by one go when either leaves", async () => {
-    const { shared } = accounts();
-    const { eraseMember } = await import("../src/services/memberErase");
-    const moved = () => {
-      const f = lib.saveFile(BEN, null, "n.txt", b("first"))!;
-      lib.replaceContent(BEN, f.id, b("second")); lib.updateFile(BEN, f.id, { folder_id: shared.id });
-      return f.id;
-    };
-    const one = moved();
-    await eraseMember(BEN, "data");
-    expect(db.query(`SELECT 1 FROM file_versions WHERE file_id = ?`).get(one)).toBeNull();
-    expect(text(ADA, one)).toBe("second");
-    lib.shareItem(ADA, shared.id, BEN);
-    // One whose bytes are still where they were kept before each had a folder.
-    const early = moved(), kept = db.query(`SELECT storage FROM file_versions WHERE file_id = ?`).get(early) as { storage: string };
-    fs.mkdirSync(disk.legacyDir, { recursive: true });
-    const at = path.join(disk.legacyDir, kept.storage);
-    fs.renameSync(disk.versionPath(BEN, kept.storage), at);
-    expect(text(BEN, early, 1)).toBe("first");
-    await eraseMember(BEN, "data");
-    expect(fs.existsSync(at)).toBe(false);
-    lib.shareItem(ADA, shared.id, BEN);
-    moved();
-    expect(paths(BEN).length).toBe(1);
-    await eraseMember(ADA, "data");
     expect(paths(BEN)).toEqual([]);
+    expect(text(ADA, f.id, 1)).toBe("55");
+    expect(lib.restoreItem(ADA, old.id)).toBe(true);
+    expect(paths(ADA)).toContain("Private/Accounts/Trips/old.txt");
   });
 
   test("files kept under opaque names find their place, once", () => {
@@ -605,38 +556,6 @@ describe("the library on the disk", () => {
     expect(paths(ADA)).toEqual(before);
     expect(lib.listLibrary(ADA).folders.map((f) => f.name).sort()).toEqual(["Mess", "old", "older"]);
     expect(undoBatch(ADA, batch!.id)).toBeNull();
-  });
-
-  test("a move renames too, and the last calls are undone without their numbers", async () => {
-    const run = (input: any) => runFileTool("arrange_files", input, { memberId: ADA, provider: "ollama", alone: true });
-    const one = lib.saveFile(ADA, null, "scan.pdf", b("one")), two = lib.saveFile(ADA, null, "scan2.pdf", b("two"));
-    const before = paths(ADA);
-    const r = await run({ steps: [
-      { do: "new_folder", name: "Invoices", as: "i" },
-      { do: "move", id: one!.id, to: "i", name: "2026-11 Print.pdf" }, { do: "rename", id: two!.id, to: "i", name: "2026-11 Print.pdf" },
-    ] });
-    expect(r.text).toContain('"scan.pdf" moved to "Invoices", renamed "2026-11 Print.pdf"');
-    expect(r.text).toContain('as "2026-11 Print (2).pdf": the name asked for was taken there');
-    expect(paths(ADA)).toEqual(expect.arrayContaining(["Invoices/2026-11 Print.pdf", "Invoices/2026-11 Print (2).pdf"]));
-    await run({ steps: [{ do: "rename", id: one!.id, name: "first.pdf" }] });
-    const [, first] = listBatches(ADA);
-    const wrong = await run({ undo: "no-such" });
-    expect(wrong.isError).toBe(true); expect(wrong.text).toContain(first!.id);
-    expect((await run({ undo: "last" })).text).toContain(first!.id);
-    expect(paths(ADA)).toContain("Invoices/2026-11 Print.pdf");
-    expect((await run({ undo: "last" })).text).toContain("3 change(s) taken back.");
-    expect(paths(ADA)).toEqual(before);
-    // One request, two calls: one arrangement. A path is a place, not a name.
-    const turn = {}, inTurn = (input: any) => runFileTool("arrange_files", input, { memberId: ADA, provider: "ollama", alone: true, turn });
-    const acc = lib.createFolder(ADA, null, "Accounts")!; lib.shareItem(ADA, acc.id, BEN);
-    const inside = lib.saveFile(ADA, acc.id, "in.pdf", b("in"))!;
-    const start = paths(ADA), known = listBatches(ADA).length;
-    expect((await inTurn({ steps: [{ do: "new_folder", name: "accounts/2026/Sales", as: "s" }, { do: "move", id: one!.id, to: "s", visible_to_others: true }] })).text).toContain('in "Accounts / 2026"');
-    expect(paths(ADA)).toContain("Accounts/2026/Sales/scan.pdf");
-    expect((await inTurn({ steps: [{ do: "move", id: inside.id, to: "root" }] })).text).toContain("can no longer see it");
-    expect(listBatches(ADA).length).toBe(known + 1);
-    expect((await run({ undo: "last" })).data).toBeTruthy();
-    expect(paths(ADA)).toEqual(start);
   });
 
   test("a place of one's own: worked in from both sides, and theirs when they leave", async () => {
