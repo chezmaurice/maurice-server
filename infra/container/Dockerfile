@@ -188,7 +188,12 @@ RUN cd /app/server && bun install --frozen-lockfile \
 # the whole of the web tier — no dev server, no process per member. Building
 # here rather than at boot keeps the first request fast and the image honest
 # about what it ships.
-RUN cd /app/web && WEB_SSR=1 npm run build
+# The engine must not look older than its sources: scripts/start-web.sh would
+# rebuild it at every start, and the container's account cannot write there.
+# Same files as its test; an image that would fail it is not made.
+RUN cd /app/web && WEB_SSR=1 npm run build \
+ && newer="$(find src themes astro.config.mjs package.json -newer dist/server/entry.mjs -print -quit)" \
+ && if [ -n "$newer" ]; then echo "web/$newer is dated after the engine built from it" >&2; exit 1; fi
 
 # MAURICE_GARDEN_PROFILE=public mirrors what infra/installer/build.sh does for a
 # public .pkg: the garden tool exposes its note tools only.

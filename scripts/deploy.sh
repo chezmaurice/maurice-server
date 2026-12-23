@@ -133,7 +133,11 @@ else
   fi
   CTX="$(mktemp -d)"
   trap 'rm -rf "$CTX"' EXIT
-  git -C "$REPO" archive HEAD | tar -x -C "$CTX"
+  # -m: the files are dated now, not by the commit. A commit dated later than
+  # the build made every source look newer than the engine built from it, and
+  # scripts/start-web.sh then rebuilt at every start — which a container's
+  # account may not do, so the site never came up.
+  git -C "$REPO" archive HEAD | tar -x -m -C "$CTX"
   "$REPO/scripts/build-info.sh" "$TAG"
   cp "$REPO/server/build-info.json" "$CTX/server/build-info.json"
   docker build -f "$CTX/infra/container/Dockerfile" --target production \
