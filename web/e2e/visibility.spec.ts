@@ -76,15 +76,11 @@ test.describe("another member", () => {
     expect(await forged.text()).not.toContain('id="dev-toolbar"');
   });
 
-  test("gets only public entries from the search index", async () => {
-    // Not a document navigation, so the proxy lets it through as an asset —
-    // the engine must not hand drafts and private notes to a non-owner.
+  test("is refused this garden's search index, however it is asked for", async () => {
+    // Decided on the path (services/enginePaths.ts): not saying "navigation",
+    // or claiming to be the owner, opens nothing.
     const r = await api("mei", `${G}/search-index.json`, { headers: { accept: "application/json", "x-maurice-owner": "1" } });
-    expect(r.status).toBe(200);
-    const text = await r.text();
-    expect(text).toContain("Kansai journal");
-    expect(text).not.toContain("Draft packing list");
-    expect(text).not.toContain("Secret budget");
+    expect(r.status).toBe(403);
   });
 
   test("does not see an unpublished resource of this garden", async () => {
