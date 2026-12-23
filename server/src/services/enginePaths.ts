@@ -10,6 +10,8 @@
 // The Host header is the other thing the engine trusts as it comes. It is
 // forwarded only when it reads as a host name, with or without a port.
 
+import { posix } from "node:path";
+
 /** The path as the engine would route it: decoded once, slashes collapsed. */
 function routed(pathname: string): string {
   let p = pathname;
@@ -24,6 +26,21 @@ function routed(pathname: string): string {
  *  already taken off). */
 export function isEngineInternal(pathname: string): boolean {
   return /^\/_(image|server-islands|actions)(\/|$)/.test(routed(pathname));
+}
+
+/** True for a garden's picture. The server answers those itself, off disk, at
+ *  /images/<member>/…, where the rule about who sees them is; the engine is
+ *  asked for none, whichever garden the request names. Read as a file server
+ *  would find it: decoded until nothing changes, `.` and `..` resolved.
+ *  `pathname` as the engine would receive it. */
+export function isGardenPicture(pathname: string): boolean {
+  let p = pathname;
+  for (let i = 0; i < 5; i++) {
+    const next = routed(p);
+    if (next === p) break;
+    p = next;
+  }
+  return /^\/images(\/|$)/.test(posix.normalize(`/${p}`));
 }
 
 /** A Host header the engine may be handed: a name or an address, an optional
@@ -52,11 +69,12 @@ export function isEngineAsset(pathname: string): boolean {
 }
 
 /** What the page of a shared note may pull from its owner's garden: the
- *  engine's files, and the pictures the page shows. Never another page, a
- *  listing, the search index or any other data of that garden. `pathname` with
- *  the /g/<member> prefix taken off. */
+ *  engine's files, and the owner's face. Never another page, a listing, the
+ *  search index or any other data of that garden. Its pictures are asked at
+ *  /images/<member>/…, the one route that decides who sees them
+ *  (server/index.ts). `pathname` with the /g/<member> prefix taken off. */
 export function isSharedReaderAsset(pathname: string): boolean {
   const p = routed(pathname);
   if (p.includes("/../") || p.endsWith("/..")) return false;
-  return isEngineAsset(p) || /^\/(images|avatars)\/.+/.test(p);
+  return isEngineAsset(p) || /^\/avatars\/.+/.test(p);
 }

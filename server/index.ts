@@ -1,5 +1,5 @@
 import { LiveDictation, liveDictationStatus } from "./src/services/liveDictation";
-import { isEngineInternal, isPlainHost, isEngineAsset, isSharedReaderAsset } from "./src/services/enginePaths";
+import { isEngineInternal, isGardenPicture, isPlainHost, isEngineAsset, isSharedReaderAsset } from "./src/services/enginePaths";
 import { readFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { resolve, join, extname } from "node:path";
 import { gardensRoot } from "./src/services/gardensRoot";
@@ -1060,6 +1060,8 @@ app.notFound(async (c) => {
   // header that is not a host name, never reach the engine
   // (services/enginePaths.ts).
   if (isEngineInternal(target.pathname)) return c.text("Not found", 404);
+  // Nor a picture: /images/<member>/… above is where those are answered.
+  if (isGardenPicture(target.pathname)) return c.text("Not found", 404);
   if (!isPlainHost(c.req.header("host"))) return c.text("Bad request", 400);
 
   // Owner mode for the engine: the session user is this garden's owner. The

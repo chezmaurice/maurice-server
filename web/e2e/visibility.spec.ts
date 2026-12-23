@@ -4,7 +4,8 @@
  * anonymous visitor see nothing. This is the proxy's contract and, after
  * phase 1, the engine's `owner` mode.
  */
-import { test, expect, api } from "./helpers";
+import { test, expect, api, notes, noteFile } from "./helpers";
+import { writeFileSync } from "node:fs";
 
 const G = "/g/theo";
 
@@ -49,6 +50,23 @@ test.describe("another member", () => {
     const res = await page.goto(`${G}/notes/shared-with-mei`);
     expect(res?.status()).toBe(200);
     expect(await res!.text()).toContain("SHARED-MARKER-9902");
+  });
+
+  test("sees the covers of a shared note, and the page asks nothing it is refused", async ({ as }) => {
+    const before = notes.read("shared-with-mei");
+    const cover = "/images/theo/resources/books/en-the-makioka-sisters.jpg";
+    writeFileSync(noteFile("shared-with-mei"), `${before}\n![cover](${cover})\n`);
+    try {
+      const page = await as("mei");
+      const refused: string[] = [];
+      page.on("response", (r) => { if (r.status() === 403) refused.push(r.url()); });
+      const loaded = page.waitForResponse((r) => r.url().endsWith(cover));
+      await page.goto(`${G}/notes/shared-with-mei`, { waitUntil: "networkidle" });
+      expect((await loaded).status()).toBe(200);
+      expect(refused).toEqual([]);
+    } finally {
+      writeFileSync(noteFile("shared-with-mei"), before);
+    }
   });
 
   test("is refused everything else in that garden", async () => {
