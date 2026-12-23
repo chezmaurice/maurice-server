@@ -25,6 +25,14 @@ import { runInGarden } from "@app/lib/garden-context";
 // illustration was broken in a member's garden.
 const SKIP = /^\/(@|_astro\/|\.astro\/|src\/|node_modules\/|api\/|\.well-known\/)/;
 
+// A garden's own pictures, `/images/<member>/…`. Behind the server they are a
+// route of its own at the root (server/index.ts), read off disk, with its own
+// rule about who may see them: prefixed, they were asked of the engine, whose
+// build carries no note art, and answered 404. Only behind the server: public
+// pages built under a prefix (`GARDEN_BASE=/@<member>`) carry their pictures
+// with them, under that prefix.
+const SERVED_IMAGES = /^\/images\//;
+
 // The active theme when none is chosen (no ?theme / cookie / THEME env). The
 // internal "default" theme is the hidden view-base, not a user-facing look —
 // fresh gardens land on a real garden theme.
@@ -52,6 +60,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   const req = ctx.request.headers;
   const member = req.get("x-maurice-garden") || process.env.GARDEN || "demo";
   const BASE = (req.get("x-maurice-base") ?? process.env.GARDEN_BASE ?? "").replace(/\/+$/, "");
+  const served = req.get("x-maurice-base") !== null;
   const owner = req.get("x-maurice-owner") === "1" || process.env.GARDEN_OWNER === "1";
   const shared = req.get("x-maurice-shared") === "1";
   ctx.locals.member = member;
@@ -111,9 +120,10 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   if (!BASE || !isHtml) return res;
 
   // A root-absolute URL that should stay as-is: protocol-relative, already
-  // based, or a Vite/Astro dev internal.
+  // based, a Vite/Astro dev internal, or a route of the server's own.
   const based = (url: string) =>
-    url.startsWith("//") || url === BASE || url.startsWith(BASE + "/") || SKIP.test(url);
+    url.startsWith("//") || url === BASE || url.startsWith(BASE + "/") || SKIP.test(url) ||
+    (served && SERVED_IMAGES.test(url));
 
   const html = await res.text();
   const rewritten = html

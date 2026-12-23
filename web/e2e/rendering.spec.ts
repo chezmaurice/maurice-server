@@ -3,7 +3,7 @@
  * Wikilinks resolve under the member's base; images load; the search index
  * knows the entry. This is the reference the server build must match.
  */
-import { test, expect, api, garden, state } from "./helpers";
+import { test, expect, api, garden, noteFile, state } from "./helpers";
 import { join } from "node:path";
 import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 
@@ -111,6 +111,31 @@ test("the note image (/api/images/…) loads under /g/<member>/", async ({ as })
   const r = await page.request.get(src);
   expect(r.status(), `GET ${src}`).toBe(200);
   expect(r.headers()["content-type"]).toContain("png");
+});
+
+// The addresses a rendered page carries, not the ones we would write by hand:
+// `/images/<member>/…` used to be prefixed with /g/<member> on its way out and
+// asked of the engine, which has no note art.
+test("the pictures a note's page points at load: body and banner, added after the build", async ({ as }) => {
+  const page = await as("theo");
+  const art = join(garden(), "images", "notes");
+  const added = ["pictured-body.jpg", "pictured-banner.jpg"].map((f) => join(art, f));
+  const note = noteFile("pictured");
+  for (const f of added) writeFileSync(f, readFileSync(join(art, "kansai-journal.jpg")));
+  writeFileSync(note, `---\ntitle: Pictured\ndate: 2024-09-01\nflags: [public, moc]\nlocale: en\nimage: /images/theo/notes/pictured-banner.jpg\n---\n\n![pictured](/images/theo/notes/pictured-body.jpg)\n`);
+  try {
+    const html = await (await page.goto(`${G}/notes/pictured`))!.text();
+    const body = html.match(/<img[^>]*\bsrc="([^"]*pictured-body\.jpg)"/)?.[1];
+    const banner = html.match(/url\((?:&#39;|&quot;|['"])?([^"')&]*pictured-banner\.jpg)/)?.[1];
+    for (const src of [body, banner]) {
+      expect(src).toBeTruthy();
+      const r = await page.request.get(src!);
+      expect(r.status(), `GET ${src}`).toBe(200);
+      expect(r.headers()["content-type"], src).toContain("image");
+    }
+  } finally {
+    for (const f of [note, ...added]) unlinkSync(f);
+  }
 });
 
 // The MOC-card script turns a paragraph that mixes prose and a wiki-link into

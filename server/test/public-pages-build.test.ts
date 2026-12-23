@@ -83,7 +83,7 @@ beforeAll(() => {
     `---\ntitle: ZQMAPTITLE\ndescription: ZQMAPDESC\ndate: 2026-10-01\nflags:\n  - moc\nimage: /images/anna/notes/zq-map-art.jpg\nlocale: fr\n---\n[[note-publique]]\n\n[[note-secrete]]\n`);
   // A published map of content with a private note under it.
   write("anna", "notes/fr/carte-publique.md",
-    `---\ntitle: Carte publique\ndate: 2026-10-01\nflags:\n  - public\n  - moc\nlocale: fr\n---\nZQPUBMAP\n\n[[note-publique]]\n\n[[enfant-prive]]\n\n[[quelqu-un-fiche]]\n`);
+    `---\ntitle: Carte publique\ndate: 2026-10-01\nflags:\n  - public\n  - moc\nimage: /images/anna/notes/pub-map-art.jpg\nlocale: fr\n---\nZQPUBMAP\n\n[[note-publique]]\n\n[[enfant-prive]]\n\n[[quelqu-un-fiche]]\n`);
   write("anna", "notes/fr/enfant-prive.md",
     `---\ntitle: ZQCHILDTITLE\ndescription: ZQCHILDDESC\ndate: 2026-10-02\nflags: []\nparent: carte-publique\nlocale: fr\n---\nTexte.\n`);
   write("anna", "notes/fr/note-secrete.md",
@@ -118,6 +118,7 @@ beforeAll(() => {
     `---\ntitle: Quelqu'un\nresource_collection: people\nresource_id: quelqu-un\ndate: '2026-10-07'\ntags: []\nlocale: fr\nstatus: pending\nmeta:\n  opened: false\n---\nZQPERSON\n`);
   write("anna", "images/notes/zq-note-art.jpg", JPG);
   write("anna", "images/notes/zq-map-art.jpg", JPG);
+  write("anna", "images/notes/pub-map-art.jpg", JPG);
   write("anna", "images/notes/zq-enc-art.jpg", JPG);
   write("bob", "images/notes/zq-bob-private.jpg", JPG);
   write("anna", "images/resources/books/fr-zq-draft.jpg", JPG);
@@ -229,6 +230,11 @@ describe.skipIf(!canBuild)("a published build holds nothing private", () => {
       expect(note).toMatch(/<meta property="og:description" content="ZQPUBNOTE, et un renvoi vers [^"]*">/);
       expect(note).toMatch(/<meta property="og:image" content="https:\/\/foyer\.example\/@anna\/avatars\/[^"]+">/);
       expect(note).toContain('<meta name="twitter:card" content="summary">');
+      // A published map's banner is under the member's prefix, and in the build:
+      // there is no server route behind these pages to answer /images/….
+      const map = fs.readFileSync(resolvePublicFile("/@anna/fr/notes/carte-publique")!, "utf-8");
+      expect(map).toContain("url(/@anna/images/anna/notes/pub-map-art.jpg)");
+      expect(resolvePublicFile("/@anna/images/anna/notes/pub-map-art.jpg")).toBeTruthy();
     } finally {
       for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
       Object.assign(process.env, saved);
