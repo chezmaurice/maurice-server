@@ -1,6 +1,6 @@
 ---
 title: The site
-date: '2026-12-14'
+date: '2026-12-23'
 flags: []
 locale: en
 description: 'The Astro renderer: per-request theme engine, content collections, wiki-links,
@@ -130,6 +130,12 @@ means an image added after the build appears at once, like everything else in a
 member's notes. The `garden-image-links` symlinks now matter only to the static
 publish.
 
+This route is the only one (23 December 2026). The page's middleware leaves
+`/images/…` without the `/g/<member>` prefix it gives other addresses — with it,
+note pictures answered 404 — and the server asks the engine for no garden
+picture, whichever garden the request names. A member's public pages, which have
+no server route behind them, keep the prefix and carry their pictures.
+
 Who sees what: the images in your own notes entirely, another member's only under
 `resources/` — cover art is public-facing metadata, a note's illustration is
 not. `/api/images/<name>` (the data dir) is what Maurice writes into a note
@@ -177,7 +183,7 @@ Since 17 October 2026 a member can clone their own notes from `https://<househol
 ## Gaps & notes
 
 - **Two kinds of pages have no content security policy yet.** Calibre-Web is another program behind the proxy, with inline scripts of its own; a member's published pages are files built ahead of time, which cannot carry a per-response nonce. The garden pages have theirs (above), and the pages the server writes itself a stricter one ([[maurice-server]]).
-- **Still open from the 5 November 2026 audit:** a share cannot be revoked and comes back if a new note takes the old slug; `/g/<member>/` lets non-navigation requests through to the engine (the fiches list has no owner check).
+- **Still open from the 5 November 2026 audit:** a share comes back if a new note takes the old slug.
 - **Writing back is new.** A note renamed in the vault keeps none of its shares (they are stored under the note's name in the database, not in the file), exactly as when it is renamed on disk; changing `public:` in a note's frontmatter publishes or unpublishes it. The apps' *Clone my notes* text still says read-only until their next release.
 - **Not yet tried on the devices.** `git clone`, `git pull` and `git push` are tested end to end (`server/test/git-clone.test.ts`, clients asking for either protocol). Obsidian Git on iPad runs isomorphic-git, which speaks v0/v1, the protocol served, but it is untested on a device; Working Copy likewise.
 

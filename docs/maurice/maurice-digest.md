@@ -27,10 +27,10 @@ covers:
   maurice-households-rooms: '2026-12-22'
   maurice-knowledge: '2026-12-17'
   maurice-personas-hats: '2026-09-19'
-  maurice-server: '2026-12-21'
+  maurice-server: '2026-12-23'
   maurice-shared-gardens: '2026-11-29'
   maurice-tools: '2026-12-14'
-  maurice-web-garden: '2026-12-14'
+  maurice-web-garden: '2026-12-23'
 ---
 
 # Maurice — the digest
