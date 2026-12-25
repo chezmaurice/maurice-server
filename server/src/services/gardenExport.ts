@@ -7,6 +7,7 @@
  *   _maurice/highlights/books/<slug>.md     a book's highlights, linked to its entry
  *   _maurice/highlights/articles/<slug>.md  an article's highlights, likewise
  *   _maurice/reading/progress.jsonl         where each book was left
+ *   _maurice/reading/days.jsonl             the days of reading, book by book
  *   _maurice/reading/archived.jsonl         the entries taken off the shelf
  *   _maurice/domains/<slug>.md              a domain the member made: Maurice's
  *                                           brief, its instructions, its context,
@@ -244,6 +245,18 @@ async function reading(files: Files, life: Database, memberId: string, tables: S
     }
     if (lines.length) files.set("reading/progress.jsonl", lines.join("\n") + "\n");
   }
+  if (tables.has("reading_days")) {
+    const rows = life.query(
+      `SELECT book_id, day, from_chapter, to_chapter FROM reading_days WHERE member_id = ? ORDER BY day, book_id`,
+    ).all(memberId) as any[];
+    const titles = new Map<number, string | null>();
+    const lines: string[] = [];
+    for (const r of rows) {
+      if (!titles.has(r.book_id)) titles.set(r.book_id, (await deps.book(r.book_id).catch(() => null))?.title ?? null);
+      lines.push(line({ day: r.day, book_id: r.book_id, title: titles.get(r.book_id), from_chapter: r.from_chapter, to_chapter: r.to_chapter }));
+    }
+    if (lines.length) files.set("reading/days.jsonl", lines.join("\n") + "\n");
+  }
   if (tables.has("shelf_archive")) {
     const rows = life.query(
       `SELECT entry_id, archived_at FROM shelf_archive WHERE member_id = ? ORDER BY entry_id`,
@@ -444,6 +457,7 @@ ses commits sont signés « Maurice (export) ».
 - \`highlights/books/\` et \`highlights/articles/\` : vos surlignages, un fichier
   par livre ou par article, liés à sa fiche quand elle existe ;
 - \`reading/progress.jsonl\` : où vous en êtes dans chaque livre ;
+- \`reading/days.jsonl\` : vos jours de lecture, livre par livre ;
 - \`reading/archived.jsonl\` : les entrées que vous avez archivées ;
 - \`domains/\` : vos domaines, un fichier chacun — le brief de Maurice, les
   consignes, le contexte, les conversations et le courrier qui y sont rangés.
@@ -465,6 +479,7 @@ commits are signed "Maurice (export)".
 - \`highlights/books/\` and \`highlights/articles/\`: your highlights, one file per
   book or article, linked to its entry when there is one;
 - \`reading/progress.jsonl\`: where you are in each book;
+- \`reading/days.jsonl\`: the days you read, book by book;
 - \`reading/archived.jsonl\`: the entries you archived;
 - \`domains/\`: your domains, one file each — Maurice's brief, the
   instructions, the context, the conversations and mail filed in them. The

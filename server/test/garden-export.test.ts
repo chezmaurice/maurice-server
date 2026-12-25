@@ -52,6 +52,7 @@ function lifeDb(): Database {
     CREATE TABLE IF NOT EXISTS article_highlights (id INTEGER PRIMARY KEY AUTOINCREMENT, member_id TEXT NOT NULL DEFAULT '',
       locale TEXT NOT NULL, slug TEXT NOT NULL, quote TEXT NOT NULL, note TEXT, color TEXT NOT NULL DEFAULT 'yellow',
       start_offset INTEGER, end_offset INTEGER, view TEXT NOT NULL DEFAULT 'full', created_at TEXT NOT NULL DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS reading_days (member_id TEXT NOT NULL, book_id INTEGER NOT NULL, day TEXT NOT NULL, from_chapter INTEGER NOT NULL, to_chapter INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS reading_progress (member_id TEXT NOT NULL DEFAULT '', book_id INTEGER NOT NULL,
       chapter_index INTEGER NOT NULL, chapter_slug TEXT NOT NULL, view TEXT NOT NULL DEFAULT 'summary',
       enabled INTEGER NOT NULL DEFAULT 0, position REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -103,6 +104,7 @@ beforeAll(() => {
   life.run(`INSERT INTO article_highlights (member_id, locale, slug, quote) VALUES (?, 'fr', 'burkina', 'ben-article-quote')`, [B]);
   life.run(`INSERT INTO reading_progress (member_id, book_id, chapter_index, chapter_slug, position, updated_at) VALUES (?, 7, 2, 'chapter-2', 0.5, '2026-09-22 08:00:00')`, [A]);
   life.run(`INSERT INTO reading_progress (member_id, book_id, chapter_index, chapter_slug, position) VALUES (?, 99, 1, 'ben-chapter', 0.1)`, [B]);
+  life.run(`INSERT INTO reading_days VALUES (?, 7, '2026-09-21', 1, 1), (?, 7, '2026-09-22', 1, 2), (?, 99, '2026-09-22', 1, 1)`, [A, A, B]);
   life.run(`INSERT INTO shelf_archive (member_id, entry_id, archived_at) VALUES (?, 'articles/fr/zebra', '2026-09-01 00:00:00'), (?, 'articles/fr/aardvark', '2026-09-02 00:00:00')`, [A, A]);
   life.run(`INSERT INTO shelf_archive (member_id, entry_id) VALUES (?, 'articles/fr/ben-archived')`, [B]);
   life.close();
@@ -142,6 +144,11 @@ describe("the export", () => {
     expect(progress).toBe(
       `{"book_id":7,"title":"Being You","chapter_index":2,"chapter_slug":"chapter-2","view":"summary","enabled":false,"position":0.5,"updated_at":"2026-09-22T08:00:00Z"}\n`,
     );
+    const days = fs.readFileSync(path.join(ADA, "_maurice", "reading", "days.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(days).toEqual([
+      { day: "2026-09-21", book_id: 7, title: "Being You", from_chapter: 1, to_chapter: 1 },
+      { day: "2026-09-22", book_id: 7, title: "Being You", from_chapter: 1, to_chapter: 2 },
+    ]);
     const archived = fs.readFileSync(path.join(ADA, "_maurice", "reading", "archived.jsonl"), "utf8").trim().split("\n");
     expect(archived.map((l) => JSON.parse(l).entry_id)).toEqual(["articles/fr/aardvark", "articles/fr/zebra"]);
 

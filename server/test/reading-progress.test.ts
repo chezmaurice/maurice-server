@@ -111,3 +111,66 @@ test("reset forgets the book entirely", () => {
   // different answers, and only the delete can say the first.
   expect(svc.getReadingProgress("erin", 9)).toBeNull();
 });
+
+// ── The days of reading ─────────────────────────────────────────
+
+const life = (sql: string, args: any[] = []) => {
+  const db = new Database(DB);
+  try { db.run(sql, args); } finally { db.close(); }
+};
+const today = new Date().toISOString().slice(0, 10);
+
+test("a day of reading is one row per book, from where it began to where it stopped", () => {
+  svc.updateReadingProgress("fay", 7, 3, "0004-Three", "full", 10);
+  svc.updateReadingProgress("fay", 7, 5, "0006-Five", "full", 20);
+  svc.updateReadingProgress("fay", 8, 1, "0002-One", "summary", 0);
+  const days = svc.readingDays("fay", 7);
+  expect(days.length).toBe(1);
+  expect(days[0]).toMatchObject({ from_chapter: 3, to_chapter: 5, position: 20, view: "full" });
+  expect(Math.abs(Date.parse(days[0]!.day) - Date.parse(today))).toBeLessThanOrEqual(86_400_000);
+  expect(svc.readingDays("fay").length).toBe(2);
+  expect(svc.readingDays("gus")).toEqual([]);
+});
+
+test("another day is another row, starting where the book was left", () => {
+  svc.updateReadingProgress("hal", 7, 3, "0004-Three", "full", 0);
+  life(`UPDATE reading_days SET day = '2026-01-05' WHERE member_id = 'hal'`);
+  svc.updateReadingProgress("hal", 7, 6, "0007-Six", "full", 0);
+  expect(svc.readingDays("hal", 7).map((d) => [d.from_chapter, d.to_chapter])).toEqual([[3, 3], [3, 6]]);
+});
+
+test("pausing, resuming and a paused book are not reading", () => {
+  svc.setReadingTracking("ivy", 7, false);
+  svc.updateReadingProgress("ivy", 7, 9, "0010-Nine", "full", 0);
+  svc.setReadingTracking("ivy", 7, true);
+  expect(svc.readingDays("ivy")).toEqual([]);
+  svc.updateReadingProgress("ivy", 7, 2, "0003-Two", "full", 0);
+  // Nothing was read before the pause: the day begins at the chapter opened.
+  expect(svc.readingDays("ivy", 7)).toMatchObject([{ from_chapter: 2, to_chapter: 2 }]);
+});
+
+test("what another process writes counts, at its own date", () => {
+  svc.getReadingProgress("jon", 7); // the service has opened the file once
+  life(`INSERT INTO reading_progress (member_id, book_id, chapter_index, chapter_slug, view, enabled, updated_at)
+        VALUES ('jon', 7, 4, '0005-Four', 'full', 1, '2026-02-03 21:00:00')`);
+  expect(svc.readingDays("jon")).toMatchObject([{ day: "2026-02-03", to_chapter: 4, last_at: "2026-02-03 21:00:00" }]);
+});
+
+test("forgetting a book forgets its days, and no one else's", () => {
+  svc.updateReadingProgress("kim", 7, 1, "0002-One", "full", 0);
+  svc.updateReadingProgress("kim", 8, 1, "0002-One", "full", 0);
+  svc.clearReadingProgress("kim", 7);
+  expect(svc.readingDays("kim").map((d) => d.book_id)).toEqual([8]);
+  expect(svc.readingDays("fay", 7).length).toBe(1);
+});
+
+test("a member's erasure takes the days with the rest", async () => {
+  const { purgeDataDb } = await import("../src/services/memberErase");
+  svc.updateReadingProgress("lou", 7, 1, "0002-One", "full", 0);
+  const db = new Database(DB);
+  purgeDataDb(db, "lou");
+  db.close();
+  expect(svc.readingDays("lou")).toEqual([]);
+  expect(svc.getReadingProgress("lou", 7)).toBeNull();
+  expect(svc.readingDays("kim").length).toBe(1);
+});

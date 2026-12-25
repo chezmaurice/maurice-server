@@ -52,6 +52,7 @@ function getDb(): Database {
     // Fractional scroll position (0–1) within the current chapter+view.
     try { db.exec("ALTER TABLE reading_progress ADD COLUMN position REAL NOT NULL DEFAULT 0"); } catch {}
     migrateProgressKey(db);
+    ensureReadingDays(db);
   }
   return db;
 }
@@ -109,6 +110,52 @@ function migrateProgressKey(db: Database): void {
     try { db.exec("ROLLBACK"); } catch {}
     console.error("[bookmarks] reading_progress migration failed, left as it was:", e);
   }
+}
+
+/**
+ * reading_days: one row per member, book and day of reading (UTC, like every
+ * date here), because reading_progress keeps only the last position and so
+ * cannot tell a book read over six weeks from one opened once.
+ *
+ * Written by triggers rather than by `updateReadingProgress`: the calibre tool
+ * writes reading_progress too, from its own process, and what Maurice records
+ * on the member's word is reading like any other. Pausing or resuming touches
+ * `enabled` alone and is not a day of reading; a paused book is never moved.
+ *
+ * `from_chapter` is where the day began: where the book had been left, or, on
+ * the first day, the first chapter opened. The day is the row's own date, not
+ * today's: a member's archive brought back is not a day of reading. Forgetting a book forgets its days.
+ */
+function ensureReadingDays(db: Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS reading_days (
+      member_id TEXT NOT NULL,
+      book_id INTEGER NOT NULL,
+      day TEXT NOT NULL,
+      from_chapter INTEGER NOT NULL,
+      to_chapter INTEGER NOT NULL,
+      position REAL NOT NULL DEFAULT 0,
+      view TEXT NOT NULL DEFAULT 'full',
+      first_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (member_id, book_id, day)
+    )
+  `);
+  const record = (from: string) => `
+      INSERT INTO reading_days (member_id, book_id, day, from_chapter, to_chapter, position, view, first_at, last_at)
+      VALUES (NEW.member_id, NEW.book_id, date(NEW.updated_at), ${from}, NEW.chapter_index, NEW.position, NEW.view, NEW.updated_at, NEW.updated_at)
+      ON CONFLICT(member_id, book_id, day) DO UPDATE SET
+        to_chapter = excluded.to_chapter, position = excluded.position,
+        view = excluded.view, last_at = excluded.last_at;`;
+  const read = "NEW.enabled = 1 AND NEW.member_id != '' AND NEW.chapter_index >= 0 AND NEW.chapter_slug != '' AND date(NEW.updated_at) IS NOT NULL";
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS reading_days_insert AFTER INSERT ON reading_progress
+    WHEN ${read} BEGIN ${record("NEW.chapter_index")} END;
+    CREATE TRIGGER IF NOT EXISTS reading_days_update AFTER UPDATE OF chapter_index, chapter_slug, position ON reading_progress
+    WHEN ${read} BEGIN ${record("CASE WHEN OLD.chapter_index >= 0 THEN OLD.chapter_index ELSE NEW.chapter_index END")} END;
+    CREATE TRIGGER IF NOT EXISTS reading_days_forget AFTER DELETE ON reading_progress
+    BEGIN DELETE FROM reading_days WHERE member_id = OLD.member_id AND book_id = OLD.book_id; END;
+  `);
 }
 
 export interface Bookmark {
@@ -183,6 +230,26 @@ export function getReadingProgress(memberId: string, bookId: number): ReadingPro
   return getDb()
     .query("SELECT * FROM reading_progress WHERE member_id = ? AND book_id = ?")
     .get(memberId, bookId) as ReadingProgress | null;
+}
+
+export interface ReadingDay {
+  book_id: number;
+  day: string;
+  from_chapter: number;
+  to_chapter: number;
+  position: number;
+  view: string;
+  first_at: string;
+  last_at: string;
+}
+
+/** The days a member read, oldest first; of one book when `bookId` is given. */
+export function readingDays(memberId: string, bookId?: number): ReadingDay[] {
+  const cols = "book_id, day, from_chapter, to_chapter, position, view, first_at, last_at";
+  return (bookId === undefined
+    ? getDb().query(`SELECT ${cols} FROM reading_days WHERE member_id = ? ORDER BY day, book_id`).all(memberId)
+    : getDb().query(`SELECT ${cols} FROM reading_days WHERE member_id = ? AND book_id = ? ORDER BY day`).all(memberId, bookId)
+  ) as ReadingDay[];
 }
 
 /**
