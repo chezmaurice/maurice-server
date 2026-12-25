@@ -360,6 +360,30 @@ class CorpusMCPServer:
                     },
                 ),
                 Tool(
+                    name="map_themes",
+                    description=(
+                        "Place the caller's whole history on two levels, for the themes' Evolution "
+                        "view: every conversation in a sub-theme, every sub-theme in a theme, starting "
+                        "from the previous groups so that identities go on. Articles, books and mail "
+                        "digests are placed beside, each where its nearest conversations are, and "
+                        "everything gets its place on the map of common subjects when there is one for "
+                        "the embedding model. Ids and numbers only; the server adds names and dates. "
+                        "Reads only."
+                    ),
+                    inputSchema={
+                        "type": "object",
+                        "properties": {
+                            "base": {"type": "string", "enum": ["conversations", "mail"], "description": "What makes the groups (default conversations)"},
+                            "conversation_ids": {"type": "array", "items": {"type": "string"}},
+                            "mail_paths": {"type": "array", "items": {"type": "string"}, "description": "Thread digests, by file path"},
+                            "entry_stems": {"type": "array", "items": {"type": "string"}, "description": "Garden entries: their path without -fiche nor extension"},
+                            "book_uuids": {"type": "array", "items": {"type": "string"}, "description": "Books of the household's library"},
+                            "previous": {"type": "object", "description": "Sub-theme id → the ids it held"},
+                            "previous_parents": {"type": "object", "description": "Theme id → its sub-theme ids"},
+                        },
+                    },
+                ),
+                Tool(
                     name="match_domains",
                     description=(
                         "Which of the caller's domains a conversation, or a piece of text, "
@@ -568,6 +592,8 @@ class CorpusMCPServer:
                 payload = self._map_conversations(arguments or {})
             elif name == "map_notes":
                 payload = self._map_notes(arguments or {})
+            elif name == "map_themes":
+                payload = await self._map_themes(arguments or {})
             elif name == "match_domains":
                 payload = await self._match_domains(arguments or {})
             elif name == "reconcile_status":
@@ -682,6 +708,63 @@ class CorpusMCPServer:
             "requested": len(paths) if isinstance(paths, list) else None,
             "groups": groups_payload(groups, key="note_paths"),
         }
+
+    async def _map_themes(self, args: dict[str, Any]) -> dict[str, Any]:
+        """A member's whole history on two levels (src/theme_map.py). Seconds
+        on a large store, so in a worker thread: nothing else the gateway
+        serves waits on it."""
+        store = self.orchestrator.indexer
+        if not hasattr(store, "reading_centroids"):
+            return {"error": "this store cannot map themes"}
+        try:
+            from .theme_map import light, load_atlas, map_themes, place_beside
+        except ImportError:  # pragma: no cover - script fallback
+            from src.theme_map import light, load_atlas, map_themes, place_beside
+        import numpy as np
+
+        def ids_of(key: str) -> list[str]:
+            v = args.get(key)
+            return [str(i) for i in v] if isinstance(v, list) else []
+
+        def groups_of(key: str) -> dict[str, list[str]]:
+            v = args.get(key)
+            return {str(k): [str(i) for i in (ids or [])] for k, ids in v.items()} if isinstance(v, dict) else {}
+
+        def work() -> dict[str, Any]:
+            threads = ids_of("mail_paths")
+            mail = store.note_centroids(origin="mail", kind="thread", paths=threads) if threads else {}
+            if args.get("base") == "mail":
+                base, beside = mail, {}
+            else:
+                rows = store.conversation_chunk_rows(roles=["user"])
+                wanted = set(ids_of("conversation_ids"))
+                base = store.centroids_of_rows({c: r for c, r in rows.items() if c in wanted})
+                beside = {"mail": mail}
+            beside["reading"] = {
+                **store.reading_centroids(ids_of("entry_stems")),
+                **store.book_centroids(ids_of("book_uuids")),
+            }
+            # Each nature apart: its own mean is what its prose has in common.
+            first = map_themes(base, previous=groups_of("previous"), previous_parents=groups_of("previous_parents"), beside=beside["reading"])
+            out = {"items": len(base), "leaves": first["leaves"], "parents": first["parents"], "gone": first.get("gone", []), "beside": first["beside"]}
+            if beside.get("mail"):
+                # Same groups: the leaves are given back as they came out.
+                fixed = {str(i): leaf["ids"] for i, leaf in enumerate(first["leaves"])}
+                out["beside"] = out["beside"] + place_beside(base, fixed, beside["mail"])
+            atlas = load_atlas(store.embedding_model)
+            out["atlas"] = None
+            if atlas and base:
+                lit: dict[str, list[float]] = {}
+                for group in (base, beside["reading"], beside.get("mail") or {}):
+                    # Fewer than this and the subjects' own pull cannot be told.
+                    if len(group) < 20:
+                        continue
+                    at, near = light(np.stack(list(group.values())), atlas["vectors"], atlas["places"])
+                    lit.update({k: [round(float(x), 4), round(float(y), 4), int(t)] for k, (x, y), t in zip(group, at, near)})
+                out["atlas"] = {"model": atlas["model"], "regions": atlas["regions"], "topics": atlas["topics"], "at": lit}
+            return out
+
+        return await asyncio.to_thread(work)
 
     async def _match_domains(self, args: dict[str, Any]) -> dict[str, Any]:
         """The neighbours' vote (src/domain_map.py). A turn asks this while the

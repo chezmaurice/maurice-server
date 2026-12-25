@@ -39,6 +39,8 @@ from tools.shared.context import member_id_var
 _DEFAULT_MEMBER = "_default"
 _SAFE_KEY = re.compile(r"[^A-Za-z0-9_-]")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_]+$")
+# <garden>/<collection>/<locale>/<slug>, whichever of the entry's files it is.
+_ENTRY_STEM = re.compile(r"^(.*?/[a-z]+/[a-z]{2}/[^/]+?)(?:-fiche)?(?:\.md|/.*)$")
 
 # The two vocabularies every layer of the corpus is asked by (the people, the
 # garden, the conversations, the books): matched exactly, lowercased, on an
@@ -568,6 +570,73 @@ class SqliteVecStore:
                 if vec.shape[0] != self.vector_size:
                     continue
                 yield key, vec
+
+        return _centroids(pairs())
+
+    def reading_centroids(
+        self,
+        stems: Iterable[str],
+        *,
+        member_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """One unit vector per entry of the garden (an article, a book), from
+        its card, its fiche and its fragments together. An entry is named by
+        its stem, the path without `-fiche` nor extension: a fiche is
+        `<stem>-fiche.md`, its fragments live under `<stem>-fiche/`."""
+        from .domain_map import centroids as _centroids  # numpy only
+
+        import numpy as np
+
+        wanted = set(stems)
+        if not wanted:
+            return {}
+        conn = self._conn(member_id)
+        with self._lock:
+            rows = conn.execute(
+                "SELECT id, json_extract(payload, '$.file_path') FROM chunks "
+                "WHERE source_type IN ('card', 'fiche', 'fragment')"
+            ).fetchall()
+        found = [(m.group(1), int(rowid)) for rowid, path in rows if (m := _ENTRY_STEM.match(path or "")) and m.group(1) in wanted]
+
+        def pairs():
+            for start in range(0, len(found), _CENTROID_BATCH):
+                batch = found[start:start + _CENTROID_BATCH]
+                with self._lock:
+                    blobs = [conn.execute("SELECT embedding FROM vec_chunks WHERE rowid = ?", (r,)).fetchone() for _, r in batch]
+                for (stem, _), row in zip(batch, blobs):
+                    vec = np.frombuffer(row[0], dtype=np.float32) if row else None
+                    if vec is not None and vec.shape[0] == self.vector_size:
+                        yield stem, vec
+
+        return _centroids(pairs())
+
+    def book_centroids(self, uuids: Iterable[str], *, most: int = 400) -> Dict[str, Any]:
+        """One unit vector per book of the household's library, from the shared
+        pool, on `most` of its passages spread over the whole text."""
+        from .domain_map import centroids as _centroids  # numpy only
+
+        import numpy as np
+
+        wanted = {u for u in uuids if u}
+        if not wanted:
+            return {}
+        conn = self._conn_for_key(_DEFAULT_MEMBER)
+        with self._lock:
+            rows = conn.execute("SELECT id, json_extract(payload, '$.book_uuid') FROM chunks ORDER BY id").fetchall()
+        by_book: Dict[str, list] = {}
+        for rowid, uuid in rows:
+            if uuid in wanted:
+                by_book.setdefault(uuid, []).append(int(rowid))
+
+        def pairs():
+            for uuid, ids in by_book.items():
+                step = max(1, len(ids) // most)
+                for rowid in ids[::step][:most]:
+                    with self._lock:
+                        row = conn.execute("SELECT embedding FROM vec_chunks WHERE rowid = ?", (rowid,)).fetchone()
+                    vec = np.frombuffer(row[0], dtype=np.float32) if row else None
+                    if vec is not None and vec.shape[0] == self.vector_size:
+                        yield uuid, vec
 
         return _centroids(pairs())
 
