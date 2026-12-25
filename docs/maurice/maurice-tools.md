@@ -1,6 +1,6 @@
 ---
 title: The MCP tool ecosystem
-date: '2026-11-30'
+date: '2026-12-25'
 flags: []
 locale: en
 description: 'The gateway that gives Maurice his capabilities: discovery, per-member
@@ -123,6 +123,8 @@ Three more native tools since the night of 19 September 2026 (P2-B of the domain
 - **`domains__seed`** — first notes written on consent (`server/src/services/domainSeeding.ts`, [[maurice-domains]]): for a proposal adopted in this conversation, and only after the member said yes to the notes themselves — the description and the prompt section both say an adoption is not that yes — one call to the night model on the domain's bound conversations, then a hub note and up to three topic notes among the member's notes, every one marked `meta.opened: false` with its provenance. It runs inside the member's turn and is charged to them (`recordSpend(usage, memberId)`, under their fuse), takes up to a minute, and returns the notes with their links for Maurice to give. `action: "decline"` records that the member does not want notes, so the offer is not repeated and the tools can go. A domain whose notes were written or declined is refused a second time.
 
 The night's own corpus tool sits behind them: **`corpus__map_conversations`** (`tools/corpus/src/mcp_server.py`, the arithmetic in `src/domain_map.py`) groups the caller's conversations by their vectors — one centroid per conversation on the roles asked for, spherical k-means, a merge of close centroids, a second level on any group above `split_above` — and returns groups of conversation ids ordered by closeness with their cohesion, no names, no dates. It reads the member's file only, through the store's `conversation_centroids`, so the gateway stays the only process that opens the stores; the step-0 script `map_domains.py` calls the same code. What the server does with the groups is in [[maurice-server]] and [[maurice-domains]].
+
+**`corpus__map_themes`** (25 December 2026, home only; arithmetic in `src/theme_map.py`) is its neighbour for the themes-over-time view: the caller's conversations, mail threads and reading grouped at two depths, starting from the previous groups when they are given, with each item's place on the common map. Internal like the other: called by the night, not offered to the model.
 
 ## Ships vs. exists — and it's enforced in code
 

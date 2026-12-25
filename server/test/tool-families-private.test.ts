@@ -61,6 +61,7 @@ test("the corpus tools that write are never offered, selection or not", () => {
     expect(corpusToolAllowed("corpus__index_conversation", explicit)).toBe(false);
     expect(corpusToolAllowed("corpus__import_chat_export", explicit)).toBe(false);
     expect(corpusToolAllowed("corpus__map_conversations", explicit)).toBe(false);
+    expect(corpusToolAllowed("corpus__map_themes", explicit)).toBe(false);
   }
 });
 

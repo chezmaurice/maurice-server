@@ -111,6 +111,21 @@ The tags the share sheets and the browser extension used to ask for are gone: a 
 
 Not the corpus's neighbours, as for conversations: no article is filed yet to vote, and an article's prose against the member's questions sorts by style before subject — the reason the mail's digests are grouped among themselves. On the owner's fifteen domains, six made-up titles: five filed as expected, one loose (copper prices under geopolitics), a note about something else left the article unfiled.
 
+## The themes over time (25 December 2026, home only)
+
+A second look at the same material, kept apart from the list: the list holds what the member adopted, this view shows how their attention moved, with nothing to approve. `services/themeEvolution.ts`, `routes/themes.ts`, and `tools/corpus/src/theme_map.py` behind the internal corpus tool `map_themes`.
+
+- **What it reads.** The vectors the corpus already holds: private conversations, the threads the mail reading digested, saved articles, and books the member highlighted. Conversations (or mail, when there are few conversations) make the groups; reading is placed on them and never makes one. Groups are of two depths: sub-themes, gathered into at most thirteen themes. A model gives the names, from a few openings per group.
+- **Continuity.** A new look starts from the groups of the last one, given back as ids: no vector is stored in the household's database. A group keeps its identity when at least half of it is still there, or when the member named it; otherwise the look records that a theme appeared, split, merged or faded. A name the member gave is never replaced.
+- **How often.** Ninety days at first, then between thirty and a hundred and eighty: halved when at least 12 % of the material changed group, lengthened by half when under 4 % did. An import that adds enough brings the next look forward and leaves the rhythm alone. It runs in the night's domain mapping, under the same consent and spending rules; the member can also ask for it.
+- **Not enough history.** Under 365 days or 60 items there is no view: both tabs say so, show an invented example, and offer the two imports (conversations, mail).
+- **The map** is the same for everyone: subjects laid out once from public labels (`scripts/build_theme_atlas.py`, one atlas per embedding model), on which the member's items are lit. It says nothing about them until their items are placed, and holds nobody's data. A corpus indexed with another model has no map and keeps the board.
+- **What Maurice says of it** (`services/themeTelling.ts`): after a look, by day, one conversation he opens, with at most two facts and one question, and a link to the view (`maurice://themes`). The server counts the facts; the model only words them, and a message holding a number it was not given, or no question, is not sent. The guard of opened conversations applies (fifteen days apart, never a child or a guest); the same fact is not told again in the next looks; nothing moved, nothing is said.
+
+## Projects (25 December 2026, home only)
+
+A project is not a theme. A theme is found, moves and has no end; a **project** is declared by the member, has a result they want, and ends. `services/projects.ts`, `routes/projects.ts`: a name, the result, instructions, documents (the composer's items), and the private conversations the member files in it, one project at most per conversation. Every turn of such a conversation carries the project's section and its documents, after the member's own context and never in a room. States: proposed, active, done, dismissed. Proposals exist as a state only: nothing in the server makes them yet.
+
 ## Ships vs. exists
 
 The briefs — the data, the night, the prompt section, the routes, the page — the domains themselves — the kind, the sort, the list, the editor — the proposals — the mapping, the opened conversation, the three tools, the adoption — the first notes — the fourth tool, the notes with their mark and provenance, the review on the site, the counts in the app — and the drawer (the rendered opening, the proposal routes, the button and the sheet) are in the server, the web engine and the Maurice app; nothing depends on the private tools: the corpus ships, and the mapping's arithmetic is in it. A hosted household without Ollama maps on its Scaleway-embedded store the same way (the tool reads whatever vectors the store holds). The hosted households run the same image and the same one-time sort at first start.
@@ -118,6 +133,8 @@ The briefs — the data, the night, the prompt section, the routes, the page —
 **In Carnet** (19 September 2026, [[maurice-carnet]]): a *Domains* shelf beside Books and Articles lists the member's domains with their brief's age and hand, their reading companions (each leading to its book) and the conversations Maurice opened; a domain's page shows the brief, editable (`PUT`), rewritable now and erasable — the same routes, the Grid's look; the book page shows and creates a companion (`kind: companion`). No *Talk about it* and no editor there: Carnet has no chat, and the domain's statement, context and model are the Maurice app's to edit.
 
 ## Gaps
+
+**Themes over time and projects** (home only): the map's labels exist in French and English only; bridges between subjects are not shown; reading weighs little beside conversations; the Android and desktop apps have neither; nothing proposes projects by itself, and a project cannot be shared.
 
 - **The clone's brief is the previous day's.** The export runs at 03:30, the briefs are rewritten at 04:00 and the night files conversations at 05:00: what the notes hold is the state at the close of the day before, by design. Proposals, and the domains another member made that this member uses, are not exported.
 - **The pastilles are the Maurice app's.** Carnet lists the domains but draws neither the icon nor the marks, and the site knows nothing of either. They also say *read*, not *used*: a brief Maurice loaded and then ignored leaves its mark like any other, and a domain he spoke from on the index line alone, without loading the brief, leaves none.

@@ -115,8 +115,8 @@ export function roomToolAllowed(toolName: string, conversationId: string, member
 
 // ── Which corpus tools a turn may hold ──────────────────────────────────────
 //
-// The corpus server exposes nineteen tools, and most of them have no business
-// in a conversation. Nine of them write: they index a path, prune a source,
+// The corpus server exposes twenty tools, and most of them have no business
+// in a conversation. Ten of them write or serve the night: they index a path, prune a source,
 // reindex it, import a chat export, map conversations into domains. The server
 // calls those itself (mcpClient.corpusCall) on its own schedule; handed to a
 // model they are a way to lose the index to a wrong guess. They are never
@@ -128,6 +128,7 @@ const CORPUS_ADMIN = [
   "corpus__reindex",
   "corpus__reconcile_status",
   "corpus__map_conversations",
+  "corpus__map_themes",
   "corpus__import_chat_export",
   "corpus__import_status",
   "corpus__import_history",
