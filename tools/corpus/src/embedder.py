@@ -83,8 +83,8 @@ def remote_provider(config: Optional[EmbeddingConfig]) -> Optional[str]:
         return "openai"
     if host.endswith("mistral.ai"):
         return "mistral"
-    if host.endswith("inference.coop"):
-        return "inference-coop"
+    if host.endswith("lyceum.technology"):
+        return "lyceum"
     return host
 
 Kind = Literal["document", "query"]
