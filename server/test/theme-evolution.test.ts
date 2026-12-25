@@ -278,6 +278,10 @@ test("said once, with the way to the view; not again until there is a new look",
   const [c] = openedFor(ANNA);
   expect(c!.content).toContain(GOOD);
   expect(c!.content).toContain("](maurice://themes)");
+  // It says what it is before what it saw, and why it came.
+  expect(c!.content.startsWith("## Your themes have moved")).toBe(true);
+  expect(c!.content).toContain("the first time I write to you about this");
+  expect(c!.content).toContain("I only write when something has changed");
   expect(await telling.tell(ANNA, NOW)).toBe("nothing");
   expect(openedFor(ANNA).length).toBe(1);
   // Looked at again, the same two facts are not told a second time.
@@ -312,4 +316,24 @@ test("not within fifteen days of another, not at night, and one try a day", asyn
   await telling.tellEveryone([BEN], new Date(2026, 11, 26, 10, 0));
   expect(openedFor(BEN).length).toBe(1);
   forgetOpened();
+});
+
+test("the letter names only what was read, and explains itself in full only once", async () => {
+  const { letter } = await import("../src/services/themeLetter");
+  const none = { conversation: 0, mail: 0, article: 0, book: 0 };
+  const talk = letter("fr", "Corps.", { ...none, conversation: 80 }, true).text;
+  expect(talk).toContain("tes conversations par sujets");
+  expect(talk).not.toContain("courrier");
+  expect(talk).not.toContain("lectures");
+  const all = letter("fr", "Corps.", { conversation: 80, mail: 9, article: 0, book: 2 }, false);
+  expect(all.text).toContain("tes conversations, ton courrier et tes lectures");
+  expect(all.text).not.toContain("première fois");
+  expect(letter("xx", "Body.", none, false).title).toBe("Your themes have moved");
+  for (const l of ["fr", "en", "de", "es", "it", "nl", "pt"]) expect(letter(l, "x", none, true).text).toContain("](maurice://themes)");
+});
+
+test("the notification shows the letter's words, not its marks or its title twice", async () => {
+  const { preview } = await import("../src/services/openedConversations");
+  expect(preview("## Title\n\n*From time to time.* See [this](maurice://themes).")).toBe("From time to time. See this.");
+  expect(preview("2 * 3 * 4")).toBe("2 * 3 * 4");
 });

@@ -2,6 +2,7 @@ import db from "../db";
 import { getUser } from "./users";
 import { memberLanguage, memberLocale } from "./domainBriefs";
 import { call, parseJsonObject } from "./domainMapping";
+import { letter } from "./themeLetter";
 import { openConversation, openingGuard } from "./openedConversations";
 import { evolutionView, lastRun, type Change } from "./themeEvolution";
 
@@ -92,16 +93,6 @@ export function factsOf(view: any): Fact[] {
   return facts;
 }
 
-const LINK: Record<string, string> = {
-  fr: "Voir comment tes thèmes ont évolué", en: "See how your themes evolved", de: "Sehen, wie sich deine Themen entwickelt haben",
-  es: "Ver cómo han evolucionado tus temas", it: "Vedere come si sono evoluti i tuoi temi", nl: "Bekijken hoe je thema’s zich ontwikkelden",
-  pt: "Ver como os teus temas evoluíram",
-};
-const TITLE: Record<string, string> = {
-  fr: "Ce qui bouge dans tes thèmes", en: "What is moving in your themes", de: "Was sich in deinen Themen bewegt", es: "Lo que se mueve en tus temas",
-  it: "Che cosa si muove nei tuoi temi", nl: "Wat er beweegt in je thema’s", pt: "O que se move nos teus temas",
-};
-
 /** Is this message fit to be sent? Its numbers are those it was given, it
  *  asks one question (two at most), and it is short. */
 export function fit(text: string, facts: Fact[]): boolean {
@@ -118,7 +109,7 @@ export async function word(memberId: string, facts: Fact[]): Promise<string | "c
   const system = `You are Maurice, a discreet and warm personal assistant. You write to ${who}, unprompted, about what you noticed in what they have been interested in. Answer in ${memberLanguage(memberId)}, addressing them as "you" (the familiar form where the language has one — "tu" in French). Return one JSON object and nothing else.`;
   const prompt = [
     `What you noticed:\n${facts.map((f) => `- ${f.text}`).join("\n")}`,
-    `Write the message, 40 to 90 words, in two or three short paragraphs:\n- only what is above: suppose nothing about their life or feelings, add no number and no date of your own;\n- no compliment, no advice, no list, no solemn greeting, no link;\n- keep the names of the subjects as they are written;\n- do not say what you feel about it, nor that you do not know;\n- end with one plain, concrete question about one of these subjects, that they would like to answer: has it ended, has something begun? You see the movement, they alone know the reason.`,
+    `Write the message, 40 to 90 words, in two or three short paragraphs:\n- only what is above: suppose nothing about their life or feelings, add no number and no date of your own;\n- a title and a sentence saying where this comes from are already written above it: go straight to what is seen, without \"I noticed\" or any introduction;\n- no compliment, no advice, no list, no solemn greeting, no link;\n- keep the names of the subjects as they are written, always between quotation marks;\n- do not say what you feel about it, nor that you do not know;\n- end with one plain, concrete question about one of these subjects, that they would like to answer: has it ended, has something begun? You see the movement, they alone know the reason.`,
     `Return {"message": "…"}.`,
   ].join("\n\n");
   for (let pass = 0; pass < 2; pass++) {
@@ -141,13 +132,14 @@ export async function tell(memberId: string, now = new Date()): Promise<Told> {
   const settle = (facts: Fact[]) => db.run(`UPDATE theme_runs SET told_at = ?, told_json = ? WHERE id = ?`, [now.toISOString(), JSON.stringify(facts.map((f) => f.key)), run.id]);
 
   const said = new Set((db.query(`SELECT told_json FROM theme_runs WHERE member_id = ? AND told_json IS NOT NULL ORDER BY id DESC LIMIT 3`).all(memberId) as Array<{ told_json: string }>).flatMap((r) => JSON.parse(r.told_json) as string[]));
-  const facts = factsOf(evolutionView(memberId)).filter((f) => !said.has(f.key)).slice(0, 2);
+  const view = evolutionView(memberId) as any;
+  const facts = factsOf(view).filter((f) => !said.has(f.key)).slice(0, 2);
   if (!facts.length) { settle([]); return "nothing"; }
 
   const text = await word(memberId, facts);
   if (text === "capped" || text === "unfit") return text;
-  const lang = memberLocale(memberId);
-  const opened = await openConversation({ memberId, title: TITLE[lang] ?? TITLE.en!, text: `${text}\n\n[${LINK[lang] ?? LINK.en}](maurice://themes)` });
+  const first = !db.query(`SELECT 1 FROM theme_runs WHERE member_id = ? AND told_json IS NOT NULL AND told_json != '[]'`).get(memberId);
+  const opened = await openConversation({ memberId, ...letter(memberLocale(memberId), text, view.counts, first) });
   if (!opened.ok) return "not_now";
   settle(facts);
   return "sent";

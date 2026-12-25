@@ -98,9 +98,10 @@ export type OpenResult =
   | { ok: true; conversation: Conversation; message: Message }
   | { ok: false; reason: GuardRefusal | "empty"; last_opened_at?: string | null; next_at?: string | null };
 
-/** A short, image-stripped preview for the notification. */
+/** A short preview for the notification: plain words, without the heading the
+ *  notification's own title already says. */
 export function preview(content: string): string {
-  const t = content.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+  const t = content.replace(/^#{1,6} .*\n+/, "").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|\*)(\S(?:[^*]*\S)?)\1/g, "$2").replace(/\s+/g, " ").trim();
   return t.length > 140 ? t.slice(0, 140) + "…" : t;
 }
 

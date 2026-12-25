@@ -80,7 +80,8 @@ test("opens a conversation in Maurice's voice: his row, his first message, unrea
   const ev = userEvents(ANNA);
   expect(ev).toHaveLength(1);
   expect(ev[0]).toMatchObject({ type: "conversation_opened", conversationId: r.conversation.id, title: "Trois domaines", author: "Maurice" });
-  expect(ev[0].preview).toContain("Trois domaines");
+  // The title is said beside it: the preview goes on from there.
+  expect(ev[0].preview).toStartWith("J'ai relu nos conversations");
 
   // Opening it reads it.
   markConversationRead(ANNA, r.conversation.id);
