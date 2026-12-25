@@ -282,7 +282,7 @@ export function readGroup(group: CorpusGroup, byId: Map<string, Convo>, today: D
 
 export function namingSystem(name: string, language: string): string {
   return [
-    `You help Maurice, a personal assistant, recognise the domains of ${name}'s life from an automatic grouping of their conversations. A domain is a part of their life they keep coming back to: a project, a practice, a role, a subject that follows them. It is neither a one-evening question nor a library category.`,
+    `You help Maurice, a personal assistant, recognise the themes of ${name}'s life from an automatic grouping of their conversations. A theme is a part of their life they keep coming back to: a project, a practice, a role, a subject that follows them. It is neither a one-evening question nor a library category.`,
     `Answer in ${language}, plainly, addressing ${name} as "you" (the familiar form where the language has one — "tu" in French). Return one JSON object and nothing else.`,
   ].join("\n\n");
 }
@@ -306,17 +306,17 @@ export function namingPrompt(g: GroupRead, name: string, existing: Existing[] = 
     ? `Here is a group of ${g.stats.size} email threads of ${name}'s — each one summarised by you from the messages of a thread in their mailbox — active from ${g.stats.first?.slice(0, 7)} to ${g.stats.last?.slice(0, 7)} (${g.stats.months_active} distinct months, ${g.stats.recent_90} active in the last 90 days). A sample:`
     : `Here is a group of ${g.stats.size} conversations of ${name}'s, active from ${g.stats.first?.slice(0, 7)} to ${g.stats.last?.slice(0, 7)} (${g.stats.months_active} distinct months, ${g.stats.recent_90} in the last 90 days). A sample:`;
   const known = existing.length
-    ? `Domains ${name} already has, or that you already proposed:\n${existing.map((e) => `- ${e.name}${e.summary ? `: ${e.summary.replace(/\s+/g, " ").slice(0, 160)}` : ""}`).join("\n")}`
+    ? `Themes ${name} already has, or that you already proposed:\n${existing.map((e) => `- ${e.name}${e.summary ? `: ${e.summary.replace(/\s+/g, " ").slice(0, 160)}` : ""}`).join("\n")}`
     : "";
   const sameAs = existing.length
-    ? `\n- "same_as": if this group is the same part of their life as one of the domains listed above, its name exactly as written there; else "".`
+    ? `\n- "same_as": if this group is the same part of their life as one of the themes listed above, its name exactly as written there; else "".`
     : "";
   return [
     what,
     `Titles (closest to the group's centre):\n${titles}`,
     `${mail ? "What a few are about" : "First sentences of a few"}:\n${openings || "- (none)"}`,
     ...(known ? [known] : []),
-    `Return a JSON object with these keys:\n- "name": a short domain name (2 to 5 words), as ${name} would say it;\n- "summary": a paragraph of 2 to 4 sentences on what this domain contains and what seems under way;\n- "is_domain": true if this is one coherent part of a life, false if it is a grab-bag or several unrelated things;\n- "split_hint": if it is several things, which ones in one sentence; else "".${sameAs}`,
+    `Return a JSON object with these keys:\n- "name": a short theme name (2 to 5 words), as ${name} would say it;\n- "summary": a paragraph of 2 to 4 sentences on what this theme contains and what seems under way;\n- "is_domain": true if this is one coherent part of a life, false if it is a grab-bag or several unrelated things;\n- "split_hint": if it is several things, which ones in one sentence; else "".${sameAs}`,
   ].join("\n\n");
 }
 
@@ -325,9 +325,9 @@ export function splitPrompt(g: GroupRead, name: string, hint: string): string {
   const noun = mail ? "email threads" : "conversations";
   const lines = g.members.map((c, i) => `${i + 1}. ${c.title || c.opening.slice(0, 80) || "(untitled)"} (${c.first.slice(0, 7)})`).join("\n");
   return [
-    `This group of ${g.members.length} ${noun} of ${name}'s is several things rather than one domain — you said: "${hint}". Here is every one, numbered:`,
+    `This group of ${g.members.length} ${noun} of ${name}'s is several things rather than one theme — you said: "${hint}". Here is every one, numbered:`,
     lines,
-    `Cut it into 2 to 4 domains. A domain is a part of ${name}'s life they come back to; leave out what belongs to none (${mail ? "one-off exchanges, notifications" : "one-off questions"}). Return a JSON object: {"domains": [{"name": "…", "summary": "2 to 4 sentences", "conversations": [numbers]}]}. Every number at most once.`,
+    `Cut it into 2 to 4 themes. A theme is a part of ${name}'s life they come back to; leave out what belongs to none (${mail ? "one-off exchanges, notifications" : "one-off questions"}). Return a JSON object: {"domains": [{"name": "…", "summary": "2 to 4 sentences", "conversations": [numbers]}]}. Every number at most once.`,
   ].join("\n\n");
 }
 

@@ -459,7 +459,7 @@ ses commits sont signés « Maurice (export) ».
 - \`reading/progress.jsonl\` : où vous en êtes dans chaque livre ;
 - \`reading/days.jsonl\` : vos jours de lecture, livre par livre ;
 - \`reading/archived.jsonl\` : les entrées que vous avez archivées ;
-- \`domains/\` : vos domaines, un fichier chacun — le brief de Maurice, les
+- \`domains/\` : vos thèmes, un fichier chacun — le brief de Maurice, les
   consignes, le contexte, les conversations et le courrier qui y sont rangés.
   Le brief est celui de la veille : il est réécrit après cet export ;
 ${convos
@@ -481,7 +481,7 @@ commits are signed "Maurice (export)".
 - \`reading/progress.jsonl\`: where you are in each book;
 - \`reading/days.jsonl\`: the days you read, book by book;
 - \`reading/archived.jsonl\`: the entries you archived;
-- \`domains/\`: your domains, one file each — Maurice's brief, the
+- \`domains/\`: your themes, one file each — Maurice's brief, the
   instructions, the context, the conversations and mail filed in them. The
   brief is the previous day's: it is rewritten after this export;
 ${convos

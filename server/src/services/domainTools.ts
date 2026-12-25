@@ -27,16 +27,16 @@ export function domainBriefTool(): McpTool {
   return {
     name: DOMAIN_BRIEF_TOOL,
     description:
-      "Read in full the brief you keep on one of the member's domains — your working memory on that part of their life. " +
-      "The domains are listed by name in your system prompt, one line each; this returns the whole brief behind one of those lines. " +
-      "Call it whenever a question falls into a domain and the one-line entry is not enough to answer well, before answering rather than after. " +
-      "Asking for two domains in the same round is normal when a question sits between them.",
+      "Read in full the brief you keep on one of the member's themes — your working memory on that part of their life. " +
+      "The themes are listed by name in your system prompt, one line each; this returns the whole brief behind one of those lines. " +
+      "Call it whenever a question falls into a theme and the one-line entry is not enough to answer well, before answering rather than after. " +
+      "Asking for two themes in the same round is normal when a question sits between them.",
     inputSchema: {
       type: "object",
       properties: {
         name: {
           type: "string",
-          description: "The domain's name, as it appears in the list in your system prompt.",
+          description: "The theme's name, as it appears in the list in your system prompt.",
         },
       },
       required: ["name"],
@@ -63,8 +63,8 @@ export function runDomainBriefTool(input: any, memberId: string | undefined): Br
     const names = domainNames(memberId);
     return {
       text: names.length
-        ? `No domain of theirs is called "${wanted}". Theirs are: ${names.join(", ")}.`
-        : `They have no domains yet.`,
+        ? `No theme of theirs is called "${wanted}". Theirs are: ${names.join(", ")}.`
+        : `They have no themes yet.`,
       isError: true,
     };
   }

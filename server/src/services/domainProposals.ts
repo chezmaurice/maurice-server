@@ -444,12 +444,12 @@ export function proposalPromptSection(memberId: string | undefined, memberName: 
   const word = BRIEF_WORD[locale] ?? "brief";
   const open = openProposals(memberId).length;
   return (
-    `\n\n## Domain proposals\n` +
-    `At night you look for domains in ${memberName}'s conversations and mail: parts of their life you seem to follow. ${open === 1 ? "One proposal waits" : `${open} proposals wait`} in the Maurice app, in the list of domains, where ${memberName} adopts, renames, merges, cuts or puts them away. ` +
-    `Do not bring them up yourself. If ${memberName} asks about them, or asks you to act on one, use the tools: \`domains__propose\` (list them, show one in full, or add one they name), \`domains__adjust\` (rename, merge, split, dismiss — a dismissed proposal does not come back), \`domains__adopt\` (create the domain). ` +
-    `Nothing becomes a domain without ${memberName}'s explicit yes to that proposal in this conversation — never on a hint, an "ok" to something else, or your own judgement. Their words on what a domain is about are right by definition. ` +
+    `\n\n## Theme proposals\n` +
+    `At night you look for themes in ${memberName}'s conversations and mail: parts of their life you seem to follow. ${open === 1 ? "One proposal waits" : `${open} proposals wait`} in the Maurice app, in the list of themes, where ${memberName} adopts, renames, merges, cuts or puts them away. ` +
+    `Do not bring them up yourself. If ${memberName} asks about them, or asks you to act on one, use the tools: \`domains__propose\` (list them, show one in full, or add one they name), \`domains__adjust\` (rename, merge, split, dismiss — a dismissed proposal does not come back), \`domains__adopt\` (create the theme). ` +
+    `Nothing becomes a theme without ${memberName}'s explicit yes to that proposal in this conversation — never on a hint, an "ok" to something else, or your own judgement. Their words on what a theme is about are right by definition. ` +
     `Adopting writes the first brief in the background; in ${memberName}'s language the app calls a brief "${word}" — use that word. Do not read ids aloud; use names. ` +
-    `\`domains__seed\` writes a few notes for them on an adopted domain, each marked as yours and not yet reviewed: a yes to the domain is not a yes to the notes, so offer once after an adoption and call it only on a yes to the notes themselves (\`action: "decline"\` records a no).`
+    `\`domains__seed\` writes a few notes for them on an adopted theme, each marked as yours and not yet reviewed: a yes to the theme is not a yes to the notes, so offer once after an adoption and call it only on a yes to the notes themselves (\`action: "decline"\` records a no).`
   );
 }
 
@@ -466,14 +466,14 @@ const TOOLS: McpTool[] = [
   {
     name: "domains__propose",
     description:
-      "The member's domain proposals. `list` (default) returns every open proposal with its sample conversations; `show` returns one in full, with all its conversations (up to 200) — use it before splitting; `add` records a domain the member named that the night did not find (a name and a one-paragraph summary; conversation ids optional).",
+      "The member's theme proposals. `list` (default) returns every open proposal with its sample conversations; `show` returns one in full, with all its conversations (up to 200) — use it before splitting; `add` records a theme the member named that the night did not find (a name and a one-paragraph summary; conversation ids optional).",
     inputSchema: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["list", "show", "add"], description: "list (default), show, or add" },
         id: { type: "string", description: "show: the proposal's id" },
-        name: { type: "string", description: "add: the domain's name, as the member would say it" },
-        summary: { type: "string", description: "add: a paragraph on what the domain contains" },
+        name: { type: "string", description: "add: the theme's name, as the member would say it" },
+        summary: { type: "string", description: "add: a paragraph on what the theme contains" },
         conversation_ids: { type: "array", items: { type: "string" }, description: "add: conversations that belong to it, if known" },
       },
     },
@@ -510,7 +510,7 @@ const TOOLS: McpTool[] = [
   {
     name: "domains__adopt",
     description:
-      "Create the domain from a proposal — only after the member said yes to this one, in this conversation. Optional `name` and `summary` override the proposal's (use the member's words). The domain's statement is the summary; its conversations are bound to it; its first brief is written in the background.",
+      "Create the theme from a proposal — only after the member said yes to this one, in this conversation. Optional `name` and `summary` override the proposal's (use the member's words). The theme's statement is the summary; its conversations are bound to it; its first brief is written in the background.",
     inputSchema: {
       type: "object",
       properties: {
@@ -524,7 +524,7 @@ const TOOLS: McpTool[] = [
   {
     name: "domains__seed",
     description:
-      "Write a few notes for the member on a domain adopted from a proposal — only after the member said yes to the notes themselves (adopting the domain is not that yes). One note for the domain (what Maurice understood, the open threads, where it comes from) and up to three on its salient subjects, all marked as written by Maurice and not yet reviewed, with their provenance; the member keeps, corrects or throws each away. Takes up to a minute; returns the notes with their links. `action: \"decline\"` records that the member does not want notes, so they are not asked again.",
+      "Write a few notes for the member on a theme adopted from a proposal — only after the member said yes to the notes themselves (adopting the theme is not that yes). One note for the theme (what Maurice understood, the open threads, where it comes from) and up to three on its salient subjects, all marked as written by Maurice and not yet reviewed, with their provenance; the member keeps, corrects or throws each away. Takes up to a minute; returns the notes with their links. `action: \"decline\"` records that the member does not want notes, so they are not asked again.",
     inputSchema: {
       type: "object",
       properties: {
@@ -563,7 +563,7 @@ const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter(B
  *  member's proposals and no one else's; the grant is checked again here,
  *  in case a roster was cached. */
 export async function runDomainTool(name: string, input: any, memberId: string | undefined): Promise<ToolOutcome> {
-  if (!memberId || !proposalsWaiting(memberId)) return fail("no domain proposal is waiting for this member");
+  if (!memberId || !proposalsWaiting(memberId)) return fail("no theme proposal is waiting for this member");
   const mine = (id: string): Proposal | null => {
     const p = id ? getProposal(id) : null;
     return p && p.member_id === memberId ? p : null;
@@ -641,7 +641,7 @@ export async function runDomainTool(name: string, input: any, memberId: string |
       adopted: r.domain.name,
       domain_id: r.domain.id,
       conversations_bound: r.bound,
-      brief: "being written now; it will appear on the domain's page in the app",
+      brief: "being written now; it will appear on the theme's page in the app",
       notes: "no note written: offer to write a few notes on it (domains__seed) and wait for a yes to the notes",
     });
   }
@@ -649,14 +649,14 @@ export async function runDomainTool(name: string, input: any, memberId: string |
   if (name === "domains__seed") {
     const p = mine(str(inp.id));
     if (!p) return fail("no such proposal");
-    if (p.state !== "adopted" || !p.maurice_id) return fail(`this proposal is ${p.state}; notes are written only for an adopted domain`);
-    if (p.stats.seed) return fail(p.stats.seed.state === "written" ? "the notes on this domain were already written" : "the member declined notes on this domain");
+    if (p.state !== "adopted" || !p.maurice_id) return fail(`this proposal is ${p.state}; notes are written only for an adopted theme`);
+    if (p.stats.seed) return fail(p.stats.seed.state === "written" ? "the notes on this theme were already written" : "the member declined notes on this theme");
     if (str(inp.action) === "decline") {
       updateProposal(p.id, { stats: { ...p.stats, seed: { state: "declined", at: new Date().toISOString() } } });
       return ok({ declined: p.name, note: "no note written; do not offer again" });
     }
     const domain = getMaurice(p.maurice_id);
-    if (!domain || domain.created_by !== memberId) return fail("the domain no longer exists");
+    if (!domain || domain.created_by !== memberId) return fail("the theme no longer exists");
     const r = await seedProposal(p, domain, memberId);
     if (r.outcome !== "written") return fail(describeSeeding(r));
     return ok({
@@ -799,7 +799,7 @@ export interface Adoption {
 export function adoptProposal(p: Proposal, opts: { name?: string; summary?: string } = {}): Adoption | { error: string } {
   const name = (opts.name ?? p.name).trim();
   const summary = (opts.summary ?? p.summary).trim();
-  if (!name) return { error: "a domain needs a name" };
+  if (!name) return { error: "a theme needs a name" };
   const owned = p.conversation_ids.filter((id) => ownsConversation(p.member_id, id));
   // A proposal named like a domain the member has already joins it rather
   // than making a second of the same name (maurices.domainNamed): its
@@ -818,7 +818,7 @@ export function adoptProposal(p: Proposal, opts: { name?: string; summary?: stri
       created = createMaurice(p.member_id, { name, kind: "domain", tagline: "", prompt: summary, context: [], users: [p.member_id] });
     }
     if ("errors" in created) return { error: created.errors.map((e) => e.message ?? String(e)).join("; ") };
-    if ("taken" in created) return { error: "a domain of that name exists already" };
+    if ("taken" in created) return { error: "a theme of that name exists already" };
     domain = created;
   }
   let bound = 0;

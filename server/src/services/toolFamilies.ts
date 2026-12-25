@@ -290,7 +290,7 @@ const META: Record<string, { title: string; icon: string; blurb: string }> = {
   "garden-other":     { title: "Notes · Other",      icon: "leaf",                         blurb: "Other notes tools." },
   corpus:   { title: "Corpus",     icon: "doc.text.magnifyingglass",       blurb: "Search your corpus." },
   email:    { title: "Email",      icon: "envelope",                       blurb: "Search and read your own mailboxes — never sends, never marks read." },
-  domains:  { title: "Domain proposals", icon: "book.closed",              blurb: "Propose, adjust and adopt domains — in the conversation Maurice opened for it." },
+  domains:  { title: "Theme proposals", icon: "book.closed",              blurb: "Propose, adjust and adopt themes — in the conversation Maurice opened for it." },
 };
 
 /** How a family is shown: the server's own word, else the tool's, else its id. */

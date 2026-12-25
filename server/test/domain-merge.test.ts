@@ -162,14 +162,14 @@ describe("merging", () => {
     const note = fs.readFileSync(path.join(garden, "notes", "fr", "maurice.md"), "utf8");
     expect(note).toContain("  domain: dm-keep\n");
     expect(note).toContain("dm-drop dans le texte reste.");
-    expect(git("log", "-1", "--format=%s").stdout.trim()).toBe("Merge domain dm-drop into dm-keep");
+    expect(git("log", "-1", "--format=%s").stdout.trim()).toBe("Merge theme dm-drop into dm-keep");
     expect(git("status", "--porcelain").stdout.trim()).toBe("");
   });
 
   test("refuses what is not the member's two domains", async () => {
     domain("dm-bruno-dom", "Bruno's", { created_by: BRUNO });
     domain("dm-x", "X");
-    expect(mergeDomains(ANNA, "dm-x", "dm-x")).toEqual({ error: "a domain cannot be merged into itself" });
+    expect(mergeDomains(ANNA, "dm-x", "dm-x")).toEqual({ error: "a theme cannot be merged into itself" });
     expect(mergeDomains(ANNA, "dm-bruno-dom", "dm-x")).toEqual({ error: "not_found" });
     expect(mergeDomains(ANNA, "dm-x", "dm-nope")).toEqual({ error: "not_found" });
     const res = await call("POST", "/api/maurices/dm-x/merge", { into: "dm-bruno-dom" });

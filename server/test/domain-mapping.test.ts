@@ -89,9 +89,9 @@ function usage(c: number) {
 async function write(req: { system?: string; prompt: string }) {
   requests.push(req);
   // The group itself, not the list of what already exists that follows it.
-  const p = req.prompt.split(/\n\nDomains \S+ already has/)[0]!;
+  const p = req.prompt.split(/\n\nThemes \S+ already has/)[0]!;
   const reply = (text: string) => ({ text, model: NIGHT, provider: "scaleway", stop: "end" as const, usage: usage(cost) });
-  if (p.includes("Cut it into 2 to 4 domains")) {
+  if (p.includes("Cut it into 2 to 4 themes")) {
     // Every numbered line whose title says "cats" goes to one part, "taxes" to the other.
     const cats: number[] = [];
     const taxes: number[] = [];
@@ -374,7 +374,7 @@ test("proposals open: what is new is proposed beside them, an open one the model
   // Only the groups with something new were named: the garden, the new violin.
   const named = requests.filter((q) => q.prompt.includes("Return a JSON object with these keys"));
   expect(named).toHaveLength(2);
-  expect(named.some((q) => /bread|sail|cat/i.test(q.prompt.split(/\n\nDomains \S+ already has/)[0]!))).toBe(false);
+  expect(named.some((q) => /bread|sail|cat/i.test(q.prompt.split(/\n\nThemes \S+ already has/)[0]!))).toBe(false);
   // The model was told what is already there, to say "same as".
   expect(named[0]!.prompt).toContain("- The violin: You practise and ask about technique.");
   // The garden is a proposal of its own, in no conversation; the violin grew.
@@ -592,7 +592,7 @@ test("the four tools are the member's while proposals wait, whatever the convers
   // Ben has nothing waiting: the tool refuses him.
   const refused = await proposals.runDomainTool("domains__propose", {}, BEN);
   expect(refused.isError).toBe(true);
-  expect(refused.text).toContain("no domain proposal is waiting");
+  expect(refused.text).toContain("no theme proposal is waiting");
   expect((await proposals.runDomainTool("domains__propose", {}, undefined)).isError).toBe(true);
   // With a proposal of his own he has the tools, and still nothing of Anna's.
   proposals.insertProposal({ member_id: BEN, name: "Ben's chess", summary: "", conversation_ids: [] });
@@ -615,7 +615,7 @@ test("the four tools are the member's while proposals wait, whatever the convers
 
   // The prompt section is short: that proposals wait and where, the rule, the tools — not the list.
   const section = proposals.proposalPromptSection(ANNA, "Anna");
-  expect(section).toContain("## Domain proposals");
+  expect(section).toContain("## Theme proposals");
   expect(section).toContain("5 proposals wait in the Maurice app");
   expect(section).toContain("Do not bring them up yourself");
   expect(section).toContain("explicit yes");
@@ -733,7 +733,7 @@ test("adopt: a domain of the member's, its conversations bound, its first brief 
   const brief = briefs.getBrief(domain.id, ANNA);
   expect(brief).not.toBeNull();
   expect(brief!.sources).toHaveLength(5);
-  expect(requests.some((q) => q.prompt.includes('The domain is called "Le violon"'))).toBe(true);
+  expect(requests.some((q) => q.prompt.includes('The theme is called "Le violon"'))).toBe(true);
   expect(spoken(ANNA)).toEqual(said);
 
   // Adopted twice is refused; the tools stay while another proposal is open.

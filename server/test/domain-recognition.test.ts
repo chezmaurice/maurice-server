@@ -299,7 +299,7 @@ test("a turn that recognised one domain and read the brief of another has not re
 test("what Maurice is told on a strong recognition: the domain, whose it is, and to read the brief first", () => {
   const note = rec.recognitionNote({ domain: "The violin", domain_id: VIOLIN, icon: null, votes: 9, k: 12, strong: true }, "Anna");
   expect(note).toContain('"The violin"');
-  expect(note).toContain("Anna's domains");
+  expect(note).toContain("Anna's themes");
   expect(note).toContain("`domain_brief`");
   expect(note).not.toContain(VIOLIN);
 });

@@ -72,7 +72,7 @@ test("the index is one line per domain, most recently rewritten first", () => {
     ],
     "Anna",
   );
-  expect(s).toContain("## Anna's domains");
+  expect(s).toContain("## Anna's themes");
   expect(s.indexOf("**Kitchen garden**")).toBeLessThan(s.indexOf("**House**"));
   // The night's one-liner when there is one, the brief's opening otherwise.
   expect(s).toContain("**Kitchen garden** — Soil acidity and the lime decision");
@@ -198,4 +198,11 @@ test("the domain's prompt is the statement of what it is about, in the writer's 
   expect(briefs.firstPrompt(domain, "Anna", "…")).toContain('Anna describes it so: "The Book of Changes');
   expect(briefs.incrementalPrompt(domain, "old", "…", 200, { name: "Anna" })).toContain("Anna describes it so");
   expect(briefs.firstPrompt({ id: "d", name: "Bare", tagline: "", prompt: "" } as any, "Anna", "…")).not.toContain("describes it so");
+});
+
+test("the member hears of themes, never of domains, except in a tool's name", () => {
+  const s = briefs.briefsSection([brief("The violin", "Practising.", "2026-12-25 04:00:00")], "Anna");
+  expect(s).toContain('They are called themes');
+  const said = s.replace(/`[^`]*`/g, "").replace(/the app no longer says "domain"/, "");
+  expect(said).not.toMatch(/\bdomains?\b/i);
 });

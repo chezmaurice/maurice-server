@@ -227,7 +227,7 @@ export function rememberFactTool(): McpTool {
       "Write down one small, lasting fact you have just learnt about the person you are talking to, so you still know it in a year.\n\n" +
       "THE TEST, and it is the only one: would this still be true in a year if neither of you ever mentioned it again? " +
       "A fact needs no tending. A project, a plan, an idea, an opinion, a decision being weighed, something they are reading or building — " +
-      "all of those change by being lived, and they belong to a domain brief, which you already keep. This is not a place to record progress.\n\n" +
+      "all of those change by being lived, and they belong to a theme brief, which you already keep. This is not a place to record progress.\n\n" +
       "Facts: \"Octave a onze ans.\" \"Elle vit à Bruxelles.\" \"Il joue du violon.\" \"Elle est allergique aux arachides.\" " +
       "\"Leur anniversaire de mariage est le 3 mai.\" \"Il est végétarien.\"\n" +
       "Not facts: \"Il pense acheter une voiture électrique.\" \"Elle lit Humus.\" \"Il veut apprendre le portugais.\" " +
@@ -279,7 +279,7 @@ export async function runRememberFactTool(
   const judged = await judgeFact(said, memberId);
   if (!judged.ok) {
     return {
-      text: `Not written down: ${judged.why}. That belongs to a domain brief, or to nothing at all. Do not propose it again this turn.`,
+      text: `Not written down: ${judged.why}. That belongs to a theme brief, or to nothing at all. Do not propose it again this turn.`,
       isError: false,
       counted: true,
     };
@@ -304,7 +304,7 @@ function refusal(refused: ProposeResult["refused"]): FactToolOutcome {
         : refused === "already proposed"
           ? "You have already proposed that and they have not decided yet. Nothing was written."
           : refused === "too long"
-            ? `That is longer than a fact (${FACT_MAX_CHARS} characters at most). If it needs a paragraph it belongs to a domain, not here.`
+            ? `That is longer than a fact (${FACT_MAX_CHARS} characters at most). If it needs a paragraph it belongs to a theme, not here.`
             : refused === "too many this turn"
               ? `Two facts in one turn is the limit. Keep the rest for when they come up.`
               : "Nothing to write.";

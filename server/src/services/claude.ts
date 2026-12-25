@@ -287,7 +287,7 @@ export function corpusNotice(toolNames: string[]): string {
   return (
     `\n\n## Your memory of what they keep\n` +
     `corpus__search reads everything of theirs that is indexed. Ask it a question the way they would put it, not in keywords. ` +
-    `Reach for it when a question falls into one of the domains above: the briefs say what matters to them, the corpus holds what they actually wrote. ` +
+    `Reach for it when a question falls into one of the themes above: the briefs say what matters to them, the corpus holds what they actually wrote. ` +
     `It ranks nothing across sources — an unfiltered search mixes them, and past conversations, being far the most numerous, take every slot. ` +
     `So ask each layer separately, in the same round, one call per layer you need:\n` +
     `- the people in their life, whenever the question is about someone — by name, or by what they are to them ("my accountant", "Basile's violin teacher"): filters {"collection": "people"}. ` +

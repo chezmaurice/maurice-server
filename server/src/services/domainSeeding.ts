@@ -157,7 +157,7 @@ export function seedMaterial(memberId: string, domain: Maurice, who: string, lim
 
 export function seedSystemPrompt(name: string, language: string): string {
   return [
-    `You are Maurice, ${name}'s personal assistant. ${name} has just adopted a domain — a part of their life you follow — and asked you to write a few notes on it among their notes, Markdown files they own. They will read every note, keep it, correct it, or throw it away: write what is worth keeping.`,
+    `You are Maurice, ${name}'s personal assistant. ${name} has just adopted a theme — a part of their life you follow — and asked you to write a few notes on it among their notes, Markdown files they own. They will read every note, keep it, correct it, or throw it away: write what is worth keeping.`,
     `Write in ${language}, addressing ${name} as "you", plainly, without flattery or filler. Dates and concrete facts rather than generalities. Markdown inside the texts (paragraphs, short lists) is fine; no headings, no title — the notes get theirs.`,
     `Two rules. Never lend ${name} a position, a decision or a feeling they did not state — what they asked about is not what they think. And ask no question: a note is not a conversation.`,
     `Answer with one JSON object and nothing else.`,
@@ -168,14 +168,14 @@ export function seedPrompt(domain: Maurice, name: string, sources: SeedSource[],
   const numbered = sources.map((s, i) => `[${i + 1}] ${s.excerpt}`).join("\n\n");
   const statement = (domain.prompt ?? "").replace(/\s+/g, " ").trim();
   return [
-    `The domain is called "${domain.name}".${statement ? ` ${name} says it is about: ${statement}` : ""}`,
+    `The theme is called "${domain.name}".${statement ? ` ${name} says it is about: ${statement}` : ""}`,
     brief ? `Your brief on it, as it stands:\n${brief}` : "",
     `The conversations bound to it, numbered, oldest first (${name}'s turns and yours, cut short):\n\n${numbered}`,
     `Write the notes. Return a JSON object with these keys:\n` +
-      `- "description": one line on what the domain is, for the note's subtitle (no final period).\n` +
-      `- "understood": what you understood of this domain — two to four short paragraphs, ${Math.min(400, 120 + sources.length * 20)} words at most: what it is for ${name}, how it has moved over time, what is under way.\n` +
+      `- "description": one line on what the theme is, for the note's subtitle (no final period).\n` +
+      `- "understood": what you understood of this theme — two to four short paragraphs, ${Math.min(400, 120 + sources.length * 20)} words at most: what it is for ${name}, how it has moved over time, what is under way.\n` +
       `- "open_threads": the threads left open — questions ${name} raised and did not settle, things they meant to do, decisions pending — as a Markdown list of three to eight short items, each with a date when the conversations give one. An empty string when there is none.\n` +
-      `- "topics": zero to ${MAX_TOPICS} distinct subjects inside the domain that deserve a note of their own (a recurring question, a project, a thing being learned) — only when the conversations really carry them — a subject seen in one conversation is not salient; an empty list is a fine answer. Each: {"title": a short title, "body": 150 to 300 words on that subject, "sources": the numbers of the conversations it draws on, at least two}.`,
+      `- "topics": zero to ${MAX_TOPICS} distinct subjects inside the theme that deserve a note of their own (a recurring question, a project, a thing being learned) — only when the conversations really carry them — a subject seen in one conversation is not salient; an empty list is a fine answer. Each: {"title": a short title, "body": 150 to 300 words on that subject, "sources": the numbers of the conversations it draws on, at least two}.`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -245,7 +245,7 @@ export function freeSlug(garden: GardenRef, base: string, taken: Set<string>): s
     }
     return false;
   };
-  let slug = base || "domaine";
+  let slug = base || "theme";
   for (let i = 2; exists(slug); i++) slug = `${base}-${i}`;
   taken.add(slug);
   return slug;
@@ -334,7 +334,7 @@ export function writeSeedNotes(
   files.push(hubFile);
   written.unshift({ slug: hubSlug, locale, title: domain.name, file: hubFile, web_path: noteWebPath(garden.username, locale, hubSlug), role: "hub" });
 
-  autoCommit(garden, files, `Seed domain notes: ${domain.name}`);
+  autoCommit(garden, files, `Seed theme notes: ${domain.name}`);
   invalidateNotes(memberId);
   return written;
 }
@@ -456,7 +456,7 @@ export function seededNotesOf(memberId: string, domainId: string): { total: numb
 export function describeSeeding(r: SeedResult): string {
   switch (r.outcome) {
     case "written": return `${r.notes.length} note(s) written, marked as written by Maurice and not yet reviewed`;
-    case "nothing_to_read": return "no conversation of the member's is bound to this domain, so there is nothing to write from";
+    case "nothing_to_read": return "no conversation of the member's is bound to this theme, so there is nothing to write from";
     case "capped": return `not written: ${r.error ?? "spending limit reached"}`;
     default: return `not written: ${r.error ?? "failed"}`;
   }

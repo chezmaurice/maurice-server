@@ -130,7 +130,7 @@ export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
   // domains a saved article belongs to, if any. A choice among a few names,
   // answered with a number; the member changes it from the share sheet.
   { id: "article_domain", side: "server", tier: "light", label: "Article filing",
-    blurb: "Choosing which of the member's domains a saved article belongs to, if any.",
+    blurb: "Choosing which of the member's themes a saved article belongs to, if any.",
     prefer: ["qwen3.6-35b-a3b"] },
   // A book's chapters condensed one by one (data-api/services/bookProcessing.ts),
   // each with the summaries before it as context — what the reader shows beside
@@ -150,11 +150,11 @@ export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
     blurb: "A meal signal with its protein and calorie estimate." },
   // The night (services/domainBriefs.ts): what Maurice writes on nobody's turn,
   // charged to the ledger's "system" spender and capped by the night's allowance.
-  { id: "domain_brief", side: "server", tier: "standard", label: "Domain brief",
-    blurb: "A domain's brief, rewritten at night from the previous one and the conversations that touched it since.",
+  { id: "domain_brief", side: "server", tier: "standard", label: "Theme brief",
+    blurb: "A theme's brief, rewritten at night from the previous one and the conversations that touched it since.",
     prefer: NIGHT_MODELS },
-  { id: "domain_mapping", side: "server", tier: "standard", label: "Domain mapping",
-    blurb: "Naming and describing the groups of conversations the night finds, to propose them as domains.",
+  { id: "domain_mapping", side: "server", tier: "standard", label: "Theme mapping",
+    blurb: "Naming and describing the groups of conversations the night finds, to propose them as themes.",
     prefer: NIGHT_MODELS },
   // The second opinion on a fact (services/lifeFacts.ts). The tool is called
   // by whichever model is holding the conversation, which on a given turn may
@@ -174,8 +174,8 @@ export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
     prefer: ["qwen3.6-35b-a3b"] },
   // Seeding the garden (services/domainSeeding.ts): on the member's yes, in
   // their own turn, charged to them — the night's model, not the night's purse.
-  { id: "domain_seed", side: "server", tier: "standard", label: "Domain notes",
-    blurb: "The notes Maurice writes when a member adopts a domain and asks for them — marked as not yet reviewed.",
+  { id: "domain_seed", side: "server", tier: "standard", label: "Theme notes",
+    blurb: "The notes Maurice writes when a member adopts a theme and asks for them — marked as not yet reviewed.",
     prefer: NIGHT_MODELS },
   // The mail reading (services/mailReading.ts, lot 4 of the mail import): two
   // passes over a member's approved window, in their name and under their
@@ -188,7 +188,7 @@ export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
     blurb: "The light pass of the mail reading: keep or skip, from the headers and the first characters of each message.",
     prefer: ["qwen3.6-35b-a3b"] },
   { id: "mail_write", side: "server", tier: "standard", label: "Mail documents",
-    blurb: "The fiches and digests written in the member's notes from the mail readings — the night's model, as the domain notes.",
+    blurb: "The fiches and digests written in the member's notes from the mail readings — the night's model, as the theme notes.",
     prefer: NIGHT_MODELS },
   { id: "mail_read_full", side: "server", tier: "standard", label: "Mail reading",
     blurb: "The full pass of the mail reading: one structured reading per kept message, sealed in the member's mail store.",

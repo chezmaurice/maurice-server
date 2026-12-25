@@ -171,5 +171,5 @@ export function briefAlreadyRead(conversationId: string, domainId: string): bool
 /** What Maurice is told at the tail of a turn that falls strongly into a
  *  domain whose brief he has not read here. */
 export function recognitionNote(r: Recognition, memberName: string): string {
-  return `This turn seems to fall into "${r.domain}", one of ${memberName}'s domains: their past conversations nearest to it belong there. You keep a brief on it — read it with \`domain_brief\` before answering, unless the question plainly has nothing to do with it.`;
+  return `This turn seems to fall into "${r.domain}", one of ${memberName}'s themes: their past conversations nearest to it belong there. You keep a brief on it — read it with \`domain_brief\` before answering, unless the question plainly has nothing to do with it.`;
 }

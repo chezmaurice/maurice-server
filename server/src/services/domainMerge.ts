@@ -96,7 +96,7 @@ function renameSeededNotes(memberId: string, dropId: string, keepId: string): nu
       changed.push(file);
     }
   }
-  if (changed.length) autoCommit(garden, changed, `Merge domain ${dropId} into ${keepId}`, { only: true });
+  if (changed.length) autoCommit(garden, changed, `Merge theme ${dropId} into ${keepId}`, { only: true });
   return changed.length;
 }
 
@@ -105,11 +105,11 @@ function renameSeededNotes(memberId: string, dropId: string, keepId: string): nu
  * `dropId` is gone afterwards. The briefs are rewritten in the background.
  */
 export function mergeDomains(memberId: string, dropId: string, keepId: string): { into: Maurice; moved: MergeMoved } | { error: string } {
-  if (dropId === keepId) return { error: "a domain cannot be merged into itself" };
+  if (dropId === keepId) return { error: "a theme cannot be merged into itself" };
   const keep = row(keepId);
   const drop = row(dropId);
   if (!keep || !drop || keep.created_by !== memberId || drop.created_by !== memberId) return { error: "not_found" };
-  if (!isDomain(keep) || !isDomain(drop)) return { error: "only domains are merged" };
+  if (!isDomain(keep) || !isDomain(drop)) return { error: "only themes are merged" };
 
   const moved: MergeMoved = { conversations: 0, briefs: 0, mail: 0, notes: 0 };
   const briefOwners: string[] = [];

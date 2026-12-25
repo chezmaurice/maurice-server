@@ -428,7 +428,7 @@ admin.post("/conversations/open", async (c) => {
   if (body.dry_run) return c.json({ member_id: member.id, guard: openingGuard(member.id) });
   if (!text) return c.json({ error: "text required" }, 400);
   const mauriceId = body.maurice_id ? String(body.maurice_id) : null;
-  if (mauriceId && !canUseMaurice(mauriceId, member.id)) return c.json({ error: "Unknown domain for this member" }, 404);
+  if (mauriceId && !canUseMaurice(mauriceId, member.id)) return c.json({ error: "Unknown theme for this member" }, 404);
   const result = await openConversation({
     memberId: member.id,
     text,

@@ -178,7 +178,7 @@ test("adopting writes nothing in the garden; the seed tool is offered, and it st
   const names = proposals.domainToolsFor(ANNA).map((t) => t.name);
   expect(names).toContain("domains__seed");
   const section = proposals.proposalPromptSection(ANNA, "Anna", "fr");
-  expect(section).toContain("a yes to the domain is not a yes to the notes");
+  expect(section).toContain("a yes to the theme is not a yes to the notes");
   expect(section).toContain("`domains__seed`");
   // Every other proposal settled: the tools stay for the adopted domain's notes.
   for (const p of proposals.openProposals(ANNA)) proposals.updateProposal(p.id, { state: "dismissed" });
@@ -271,7 +271,7 @@ test("on the yes: the hub and its topics, marked unreviewed, with their provenan
   expect(fs.existsSync(path.join(notesDir, "only-once.md"))).toBe(false);
 
   // One commit for the three files.
-  expect(gitLog()[0]).toBe("Seed domain notes: The violin");
+  expect(gitLog()[0]).toBe("Seed theme notes: The violin");
   expect(spawnSync("git", ["status", "--porcelain"], { cwd: gardenRoot, encoding: "utf-8" }).stdout.trim()).toBe("");
 
   // The proposal remembers; a second seeding is refused; the tools go.

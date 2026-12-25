@@ -228,13 +228,14 @@ export function briefsSection(briefs: PromptBrief[], memberName: string, budgetT
   const live = briefs.slice().sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
   if (!live.length) return "";
   const head =
-    `\n\n## ${memberName}'s domains\n` +
-    `A domain is a part of ${memberName}'s life you follow, and on each you keep a brief: your working memory, written from past conversations and read, corrected or erased by ${memberName}. ` +
-    `Below is one line per domain — enough to know what you know. ` +
-    `When a question falls into one of them, call \`domain_brief\` with the domain's name to read that brief in full before answering; ` +
+    `\n\n## ${memberName}'s themes\n` +
+    `A theme is a part of ${memberName}'s life you follow, and on each you keep a brief: your working memory, written from past conversations and read, corrected or erased by ${memberName}. ` +
+    `Below is one line per theme — enough to know what you know. ` +
+    `When a question falls into one of them, call \`domain_brief\` with the theme's name to read that brief in full before answering; ` +
     `it is the difference between remembering that ${memberName} plays the violin and remembering what they are working on this month. ` +
     `Do not recite a brief or claim more than it says, and say when something comes from a brief rather than from something you have just looked up. ` +
-    `${memberName} can read and edit every brief in the app, so when they ask what you know of a domain, load it and tell them.`;
+    `${memberName} can read and edit every brief in the app, so when they ask what you know of a theme, load it and tell them. ` +
+    `They are called themes ("thèmes" in French): the app no longer says "domain", and neither do you, whatever the names of the tools.`;
   let used = estimateText(head);
   const lines: string[] = [];
   const left: string[] = [];
@@ -557,7 +558,7 @@ export function memberLocale(memberId: string): string {
 
 export function systemPrompt(name: string, language: string, words: number): string {
   return [
-    `You are Maurice, ${name}'s personal assistant. For each part of their life you keep a brief: your working memory on that domain, made visible. ${name} will read it, correct it or throw it away.`,
+    `You are Maurice, ${name}'s personal assistant. For each part of their life you keep a brief: your working memory on that theme, made visible. ${name} will read it, correct it or throw it away.`,
     `Write in ${language}, addressing ${name} as "you", plainly, without flattery or filler. No title, no preamble, no closing line, no bullet points: two or three short paragraphs, ${words} words at most. Dates and concrete facts rather than generalities; what is under way and the open threads rather than a summary of everything. When it was you who answered in a conversation, you may say so in the first person.`,
     `Two rules. Never lend ${name} a position, a decision or a feeling they did not state — what they asked about is not what they think. And ask no question: a brief is a note, not a conversation.`,
   ].join("\n\n");
@@ -576,7 +577,7 @@ export function domainStatement(domain: Maurice, chars: number): string {
 
 function aboutLine(domain: Maurice, name: string): string {
   const st = domainStatement(domain, 800);
-  return st ? ` ${name} describes it so: "${st}" Take that as the statement of what the domain is about — the brief covers this, not the rest.` : "";
+  return st ? ` ${name} describes it so: "${st}" Take that as the statement of what the theme is about — the brief covers this, not the rest.` : "";
 }
 
 /** How the material is named to the model: conversations, the email threads'
@@ -595,9 +596,9 @@ function materialWords(name: string, mail: boolean, articles = false): string {
 export function firstPrompt(domain: Maurice, name: string, excerpts: string, mail = false, articles = false): string {
   const tag = domain.tagline?.trim() ? ` (${domain.tagline.trim()})` : "";
   return [
-    `The domain is called "${domain.name}"${tag}.${aboutLine(domain, name)} Here are ${materialWords(name, mail, articles)}, oldest first:`,
+    `The theme is called "${domain.name}"${tag}.${aboutLine(domain, name)} Here are ${materialWords(name, mail, articles)}, oldest first:`,
     excerpts,
-    `Write the brief of this domain: what you know of this part of their life, where it stands, what remains open.`,
+    `Write the brief of this theme: what you know of this part of their life, where it stands, what remains open.`,
   ].join("\n\n");
 }
 
@@ -613,7 +614,7 @@ export function incrementalPrompt(
     ? `Here is the brief as ${name} rewrote it by hand — their wording is right by definition: keep it unless the conversations below moved things on:`
     : `Here is the brief you kept until now:`;
   return [
-    `The domain is called "${domain.name}".${aboutLine(domain, name)} ${kept}`,
+    `The theme is called "${domain.name}".${aboutLine(domain, name)} ${kept}`,
     previous,
     opts.mail || opts.articles
       ? `And here are ${materialWords(name, !!opts.mail, !!opts.articles)}, new since then, oldest first:`
@@ -817,9 +818,9 @@ export async function writeSummary(domain: Maurice, memberId: string, brief: str
       memberId,
       invocation: "domain_brief",
       system:
-        `You write the one-line index entry for a domain of someone's life. ` +
-        `Given the brief Maurice keeps on that domain, answer with ONE sentence in ${language}, at most twenty-five words, ` +
-        `naming what the domain is about and what is currently live in it. ` +
+        `You write the one-line index entry for a theme of someone's life. ` +
+        `Given the brief Maurice keeps on that theme, answer with ONE sentence in ${language}, at most twenty-five words, ` +
+        `naming what the theme is about and what is currently live in it. ` +
         `No preamble, no quotation marks, no full stop needed. Never invent anything the brief does not say.`,
       prompt: `Domain: ${domain.name}\n\nBrief:\n${brief}`,
       maxTokens: 200,
@@ -864,10 +865,10 @@ export async function ensureDomainIcon(domain: Maurice, memberId: string): Promi
         memberId,
         invocation: "domain_brief",
         system:
-          `You choose the icon that stands for a domain of someone's life. ` +
+          `You choose the icon that stands for a theme of someone's life. ` +
           `Answer with ONE symbol name from the list, exactly as written, and nothing else. ` +
-          `Choose the one a person would recognise the domain by at a glance` +
-          (taken.length ? `; prefer one that is not already used by their other domains (${taken.join(", ")}) unless nothing else fits` : "") +
+          `Choose the one a person would recognise the theme by at a glance` +
+          (taken.length ? `; prefer one that is not already used by their other themes (${taken.join(", ")}) unless nothing else fits` : "") +
           `.\n\n${iconMenu()}`,
         prompt: `Domain: ${domain.name}${about ? `\n\n${about}` : ""}`,
         // Room for a reasoning model to think before its one word.
