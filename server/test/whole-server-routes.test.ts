@@ -118,7 +118,7 @@ describe("INV-ISO-01: a member's conversation is theirs", () => {
       for (const r of named) {
         const url = r.path.replace(":id", convo.id).replace(":memberId", ada.id);
         const body = ["GET", "DELETE"].includes(r.method) ? undefined
-          : { text: "hello", content: "hello", title: "taken", member_id: who.id, user_id: who.id, maurice_id: null, reason: "other", families: [] };
+          : { text: "hello", content: "hello", title: "taken", member_id: who.id, user_id: who.id, maurice_id: null, project_id: null, reason: "other", families: [] };
         const res = await house.call(who.token, r.method, url, body);
         await res.arrayBuffer().catch(() => {});
         if (res.status !== 403 && res.status !== 404 && !INERT.has(`${r.method} ${r.path}`)) let_in.push(`${who.username}: ${r.method} ${r.path} → ${res.status}`);
@@ -154,6 +154,15 @@ describe("INV-ISO-01: what a member made is theirs", () => {
         expect(res.status).toBe(201);
         const { id } = (await res.json()) as { id: string };
         return { id, read: `/api/maurices/${id}` };
+      },
+    },
+    {
+      what: "a project", routes: "/api/projects/:",
+      async make(ada) {
+        const res = await house.call(ada.token, "POST", "/api/projects", { name: MARK, goal: `${MARK} goal` });
+        expect(res.status).toBe(201);
+        const { id } = (await res.json()) as { id: string };
+        return { id, read: `/api/projects/${id}` };
       },
     },
     {

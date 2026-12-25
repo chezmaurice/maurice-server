@@ -18,6 +18,7 @@ import { attachPeople, fichesForExchanges } from "./personContext";
 import { resolveBookItem } from "./composer/weights";
 import { type FileAttachment } from "./composer/files";
 import { getConversationMaurice, resolveMauriceContext, resolveMauriceAttachments } from "./maurices";
+import { projectForTurn, projectPromptSection, resolveProjectAttachments, resolveProjectContext } from "./projects";
 import { briefsForPrompt, memberLocale } from "./domainBriefs";
 import { domainBriefTool, isDomainBriefTool, runDomainBriefTool } from "./domainTools";
 import { documentTools, documentsNote, handAuthors, isDocumentTool, listDocuments, runDocumentTool } from "./conversationDocuments";
@@ -1888,6 +1889,12 @@ function trackedBooks(
       `\n\n## You are "${maurice.name}"\nFor this conversation you take on a specialized role. Follow these instructions, which take precedence over your general defaults:\n\n${maurice.prompt.trim()}`;
   }
 
+  // The member's project this conversation is filed in, beside its theme and
+  // independent of it (services/projects.ts); never in a room.
+  const project = memberId ? projectForTurn(memberId, conversationId) : null;
+  if (project) systemPrompt += projectPromptSection(project);
+  const baked = { context: [...(maurice?.context ?? []), ...(project?.context ?? [])] };
+
   // Composer context: the persona's locked bundle FIRST (it can't be removed),
   // then whatever the user added for this conversation. Deduped by item so a
   // re-added note isn't loaded twice; resolved from the frozen snapshots.
@@ -1911,6 +1918,7 @@ function trackedBooks(
       // themselves. Alone with Maurice the table is empty and the section
       // reads as it always has.
       if (maurice) pushItems(resolveMauriceContext(memberId, maurice, mayShare).items);
+      if (project) pushItems(resolveProjectContext(memberId, project).items);
       const table = resolveTableToText(conversationId, mayShare).filter((i) => !seen.has(`${i.type}:${i.id}`));
       for (const i of table) seen.add(`${i.type}:${i.id}`);
       const shared = blocks.splice(0);
@@ -1961,7 +1969,7 @@ function trackedBooks(
       // reader uses — 1-based over the real chapters, front and back matter
       // unnumbered — on every side: the headers above, the calibre tools'
       // `chapter` fields, and the book itself.
-      const books = loadedBooks(memberId, conversationId, maurice, mayShare);
+      const books = loadedBooks(memberId, conversationId, baked, mayShare);
       if (books.length) {
         systemPrompt += `\n\n## Books in this conversation\n${books.join("\n")}\n` +
           `Use these book_ids with the calibre tools; do not look the book up again or guess an id. ` +
@@ -1973,7 +1981,7 @@ function trackedBooks(
       // companion: the context stops where the reader stopped. Saying so —
       // with the chapter and the tool that moves it — is what lets "I've read
       // some more" work without the reader spelling out what to do.
-      const tracked = trackedBooks(memberId, conversationId, maurice, mayShare);
+      const tracked = trackedBooks(memberId, conversationId, baked, mayShare);
       if (tracked.length) {
         systemPrompt += `\n\n## Reading in progress\n${tracked.join("\n")}\n` +
           `The material above stops where the reader has stopped: never mention, summarise or allude to anything past that point, ` +
@@ -2013,7 +2021,8 @@ function trackedBooks(
           attachments.push(a);
         }
       };
-      if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice, mayShare));
+      if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice));
+      if (project) pushAtt(resolveProjectAttachments(memberId, project));
       pushAtt(resolveTableAttachments(conversationId, mayShare));
       pushAtt(resolveAttachments(memberId, conversationId, mayShare));
       attachBinaries(messages, attachments);

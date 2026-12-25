@@ -33,6 +33,7 @@ import { blockedIdsFor, createAiReplyReport, createReport, isAiReplyReason, isRe
 import { streamResponse, getHouseholdConfig } from "../services/claude";
 import { shownUsage, type TurnUsage } from "../services/pricing";
 import { getConversationMaurice, canUseMaurice } from "../services/maurices";
+import { canUseProject, setConversationProject } from "../services/projects";
 import { resolveUsableModel } from "../services/modelAccess";
 import { getModel, householdDefaultModel } from "../services/models";
 import { resolveFamilies, listFamilies, roomChoice, sharedInRoom } from "../services/toolFamilies";
@@ -147,10 +148,11 @@ conversations.get("/", (c) => {
 // ── POST /api/conversations ─────────────────────────────────────
 
 conversations.post("/", async (c) => {
-  const { maurice_id, entry, book, chapter, highlight, article_highlight } = await c.req.json().catch(() => ({}));
+  const { maurice_id, project_id, entry, book, chapter, highlight, article_highlight } = await c.req.json().catch(() => ({}));
   const uid = c.get("userId");
   // A Maurice is private to its creator — can't bind a thread to someone else's.
   if (!canUseMaurice(maurice_id ?? null, uid)) return c.json({ error: "Not found" }, 404);
+  if (project_id != null && !canUseProject(String(project_id), uid)) return c.json({ error: "Not found" }, 404);
   // Held from a garden entry (Carnet, on an entry's page): the entry must be
   // the caller's own, or one shared with them (`@<owner>/…`), and its fiche is the conversation's context from the
   // first turn — loaded through the composer, like one the member picked.
@@ -201,6 +203,7 @@ conversations.post("/", async (c) => {
   // passage: that one is the passage's own.
   const unused = entryRef && !passage && !articlePassage ? emptyEntryConversation(uid, entryRef, maurice_id ?? null) : null;
   const convo = unused ?? createConversation(uid, maurice_id ?? null, { entryRef });
+  if (project_id != null && setConversationProject(uid, convo.id, String(project_id))) convo.project_id = String(project_id);
   // The member's other devices, already open, show it too.
   if (!unused) tellListChanged([uid], convo.id, "created");
   if (passage) attachConversation(uid, passage.id, convo.id);
@@ -313,6 +316,19 @@ conversations.patch("/:id/maurice", async (c) => {
   if (!canUseMaurice(maurice_id ?? null, uid)) return c.json({ error: "Not found" }, 404);
   const ok = setConversationMaurice(c.req.param("id"), uid, maurice_id ?? null);
   if (!ok) return c.json({ error: "Not found" }, 404);
+  return c.json({ ok: true });
+});
+
+// ── PATCH /api/conversations/:id/project — file it in one of the caller's projects ──
+// project_id null takes it out. The theme it may have is left alone.
+
+conversations.patch("/:id/project", async (c) => {
+  const { project_id } = await c.req.json().catch(() => ({}));
+  const uid = c.get("userId");
+  if (!getConversation(c.req.param("id"), uid)) return c.json({ error: "Not found" }, 404);
+  if (project_id !== null && typeof project_id !== "string") return c.json({ error: "project_id required" }, 400);
+  if (!setConversationProject(uid, c.req.param("id"), project_id)) return c.json({ error: "Not found" }, 404);
+  tellListChanged([uid], c.req.param("id"), "renamed");
   return c.json({ ok: true });
 });
 

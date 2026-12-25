@@ -118,6 +118,8 @@ const OWNED: [table: string, column: string][] = [
   ["domain_articles", "member_id"],
   ["mail_sender_rules", "member_id"],
   ["domain_seen", "member_id"],
+  ["project_conversations", "member_id"],
+  ["projects", "member_id"],
   ["calibre_libraries", "account_id"],
   ["blocks", "member_id"],
   ["blocks", "blocked_member_id"],

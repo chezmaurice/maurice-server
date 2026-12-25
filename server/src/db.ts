@@ -1680,6 +1680,35 @@ db.run(`
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_domain_articles_domain ON domain_articles(maurice_id)`);
 
+// A member's projects (25 December 2026, services/projects.ts): what they work
+// towards, beside the themes and independent of them. `proposed` is a
+// suggestion waiting for their yes, `dismissed` one they refused.
+db.run(`
+  CREATE TABLE IF NOT EXISTS projects (
+    id           TEXT PRIMARY KEY,
+    member_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    goal         TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    context_json TEXT NOT NULL DEFAULT '{"items":[]}',
+    state        TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('proposed', 'active', 'done', 'dismissed')),
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    ended_at     TEXT
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_projects_member ON projects(member_id, state)`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_conversations (
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    added_at        TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (project_id, conversation_id)
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_project_conversations ON project_conversations(conversation_id, member_id)`);
+
 // A member's senders set aside from the reading of their mail (28 September
 // 2026): `days` of that sender's mail still read, 0 for none. Passed to every
 // triage (services/mailSenderRules.ts).

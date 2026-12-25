@@ -14,6 +14,9 @@ export interface Conversation {
    *  the member can take it back — or `detached`, once they did */
   maurice_bound_by?: "auto" | "detached" | null;
   /** provenance; null = native, 'anthropic' = imported from a Claude.ai export */
+  /** the viewer's own project this conversation is filed in, or null
+   *  (services/projects.ts) */
+  project_id?: string | null;
   origin: string | null;
   /** who opened it: the member, as always until 19 September 2026, or Maurice —
    *  a conversation he opened on his own, with a first message of his
@@ -104,6 +107,10 @@ export interface Participant {
   avatar_url: string | null;
 }
 
+/** The project a conversation is filed in, for the participant `p` reading it. */
+const PROJECT_OF_VIEWER = `(SELECT pc.project_id FROM project_conversations pc JOIN projects pr ON pr.id = pc.project_id
+                WHERE pc.conversation_id = c.id AND pc.member_id = p.member_id AND pr.state IN ('active', 'done')) AS project_id`;
+
 // ── Conversations ───────────────────────────────────────────────
 
 // A member sees every room they participate in (1:1 chats included — the owner
@@ -131,6 +138,7 @@ export function listConversations(userId: string, opts: ListConversationsOptions
   const rows = db
     .query(
       `SELECT c.id, c.user_id, c.title, c.maurice_id, c.maurice_bound_by, c.origin, c.opened_by, c.entry_ref, c.imported_from, c.read_only, c.created_at, c.updated_at,
+              ${PROJECT_OF_VIEWER},
               COUNT(m.id) as message_count,
               MAX(m.created_at) as last_message_at,
               CASE WHEN c.opened_by = 'maurice' AND p.last_read_at IS NULL THEN 1 ELSE 0 END AS unread,
@@ -184,7 +192,8 @@ export function getConversation(
 ): Conversation | null {
   const row = db
     .query(
-      `SELECT c.id, c.user_id, c.title, c.maurice_id, c.maurice_bound_by, c.origin, c.opened_by, c.entry_ref, c.imported_from, c.read_only, c.created_at, c.updated_at
+      `SELECT c.id, c.user_id, c.title, c.maurice_id, c.maurice_bound_by, c.origin, c.opened_by, c.entry_ref, c.imported_from, c.read_only, c.created_at, c.updated_at,
+              ${PROJECT_OF_VIEWER}
        FROM conversations c
        JOIN conversation_participants p
          ON p.conversation_id = c.id AND p.member_id = ?
