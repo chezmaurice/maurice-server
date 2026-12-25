@@ -306,6 +306,27 @@ export function readChapters(
   return readArtifactTexts(dir, refs, suffix);
 }
 
+/** What names a book outside its library: the uuid the corpus indexed it
+ *  under, and its title. Books that left the library, or that never had a
+ *  uuid, are absent. */
+export function bookIdentities(memberId: string, bookIds: number[]): Map<number, { uuid: string; title: string }> {
+  const out = new Map<number, { uuid: string; title: string }>();
+  const root = bookIds.length ? libraryRootFor(memberId) : null;
+  const meta = root ? openMeta(root) : null;
+  if (!meta) return out;
+  try {
+    if (!hasColumn(meta, "books", "uuid")) return out;
+    const q = meta.query(`SELECT uuid, title FROM books WHERE id = ?`);
+    for (const id of bookIds) {
+      const row = q.get(id) as { uuid: string | null; title: string } | null;
+      if (row?.uuid) out.set(id, { uuid: row.uuid, title: row.title });
+    }
+  } finally {
+    meta.close();
+  }
+  return out;
+}
+
 /** Summary coverage for one book, read from its on-disk artifact dirs. */
 export function bookCoverage(root: string, bookPath: string): BookCoverage {
   const base = artifactsDirForBookPath(root, bookPath);

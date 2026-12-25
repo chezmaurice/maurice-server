@@ -213,7 +213,7 @@ export function unattachedConversations(memberId: string): Convo[] {
   return rows.filter((r) => !taken.has(r.id)).map((r) => ({ ...r, opening: "" }));
 }
 
-function openingOf(conversationId: string): string {
+export function openingOf(conversationId: string): string {
   const row = db
     .query(`SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY created_at, rowid LIMIT 1`)
     .get(conversationId) as { content: string } | null;
@@ -414,7 +414,9 @@ interface CallResult {
 }
 
 /** One model call under the night's cap, charged to the system spender. */
-async function call(memberId: string, invocation: string, system: string, prompt: string, temperature: number, maxTokens = MAX_TOKENS): Promise<CallResult | { capped: string } | { failed: string; cost: number }> {
+/** One call of the night: capped by the household's budget, charged to it,
+ *  and written through the same door the tests stub. */
+export async function call(memberId: string, invocation: string, system: string, prompt: string, temperature: number, maxTokens = MAX_TOKENS): Promise<CallResult | { capped: string } | { failed: string; cost: number }> {
   const modelId = ancillaryModel(invocation);
   const provider = getModel(modelId)?.provider ?? null;
   const v = budgetVerdict(provider, modelId, 0, SYSTEM_SPENDER);
@@ -750,7 +752,7 @@ function writeCandidates(memberId: string, candidates: Candidate[]): Proposal[] 
 
 /** A member with domains of their own to find: known, not a child, not a
  *  guest (their life is in another household). */
-function mappable(memberId: string): { ok: true } | { ok: false; reason: "unknown" | "child" | "guest" } {
+export function mappable(memberId: string): { ok: true } | { ok: false; reason: "unknown" | "child" | "guest" } {
   const m = deps.members().find((u) => u.id === memberId);
   if (!m) return { ok: false, reason: "unknown" };
   if (m.is_child) return { ok: false, reason: "child" };
@@ -1012,7 +1014,11 @@ export function scheduleDomainMappingNightly(): void {
     if (nightly) return;
     if (!isDue(new Date(), loadState().last_run_at, HOUR)) return;
     if (mailStillToCome(new Date())) return;
-    runDomainMapping().catch((err) => console.error(`[mapping] nightly: ${(err as Error).message}`));
+    runDomainMapping()
+      // Then the view from above, for the members whose time has come
+      // (services/themeEvolution.ts, which imports this file).
+      .then(async () => (await import("./themeEvolution")).evolveEveryone(deps.members().map((m) => m.id)))
+      .catch((err) => console.error(`[mapping] nightly: ${(err as Error).message}`));
   };
   setTimeout(() => {
     tick();

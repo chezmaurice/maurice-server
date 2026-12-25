@@ -106,6 +106,13 @@ export function countHighlights(memberId: string): Map<number, number> {
 }
 
 /** One of a member's highlights, or null when it is not theirs. */
+/** When each book got its first and last highlight from this member. */
+export function highlightedBooks(memberId: string): Array<{ book_id: number; first: string; last: string; n: number }> {
+  return getDb()
+    .query(`SELECT book_id, MIN(created_at) AS first, MAX(created_at) AS last, COUNT(*) AS n FROM highlights WHERE member_id = ? GROUP BY book_id`)
+    .all(memberId) as Array<{ book_id: number; first: string; last: string; n: number }>;
+}
+
 export function getHighlight(memberId: string, id: number): Highlight | null {
   return getDb()
     .query("SELECT * FROM highlights WHERE id = ? AND member_id = ?")

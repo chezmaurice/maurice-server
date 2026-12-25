@@ -1709,6 +1709,59 @@ db.run(`
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_conversations ON project_conversations(conversation_id, member_id)`);
 
+// The themes of a member's whole history, for the view of how they moved (25
+// December 2026, services/themeEvolution.ts). Beside the themes the member
+// adopted (`maurices`), which they are not: here everything is placed, on two
+// levels, by Maurice alone. A node with `ended_at` is one that is no more.
+db.run(`
+  CREATE TABLE IF NOT EXISTS theme_nodes (
+    id         TEXT PRIMARY KEY,
+    member_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parent_id  TEXT REFERENCES theme_nodes(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    summary    TEXT NOT NULL DEFAULT '',
+    color      INTEGER NOT NULL DEFAULT 0,
+    named_by   TEXT NOT NULL DEFAULT 'maurice' CHECK (named_by IN ('maurice', 'member')),
+    created_at TEXT NOT NULL,
+    ended_at   TEXT
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_theme_nodes_member ON theme_nodes(member_id, ended_at)`);
+// Where each thing went: `kind` is conversation, mail, article or book, and
+// `item_id` what names it there. `x`, `y`, `topic`: its place on the common map.
+db.run(`
+  CREATE TABLE IF NOT EXISTS theme_places (
+    member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL,
+    item_id   TEXT NOT NULL,
+    node_id   TEXT NOT NULL REFERENCES theme_nodes(id) ON DELETE CASCADE,
+    at        TEXT NOT NULL,
+    weight    REAL NOT NULL DEFAULT 1,
+    title     TEXT NOT NULL DEFAULT '',
+    x         REAL,
+    y         REAL,
+    topic     INTEGER,
+    PRIMARY KEY (member_id, kind, item_id)
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_theme_places_node ON theme_places(node_id)`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS theme_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at            TEXT NOT NULL,
+    items         INTEGER NOT NULL,
+    moved         REAL,
+    interval_days INTEGER NOT NULL,
+    next_at       TEXT NOT NULL,
+    changes_json  TEXT NOT NULL DEFAULT '[]',
+    atlas_json    TEXT,
+    cost          REAL NOT NULL DEFAULT 0,
+    told_at       TEXT
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_theme_runs_member ON theme_runs(member_id, at)`);
+
 // A member's senders set aside from the reading of their mail (28 September
 // 2026): `days` of that sender's mail still read, 0 for none. Passed to every
 // triage (services/mailSenderRules.ts).
