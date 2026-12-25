@@ -95,6 +95,8 @@ export function imageRefs(text: string | null | undefined): string[] {
  *  table or a column a given database does not have is skipped. */
 const OWNED: [table: string, column: string][] = [
   ["composer_specs", "account_id"],
+  ["attachments", "member_id"],
+  ["attachment_folders", "member_id"],
   ["folders", "user_id"],
   ["files", "user_id"],
   // What others added to their shared folders is theirs, and goes with them;

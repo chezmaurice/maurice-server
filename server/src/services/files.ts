@@ -666,6 +666,8 @@ export function restoreItem(userId: string, id: string): boolean {
   const up = at.up && destination(userId, at.up)?.owner === userId ? at.up : null;
   const dir = dirOf(userId, up), name = freeName(dir, at.name);
   changes++;
+  // Asked back: no longer a provisional thing (services/attachments.ts).
+  for (const f of subtree(kind, id).files) db.run(`DELETE FROM attachments WHERE file_id = ?`, [f.id]);
   db.transaction(() => {
     db.run(`UPDATE ${kind}s SET trashed_at = NULL, name = ?, ${kind === "folder" ? "parent_id" : "folder_id"} = ?, updated_at = datetime('now') WHERE id = ?`, [name, up, id]);
     moveOnDisk(from, join(dir, name));

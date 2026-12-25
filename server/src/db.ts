@@ -374,6 +374,33 @@ for (const col of [
 for (const col of [`updated_at TEXT`, `trashed_at TEXT`, `added_by TEXT REFERENCES users(id) ON DELETE SET NULL`, `ino TEXT`, `missing_at TEXT`, `whole INTEGER NOT NULL DEFAULT 0`])
   try { db.run(`ALTER TABLE folders ADD COLUMN ${col}`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_files_user ON files(user_id, folder_id)`);
+// What was attached to a conversation (25 December 2026,
+// services/attachments.ts): kept apart from what a member files, in a folder
+// of its own with one folder per conversation. A file is an attachment while
+// it has a row here; taken out of that folder, it is the member's to keep and
+// the row goes. No reference to conversations: one that is gone is told by
+// its absence.
+db.run(`
+  CREATE TABLE IF NOT EXISTS attachments (
+    file_id         TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT,
+    at              TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+// The folders made for them: `conversation_id` is null for the one that holds
+// the others. `made_name` is the name given here — another one on the folder
+// is the member's, and stays — and `title` the title it was made from.
+db.run(`
+  CREATE TABLE IF NOT EXISTS attachment_folders (
+    folder_id       TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+    member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT,
+    made_name       TEXT NOT NULL,
+    title           TEXT
+  )
+`);
+
 db.run(`CREATE INDEX IF NOT EXISTS idx_folders_user ON folders(user_id, parent_id)`);
 // The few rows with no place on the disk yet, looked for before every change.
 db.run(`CREATE INDEX IF NOT EXISTS idx_files_unsettled ON files(user_id) WHERE storage != ''`);

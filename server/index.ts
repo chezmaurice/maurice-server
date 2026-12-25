@@ -43,6 +43,8 @@ import auth from "./src/routes/auth";
 import users from "./src/routes/users";
 import files from "./src/routes/files";
 import { sweepLibrary } from "./src/services/files";
+import { followTitles, sweepAttachments } from "./src/services/attachments";
+import { readWaiting } from "./src/services/documents/reading";
 import { lookAtAll, startLibraryWatch } from "./src/services/libraryWatch";
 import conversations from "./src/routes/conversations";
 import conversationDocuments from "./src/routes/conversationDocuments";
@@ -310,12 +312,16 @@ scheduleConversationSummaries();
     try {
       const n = sweepLibrary();
       if (n) console.log(`[files] ${n} item(s) past their thirty days removed`);
+      const a = sweepAttachments();
+      if (a.trashed) console.log(`[attachments] ${a.trashed} unused for thirty days, to the trash`);
     } catch (e) {
       console.error(`[files] sweep failed: ${(e as Error).message}`);
     }
   };
   sweep();
   setInterval(sweep, 3600_000).unref?.();
+  // A conversation given another title: its folder of attachments follows.
+  setInterval(() => { try { followTitles(); } catch (e) { console.error(`[attachments] ${(e as Error).message}`); } }, 15_000).unref?.();
 }
 // One domain per name (services/domainMerge.ts): whatever same-named domains
 // a household made before the rule are folded into the oldest of each, once.

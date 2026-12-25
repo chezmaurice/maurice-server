@@ -22,10 +22,10 @@ covers:
   maurice-composer: '2026-12-17'
   maurice-data-model: '2026-12-30'
   maurice-docs: '2026-11-27'
-  maurice-domains: '2026-11-27'
-  maurice-files: '2026-12-27'
-  maurice-households-rooms: '2026-12-30'
-  maurice-knowledge: '2026-12-30'
+  maurice-domains: '2026-12-25'
+  maurice-files: '2026-12-25'
+  maurice-households-rooms: '2026-12-22'
+  maurice-knowledge: '2026-12-25'
   maurice-personas-hats: '2026-09-19'
   maurice-server: '2026-12-25'
   maurice-shared-gardens: '2026-11-29'
@@ -230,7 +230,8 @@ Each member has folders and files (5 GB each), in **Settings**: text, images, PD
 - **Shared with the household:** a folder, with all it holds, or a file, with members, and with a guest who has the owner among their contacts — the share ends when that contact does. Never from one household to another: two people who each have their own Maurice share where both have an account, one of them as a guest if they like. Those it is shared with read, add, replace, rename and move inside; what is put there belongs to the folder's owner.
 - **Former versions and a trash,** thirty days each. Move a folder into another member's and it becomes theirs, but its trash and former versions stay yours.
 - **Found by what they are:** off until you turn it on in the library's screen (*Maurice reads your documents*). He then reads each document once — scans, photos, Word and Excel included — and keeps its text and a short description, so that "give me the articles of association" finds the right scan whatever its name, and hands it over as a card to open. The content of each document goes once to the household's provider. Turning it off forgets what was kept.
-- **A folder closed to Maurice** (its "…" menu): he knows the names of what is in it and reads nothing there, even when asked, when a file of it is shared, or when the folder above is attached to a chat.
+- **A folder closed to Maurice** (its "…" menu): he knows the names of what is in it and reads nothing there, even when asked.
+- **Attachments apart** (home only for now): what you attach to a conversation goes into one *Attachments* folder, with a folder per conversation that bears its name and follows it. After thirty days without a message there, or when the conversation is deleted, it goes to the trash for thirty more — unless a project, a theme or another active conversation uses it. To keep a document, take it out of that folder; what you filed yourself is never thrown away.
 - **Maurice tidies, on request:** alone with you, he looks through your files and those shared with you, reads them, finds exact copies, proposes an arrangement and, on your yes, makes folders, moves and renames. He deletes no file. One word undoes the whole arrangement, for thirty days. A file another member shares is read by him only if that member agreed to the model's provider.
 
 Sharing, versions, the trash, the undo, the reading switch and the card have their screens in the Apple apps on TestFlight only for now; on the other apps, ask Maurice.
@@ -279,7 +280,7 @@ Sharing, versions, the trash, the undo, the reading switch and the card have the
 - Weak results are dropped rather than padded; the current conversation is excluded; source cards show what Maurice read.
 - Kept current as notes are written, after each reply, and by a nightly reconcile (03:00) that prunes deleted material.
 - A book is found by its **title** and its **author**, as a filter or in the question; each passage names its chapter.
-- Embeddings: **Qwen3-Embedding 8B on Scaleway** (multilingual), at home as on hosted households — so the text of notes and conversations goes to Scaleway to be encoded, and the AI-provider consent covers it; a member who declined Scaleway has nothing of theirs indexed or searched. A home install can still run the small Qwen3-Embedding locally through Ollama. Changing the model means a full re-index.
+- Embeddings: **Qwen3-Embedding 8B** (multilingual), on Scaleway for hosted households, on Scaleway or Lyceum at home as the admin sets it — so the text of notes and conversations goes to that provider to be encoded, and the AI-provider consent covers it; a member who declined it has nothing of theirs indexed or searched. A home install can still run the small Qwen3-Embedding locally through Ollama. Changing the model means a full re-index; changing only the host of the same model does not.
 - Never used in rooms; a model is only ever given its reading tools.
 
 *Gaps:* if indexing a note fails, only a log knows; mail is not in the corpus; a person sought by role ("my plumber") can bring back someone who is not, whom the fiche's summary has to rule out.

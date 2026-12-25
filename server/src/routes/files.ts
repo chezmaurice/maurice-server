@@ -5,6 +5,7 @@ import {
   QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced,
 } from "../services/files";
 import { listBatches, undoBatch } from "../services/fileBatches";
+import { attachmentFolder, attachmentsView, isAttachment, noteAttachment } from "../services/attachments";
 import { ownersSeenBy, upToDate } from "../services/libraryWatch";
 import { fileResponse } from "../services/fileResponse";
 import { getUser, guestCanReach } from "../services/users";
@@ -34,7 +35,7 @@ const versionOf = (raw: string | undefined): number | undefined => (raw !== unde
 // If-None-Match and gets a 304 while nothing it sees has changed.
 files.get("/", async (c) => {
   await upToDate(ownersSeenBy(c.get("userId")));
-  const body = JSON.stringify(libraryView(c.get("userId")));
+  const body = JSON.stringify({ ...libraryView(c.get("userId")), attachments: attachmentsView(c.get("userId")) });
   const etag = `"${Bun.hash(body).toString(36)}"`;
   const headers = { ETag: etag, "Cache-Control": "private, no-cache" };
   if (c.req.header("If-None-Match") === etag) return c.body(null, 304, headers);
@@ -85,9 +86,13 @@ files.post("/upload", async (c) => {
   const form = await c.req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) return c.json({ error: "file required" }, 400);
-  const folderId = (form.get("folder_id") as string | null) || null;
+  // For a conversation, not filed in the library: it goes apart, and to the
+  // conversation's folder once it is put in one.
+  const attached = isAttachment(form, c.req.header("User-Agent"));
+  const folderId = attached ? attachmentFolder(c.get("userId")) : (form.get("folder_id") as string | null) || null;
   const name = (form.get("name") as string | null) || file.name || "file";
   const saved = saveFile(c.get("userId"), folderId, name, Buffer.from(await file.arrayBuffer()));
+  if (saved && attached) noteAttachment(c.get("userId"), saved.id);
   return saved ? c.json(saved) : missing(c);
 });
 

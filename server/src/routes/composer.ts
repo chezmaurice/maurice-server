@@ -4,6 +4,7 @@ import { scanFiches } from "../services/composer/fiches";
 import { scanNotes, resolveSubtree } from "../services/composer/notes";
 import { searchBooks, bookCoverage, libraryRootFor, listChapters } from "../services/composer/calibre";
 import { weighItems, validateItems } from "../services/composer/weights";
+import { bindAttachments } from "../services/attachments";
 import { getSpec, saveSpec, refreshSpec, resolveToText, canCompose } from "../services/composer/specs";
 import { openFile } from "../services/files";
 import { fileResponse } from "../services/fileResponse";
@@ -273,6 +274,16 @@ composer.get("/context/:cid", (c) => {
   return c.json(getSpec(memberId, cid));
 });
 
+/** What came as an attachment goes to this conversation's folder, before its
+ *  place is written down with the item. Never in the way of the save. */
+function fileAttachments(memberId: string, cid: string, items: any[]): void {
+  try {
+    bindAttachments(memberId, cid, items);
+  } catch (err) {
+    console.warn(`[attachments] not filed (${(err as Error).message})`);
+  }
+}
+
 // PUT the spec — validates, freezes each item's resolved set at save time,
 // persists, returns the budget. Snapshot semantics: this is when scope is fixed.
 composer.put("/context/:cid", async (c) => {
@@ -281,6 +292,7 @@ composer.put("/context/:cid", async (c) => {
   if (!canCompose(memberId, cid)) return c.json({ error: "Forbidden" }, 403);
   const body = await c.req.json().catch(() => ({}));
   const items = Array.isArray(body.items) ? body.items : [];
+  fileAttachments(memberId, cid, items);
   const res = saveSpec(memberId, cid, items);
   if ("errors" in res) return c.json({ error: "invalid items", details: res.errors }, 400);
   // A fiche loaded here is offered behind the Carnet mark: whether the
@@ -337,6 +349,7 @@ composer.post("/context/:cid/table", async (c) => {
   const cid = c.req.param("cid");
   if (!canCompose(memberId, cid)) return c.json({ error: "Forbidden" }, 403);
   const body = await c.req.json().catch(() => ({}));
+  fileAttachments(memberId, cid, [body?.item]);
   const res = putOnTable(cid, memberId, body?.item);
   if (!res.ok) return c.json({ error: res.error, details: res.details }, res.status);
   return c.json({ entry: res.entry, table: listTable(cid) }, 201);

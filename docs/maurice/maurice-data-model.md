@@ -90,6 +90,7 @@ holds no quota or balance. It is a fuse's fuel gauge, not a statement.
 | `file_versions` | `file_id` + `version` (PK, cascades), `storage`, `size_bytes`, `author_id`, `written_at`, `replaced_at`, `held_by` | What a file held before, thirty days. `held_by` is set when the file went to another member: the content stays on its former owner's disk and only they see it. |
 | `library_reading`, `file_readings` (+ `file_readings_fts`) | who has their documents read; the card and text kept of each, gone with the file, with a folder closed (`folders.private`) or when turned off |
 | `library_shares`, `library_batches`, `library_places` | whom an item is shared with; what Maurice arranged for one request, to undo it; a member's folder on their own disk |
+| `attachments`, `attachment_folders` | the files attached to a conversation and still provisional; the folders made for them, and the name given to each |
 
 The [[maurice-files|files library]]: rows are an index; the files are real folders under `<dataDir>/library/<username>/`, and the disk is what counts.
 

@@ -55,7 +55,7 @@ An item one may not see answers `404`, like one that does not exist.
 | --- | --- |
 | `GET /` | `{folders, files, summary, shares, shared: {folders, files}}`. `folders` and `files` are the member's own, as before; `shares` maps an item's id to the members it is shared with; `shared` is what others share with them, each with `owner_id` and `added_by`, a share's root having no parent. Carries an `ETag`: with `If-None-Match`, `304` while nothing the member sees has changed. |
 | `POST /folder` `{name, parent_id}`, `PATCH /folder/:id` `{name?, parent_id?}` | |
-| `POST /upload` (multipart: `file`, `folder_id?`, `name?`) | |
+| `POST /upload` (multipart: `file`, `folder_id?`, `name?`, `attachment?`) | `attachment=1`: for a conversation, not filed in the library — see *Attachments*. `folder_id` is then ignored |
 | `PATCH /:id` `{name?, folder_id?}` | |
 | `GET /:id/raw` | the bytes; `?version=` for a former content, `?download=1` to be offered it as a file |
 | `PUT /:id/content?base=<version>` | the body is the file. `409 {code: "changed", file}` when it has moved on since `base`: keep both. The former content becomes a version |
@@ -72,6 +72,29 @@ control characters.
 
 Former contents and the trash are kept thirty days, or less when the owner's
 quota runs out: the oldest go first, and never a current file.
+
+## Attachments
+
+What is attached to a conversation is kept apart from what a member files
+(`server/src/services/attachments.ts`): in one folder at the top of their
+library ("Attachments", in their language), with a folder per conversation.
+
+- Upload with `attachment=1`; the file moves to the conversation's folder when
+  `PUT /api/v1/composer/context/:cid` or `POST …/table` names it. The first
+  conversation keeps it. A client that files in the library sends `name`, or
+  `attachment=0`: an Apple app of build 79 or later that sends no `name`, no
+  `folder_id` and no `attachment` is taken to be attaching.
+- The folder bears the conversation's title and follows it, unless the member
+  renamed the folder. Empty, it goes.
+- Unused for thirty days — its conversation silent or gone, and no other active
+  conversation, project, theme or share that uses it — an attachment goes to
+  the trash, for thirty more. With a deleted conversation, within the hour.
+- **Taken out of there, by whatever means, it is kept.** So is what is brought
+  back from the trash, and what the member put there themselves. A *Keep*
+  button is a `PATCH /:id` with another `folder_id`.
+- `GET /` carries `attachments`: null, or `{folder_id, folders: {<folder>:
+  <conversation>}, files: {<file>: {conversation_id}}}` — the provisional files.
+- Maurice's `move_all` and `clear_empty` from the top leave that folder alone.
 
 ## On a room's table
 

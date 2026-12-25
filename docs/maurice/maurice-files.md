@@ -1,6 +1,6 @@
 ---
 title: The files library
-date: '2026-12-27'
+date: '2026-12-25'
 flags: []
 locale: en
 description: Per-member folders and files, real folders on the disk — shared with
@@ -56,9 +56,13 @@ Tried on 22 December 2026 on six invented documents with mute names: all six rig
 
 A file becomes context through the [[maurice-composer|composer]]: pick a document in a chat and it is uploaded to the library *and* attached. **Text files** become text in the system context; **PDFs and images** become content blocks on the user turn, so Maurice sees the document itself.
 
+**Kept apart from the library** (25 December 2026, `services/attachments.ts`; tables `attachments`, `attachment_folders`): what is attached goes into one folder, "Attachments" in the member's language, with a folder per conversation. That folder bears the conversation's title and follows it when it changes, unless the member renamed the folder themselves; it appears with the first document and goes with the last. A document used in two conversations stays in the first one's folder, not copied.
+
+These documents are provisional. After thirty days without a message in the conversation, or within the hour when it is deleted, they go to the trash, where they stay thirty more — unless another active conversation, a project, a theme or a share uses them. **Taking a document out of that folder, in the app or in the Finder, keeps it**; so does bringing it back from the trash. What the member put there themselves is never thrown away, and Maurice leaves the folder out of a tidying unless asked.
+
 ## Ships vs. exists
 
-Folders, uploads, quota and attaching ship in every app. Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them, the reading switch and the card included (`LibraryView.swift`), are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
+Folders, uploads, quota and attaching ship in every app. Attachments kept apart run at home only for now; there, Apple builds from 79 on are recognised without a change, older ones still attach at the top of the library. Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them, the reading switch and the card included (`LibraryView.swift`), are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
 
 ## Gaps & notes
 

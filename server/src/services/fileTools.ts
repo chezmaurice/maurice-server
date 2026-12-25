@@ -14,6 +14,7 @@
  */
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
+import { apartFolders, attachmentsView } from "./attachments";
 import {
   audience, clearEmpty, createFolder, hashOf, itemNow, libraryView, openFile, updateFile, updateFolder,
   DiskRefused, LibraryUnavailable, QuotaExceeded,
@@ -115,7 +116,8 @@ const TOOLS: McpTool[] = [
     description:
       "Tidy the member's files: make folders, move and rename. These are real folders on a disk. Steps run in order and each says how it went. It deletes no file. " +
       "`move_all` moves many files at once by type, year or words of the name: prefer it to a move per file. Give a folder that is a program's own or a code repository (marked [kept whole]) a place as it is. " +
-      "Once a sorting is done, `clear_empty` sends the folders left with nothing in them to the trash. The answer gives a batch number: to take the whole call back, call again with only `undo` and that number. " +
+      "Once a sorting is done, `clear_empty` sends the folders left with nothing in them to the trash. To take back all that was arranged for one request of the member's, call again with only `undo`: `last`, or the number the answer gave. " +
+      "What is marked [attachments] holds what was attached to conversations, a folder for each: it empties itself. Leave it out of a sorting unless the member asks; a file worth keeping is kept by moving it out of there. " +
       "Use it when the member asks you to file, sort or rename. For more than a few items, first tell them in the thread how you mean to arrange things and wait for their yes; to know what a document is, read it rather than guess from its name. " +
       "A move that would let more people see an item is refused until you add `visible_to_others: true`: do so only when the member themselves asked for that destination.",
     inputSchema: {
@@ -164,9 +166,9 @@ export interface FileToolOutcome { text: string; isError: boolean; data?: unknow
 const nameOf = (id: string) => getUser(id)?.display_name ?? "another member";
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-function line(x: Item, depth: number, closed: Set<string>): string {
+function line(x: Item, depth: number, closed: Set<string>, apart?: string | null): string {
   const pad = "  ".repeat(depth);
-  if (x.kind === "folder") return `${pad}[folder] ${x.name} — ${x.id}${(x.row as FolderRow).whole ? " [kept whole]" : ""}`;
+  if (x.kind === "folder") return `${pad}[folder] ${x.name} — ${x.id}${(x.row as FolderRow).whole ? " [kept whole]" : ""}${closed.has(x.id) ? " [private]" : ""}${x.id === apart ? " [attachments]" : ""}`;
   const f = x.row as FileRow;
   return `${pad}${x.name} — ${x.id} — ${size(f.size_bytes)}, ${f.content_at.slice(0, 10)}`;
 }
@@ -179,6 +181,10 @@ function pathOf(items: Map<string, Item>, x: Item): string {
   }
   return parts.join(" / ");
 }
+
+/** Where what is attached to conversations is kept, with all below it. */
+const apartOf = (memberId: string, items: Map<string, Item>) =>
+  apartFolders(memberId, [...items.values()].filter((x) => x.kind === "folder" && x.owner === memberId));
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -195,14 +201,14 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
     (kids.get(up) ?? kids.set(up, []).get(up)!).push(x);
   }
   const order = (a: Item, b: Item) => (a.kind !== b.kind ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name));
-  if (input?.overview) return { text: wrapThirdParty(overview(items, within), "FILES") + note, isError: false };
-  const out: string[] = [];
+  if (input?.overview) return { text: wrapThirdParty(overview(items, within, attachmentsView(memberId)?.folder_id), "FILES") + note, isError: false };
+  const out: string[] = [], closed = closedFolders(), apart = attachmentsView(memberId)?.folder_id;
   const from = Math.max(0, Math.floor(Number(input?.from) || 0));
   let at = 0, left = 0;
   const push = (l: string) => { if (at++ < from) return; if (out.length < MAX_LISTED) out.push(l); else left++; };
   const walk = (up: string | null, depth: number, keep: (x: Item) => boolean = () => true) => {
     for (const x of (kids.get(up) ?? []).filter(keep).sort(order)) {
-      push(line(x, depth, closed));
+      push(line(x, depth, closed, apart));
       if (x.kind === "folder" && depth < 50) walk(x.id, depth + 1);
     }
   };
@@ -241,7 +247,7 @@ const tally = (keys: string[], most: number) => {
 };
 
 /** What a large library is made of, for a sorting to be proposed from. */
-function overview(items: Map<string, Item>, within: string | null): string {
+function overview(items: Map<string, Item>, within: string | null, apart?: string): string {
   const files: Item[] = [], under = new Map<string, Item[]>();
   let folders = 0;
   for (const x of items.values()) {
@@ -265,7 +271,7 @@ function overview(items: Map<string, Item>, within: string | null): string {
     .sort((a, b) => a.depth - b.depth || b.held.length - a.held.length);
   for (const { x, held } of rows.slice(0, 200)) {
     const where = pathOf(items, x), whole = (x.row as FolderRow).whole;
-    lines.push(`- ${where ? `${where} / ` : ""}${x.name} — ${x.id} — ${whole ? "[kept whole]" : held.length ? `${held.length}, ${bytes(held)}: ${tally(held.map((f) => extOf(f.name)), 4)}` : "empty"}`);
+    lines.push(`- ${where ? `${where} / ` : ""}${x.name} — ${x.id} — ${whole ? "[kept whole]" : held.length ? `${held.length}, ${bytes(held)}: ${tally(held.map((f) => extOf(f.name)), 4)}` : "empty"}${x.id === apart ? " [attachments]" : ""}`);
   }
   if (rows.length > 200) lines.push(`… and ${rows.length - 200} deeper folder(s): ask for the overview of one with folder_id.`);
   return lines.join("\n");
@@ -404,11 +410,13 @@ async function arrange(memberId: string, provider: string, input: any): Promise<
         const to = where(s.to), inside = where(s.in);
         if (s.to === undefined || to === undefined) return say("nothing moved: no such destination folder.");
         if (s.in === undefined || inside === undefined) return say("nothing moved: say which folder's files with `in`.");
+        const apart = apartOf(memberId, items);
         const types = (Array.isArray(s.types) ? s.types : []).map((t: unknown) => String(t).replace(/^\./, "").toLowerCase());
         const words = fold(String(s.words ?? "")).split(/\s+/).filter(Boolean);
         const meant = [...items.values()].filter((x) => x.kind === "file" && x.up !== to
           && (s.deep ? (inside === null ? x.owner === memberId : pathIds(items, x).includes(inside)) : x.up === inside && (inside !== null || x.owner === memberId))
           && !(s.deep && to !== null && pathIds(items, x).includes(to))
+          && !(inside === null && x.up && apart.has(x.up))
           && (!types.length || types.includes(extOf(x.name))) && words.every((w) => fold(x.name).includes(w))
           && !opens(x, to) && (s.year === undefined || (x.row as FileRow).content_at.startsWith(String(s.year))));
         if (!meant.length) return say("no file answers to that.");
@@ -427,7 +435,8 @@ async function arrange(memberId: string, provider: string, input: any): Promise<
         const root = where(s.id);
         if (s.id === undefined || root === undefined) return say("not done: no such folder.");
         // Deepest last: a folder that holds only empty folders goes as one.
-        const under = [...items.values()].filter((x) => x.kind === "folder" && x.owner === memberId && (root === null || x.id === root || pathIds(items, x).includes(root)))
+        const apart = apartOf(memberId, items);
+        const under = [...items.values()].filter((x) => x.kind === "folder" && x.owner === memberId && !apart.has(x.id) && (root === null || x.id === root || pathIds(items, x).includes(root)))
           .sort((a, b) => pathIds(items, a).length - pathIds(items, b).length);
         const names: string[] = [];
         for (const x of under) if (items.has(x.id) && clearEmpty(memberId, x.id)) {
