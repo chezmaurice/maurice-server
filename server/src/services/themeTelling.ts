@@ -58,7 +58,7 @@ export function factsOf(view: any): Fact[] {
   const totalNow = sum(subs.map((s) => sum(s.n.slice(cut)))) || 1;
   const totalBefore = sum(subs.map((s) => sum(s.n.slice(Math.max(0, cut - 4), cut)))) || 1;
   const since = quarters[cut]!;
-  const month = `${since.year}-${String((since.quarter - 1) * 3 + 1).padStart(2, "0")}`;
+  const month = `${["January", "April", "July", "October"][since.quarter - 1]} ${since.year}`;
 
   const grown = subs
     .map((s) => ({ s, now: sum(s.n.slice(cut)), before: sum(s.n.slice(Math.max(0, cut - 4), cut)) }))
@@ -112,6 +112,25 @@ export function fit(text: string, facts: Fact[]): boolean {
   return words >= 25 && words <= 140 && !invented && questions >= 1 && questions <= 2 && !/https?:|\]\(/.test(text);
 }
 
+/** The facts, in Maurice's words. */
+export async function word(memberId: string, facts: Fact[]): Promise<string | "capped" | "unfit"> {
+  const who = getUser(memberId)?.display_name || "the member";
+  const system = `You are Maurice, a discreet and warm personal assistant. You write to ${who}, unprompted, about what you noticed in what they have been interested in. Answer in ${memberLanguage(memberId)}, addressing them as "you" (the familiar form where the language has one — "tu" in French). Return one JSON object and nothing else.`;
+  const prompt = [
+    `What you noticed:\n${facts.map((f) => `- ${f.text}`).join("\n")}`,
+    `Write the message, 40 to 90 words, in two or three short paragraphs:\n- only what is above: suppose nothing about their life or feelings, add no number and no date of your own;\n- no compliment, no advice, no list, no solemn greeting, no link;\n- keep the names of the subjects as they are written;\n- do not say what you feel about it, nor that you do not know;\n- end with one plain, concrete question about one of these subjects, that they would like to answer: has it ended, has something begun? You see the movement, they alone know the reason.`,
+    `Return {"message": "…"}.`,
+  ].join("\n\n");
+  for (let pass = 0; pass < 2; pass++) {
+    const r = await call(memberId, "domain_mapping", system, prompt, 0.4 + 0.2 * pass);
+    if ("capped" in r) return "capped";
+    if ("failed" in r) continue;
+    const text = String(parseJsonObject(r.text)?.message ?? "").trim();
+    if (fit(text, facts)) return text;
+  }
+  return "unfit";
+}
+
 export type Told = "sent" | "nothing" | "not_now" | "unfit" | "capped";
 
 /** Say what the last look showed, once. */
@@ -125,26 +144,13 @@ export async function tell(memberId: string, now = new Date()): Promise<Told> {
   const facts = factsOf(evolutionView(memberId)).filter((f) => !said.has(f.key)).slice(0, 2);
   if (!facts.length) { settle([]); return "nothing"; }
 
-  const who = getUser(memberId)?.display_name || "the member";
-  const system = `You are Maurice, a discreet and warm personal assistant. You write to ${who}, unprompted, about what you noticed in what they have been interested in. Answer in ${memberLanguage(memberId)}, addressing them as "you" (the familiar form where the language has one — "tu" in French). Return one JSON object and nothing else.`;
-  const prompt = [
-    `What you noticed:\n${facts.map((f) => `- ${f.text}`).join("\n")}`,
-    `Write the message, 40 to 90 words, in two or three short paragraphs:\n- only what is above: suppose nothing about their life or feelings, add no number and no date of your own;\n- no compliment, no advice, no list, no solemn greeting, no link;\n- keep the names of the subjects as they are written;\n- end with one real question, about what this movement means to them: you see it, they alone know.`,
-    `Return {"message": "…"}.`,
-  ].join("\n\n");
-  for (let pass = 0; pass < 2; pass++) {
-    const r = await call(memberId, "domain_mapping", system, prompt, 0.4 + 0.2 * pass);
-    if ("capped" in r) return "capped";
-    if ("failed" in r) continue;
-    const text = String(parseJsonObject(r.text)?.message ?? "").trim();
-    if (!fit(text, facts)) continue;
-    const lang = memberLocale(memberId);
-    const opened = await openConversation({ memberId, title: TITLE[lang] ?? TITLE.en!, text: `${text}\n\n[${LINK[lang] ?? LINK.en}](maurice://themes)` });
-    if (!opened.ok) return "not_now";
-    settle(facts);
-    return "sent";
-  }
-  return "unfit";
+  const text = await word(memberId, facts);
+  if (text === "capped" || text === "unfit") return text;
+  const lang = memberLocale(memberId);
+  const opened = await openConversation({ memberId, title: TITLE[lang] ?? TITLE.en!, text: `${text}\n\n[${LINK[lang] ?? LINK.en}](maurice://themes)` });
+  if (!opened.ok) return "not_now";
+  settle(facts);
+  return "sent";
 }
 
 /** One try a day for each member, in the hours one may be written to. */

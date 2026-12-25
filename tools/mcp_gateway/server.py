@@ -126,6 +126,7 @@ SERVER_ONLY_TOOLS = frozenset({
     "corpus__reindex",
     "corpus__reconcile_status",
     "corpus__map_conversations",
+    "corpus__map_themes",
     "corpus__import_chat_export",
     "corpus__import_status",
     "corpus__import_history",
