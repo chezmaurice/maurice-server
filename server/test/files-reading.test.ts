@@ -115,6 +115,22 @@ describe("reading the library", () => {
     expect(db.query(`SELECT count(*) AS n FROM file_readings_fts WHERE file_readings_fts MATCH 'duval'`).get()).toEqual({ n: 0 });
   });
 
+  test("a folder's list says what each document read is, but not in a closed folder nor once its content has changed", async () => {
+    const box = lib.createFolder(ADA, null, "Vrac")!.id, shut = lib.createFolder(ADA, null, "Santé")!.id;
+    const f = lib.saveFile(ADA, box, "scan0042.txt", b("Les soussignés constituent une société"))!;
+    lib.saveFile(ADA, shut, "scan0043.txt", b("Autre chose"));
+    expect((await tool(ADA, "browse_files", {})).text).not.toContain("→");
+    await on();
+    const line = async (input: any, name: string) => (await tool(ADA, "browse_files", input)).text.split("\n").find((l) => l.includes(name))!;
+    expect(await line({ folder_id: box }, "scan0042")).toEndWith(" → statuts · Statuts de Duval SRL · 2019-03-12");
+    expect(await line({}, "scan0043")).toContain("→");
+    lib.setPrivate(ADA, shut, true);
+    expect(await line({}, "scan0042")).toContain("→");
+    expect(await line({}, "scan0043")).not.toContain("→");
+    db.run(`UPDATE files SET version = version + 1 WHERE id = ?`, [f.id]);
+    expect(await line({}, "scan0042")).not.toContain("→");
+  });
+
   test("a document is found by what it is, whatever its name, and handed over", async () => {
     const f = lib.saveFile(ADA, lib.createFolder(ADA, null, "Vrac")!.id, "scan0042.txt", b("Les soussignés constituent une société"))!;
     lib.saveFile(ADA, null, "note.txt", b("rien"));

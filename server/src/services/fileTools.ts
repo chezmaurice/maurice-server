@@ -20,7 +20,9 @@ import {
   DiskRefused, LibraryUnavailable, QuotaExceeded,
   type FileRow, type FolderRow,
 } from "./files";
-import { keepBatch, undoBatch, type Done } from "./fileBatches";
+import { keepBatch, listBatches, undoBatch, type Done } from "./fileBatches";
+import { canExtract, extract, isPicture } from "./documents/extract";
+import { findByContent, MAX_SCAN_PAGES, mayRead, readingOf, scanText, shortCards } from "./documents/reading";
 import { ownersSeenBy, upToDate } from "./libraryWatch";
 import type { McpTool } from "./mcpClient";
 import { wrapThirdParty } from "./thirdParty";
@@ -85,7 +87,7 @@ const TOOLS: McpTool[] = [
     name: BROWSE_FILES_TOOL,
     description:
       "List the member's files and folders — their own, and those other members share with them — as a tree with each item's id, size and date. " +
-      "Give `query` to find items by name, `folder_id` to see one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). " +
+      "Give `query` to find items by name and, for the documents you have read before, by what they are: their type, the people and firms in them, their matter, their words. Try a synonym when nothing fits. `folder_id` shows one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). A document you have read before is followed by what it is: → type · title · date. " +
       "Before arranging a large library, start with `overview: true`: how many files of which types and years, and what each folder holds, without the list of files.",
     inputSchema: {
       type: "object",
@@ -118,7 +120,7 @@ const TOOLS: McpTool[] = [
       "`move_all` moves many files at once by type, year or words of the name: prefer it to a move per file. Give a folder that is a program's own or a code repository (marked [kept whole]) a place as it is. " +
       "Once a sorting is done, `clear_empty` sends the folders left with nothing in them to the trash. To take back all that was arranged for one request of the member's, call again with only `undo`: `last`, or the number the answer gave. " +
       "What is marked [attachments] holds what was attached to conversations, a folder for each: it empties itself. Leave it out of a sorting unless the member asks; a file worth keeping is kept by moving it out of there. " +
-      "Use it when the member asks you to file, sort or rename. For more than a few items, first tell them in the thread how you mean to arrange things and wait for their yes; to know what a document is, read it rather than guess from its name. " +
+      "Use it when the member asks you to file, sort or rename. For more than a few items, first tell them in the thread how you mean to arrange things and wait for their yes; what a document is, browse_files says after its name once you have read it; read those it says nothing of, rather than guess from a name that does not tell. " +
       "A move that would let more people see an item is refused until you add `visible_to_others: true`: do so only when the member themselves asked for that destination.",
     inputSchema: {
       type: "object",
@@ -157,7 +159,7 @@ const TOOLS: McpTool[] = [
 ];
 
 export const FILE_TOOLS_NOTICE =
-  `\n\n## Files\nYou can also look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files). What a file is often shows in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and give the batch number so that it can be undone. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
+  `\n\n## Files\nIn every turn you can look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files), and hand one over (show_file). What a file is shows after its name in browse_files when you have read it before, and often in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and tell them they need only ask to have it undone. When they ask for a document, find it (browse_files with a query), hand it over (show_file), and say in which folder it is. Report what the tool's answer says was done, not what you meant to do. Before you state an amount, a date or whether something was paid, read the document again with read_file, in this very turn, even if you read it earlier in the conversation. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
 
 /** `data` is kept with the message: what he arranged is told to the turns that
  *  follow (toolTrail, services/claude.ts). The apps draw `card: "files"` only. */
@@ -202,13 +204,14 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
   }
   const order = (a: Item, b: Item) => (a.kind !== b.kind ? (a.kind === "folder" ? -1 : 1) : a.name.localeCompare(b.name));
   if (input?.overview) return { text: wrapThirdParty(overview(items, within, attachmentsView(memberId)?.folder_id), "FILES") + note, isError: false };
-  const out: string[] = [], closed = closedFolders(), apart = attachmentsView(memberId)?.folder_id;
+  const out: string[] = [], closed = closedFolders(), apart = attachmentsView(memberId)?.folder_id, cards = words.length ? null : shortCards();
   const from = Math.max(0, Math.floor(Number(input?.from) || 0));
   let at = 0, left = 0;
   const push = (l: string) => { if (at++ < from) return; if (out.length < MAX_LISTED) out.push(l); else left++; };
   const walk = (up: string | null, depth: number, keep: (x: Item) => boolean = () => true) => {
     for (const x of (kids.get(up) ?? []).filter(keep).sort(order)) {
-      push(line(x, depth, closed, apart));
+      const what = x.kind === "file" && !closed.has(x.up ?? "") ? cards?.get(x.id) : null;
+      push(line(x, depth, closed, apart) + (what ? ` → ${what}` : ""));
       if (x.kind === "folder" && depth < 50) walk(x.id, depth + 1);
     }
   };

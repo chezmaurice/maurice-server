@@ -105,8 +105,11 @@ room. An entry still leaves with whoever put it there.
 ## Maurice
 
 Alone with a member who has files, or is shared some, he holds `browse_files`
-(with an overview by type, year and folder), `read_file` (text, Markdown, CSV,
-PDF with a text layer), `duplicate_files` (same content, compared on the
+(with an overview by type, year and folder; a document he has read shows its
+type, title and date in the list), `read_file` (text, Markdown, CSV,
+PDF, Office and OpenDocument files, scans and photos), `show_file` (a card in
+the thread: `data = {card: "files", files: [{id, name, kind, size_bytes, folder}]}`),
+`duplicate_files` (same content, compared on the
 machine) and `arrange_files` (make folders, move one or many, rename, send
 empty folders to the trash; each call undone whole for thirty days) —
 `server/src/services/fileTools.ts`. He deletes no file. A move that lets

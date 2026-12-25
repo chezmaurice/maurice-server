@@ -231,6 +231,12 @@ export function readingOf(fileId: string): Reading | null {
   return r && { ...r, parties: list(r.parties), keywords: list(r.keywords) };
 }
 
+/** What each document read is, in a few words, by its id: for a list of files. */
+export function shortCards(): Map<string, string> {
+  const rows = db.query(`SELECT r.file_id, r.type, r.title, r.date FROM file_readings r JOIN files f ON f.id = r.file_id AND f.version = r.version WHERE r.status = 'read'`).all() as (Pick<Card, "type" | "title" | "date"> & { file_id: string })[];
+  return new Map(rows.map((r) => [r.file_id, [r.type, r.title, r.date].filter(Boolean).join(" · ")]));
+}
+
 /** The text of a scan or a photo, read page by page for `spender`, whose turn
  *  it is; kept for the next time when its owner has their documents read. */
 export async function scanText(fileId: string, path: string, name: string, spender: string): Promise<{ text: string; pages: number; read: number }> {
