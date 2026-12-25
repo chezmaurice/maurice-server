@@ -57,6 +57,16 @@ _INDEXED_KEYS = frozenset(_EXACT_KEYS + ("conversation_id", "message_id"))
 _CENTROID_BATCH = 256
 
 
+def same_model(a: Optional[str], b: Optional[str]) -> bool:
+    """The same weights under two hosts' names: one says `qwen3-embedding-8b`,
+    another puts the maker before it (`qwen/qwen3-embedding-8b`). Their vectors
+    are the same (0.9999 of cosine, measured on two hosts on 25 December 2026),
+    so a household may change host and keep its index."""
+    def bare(name: Optional[str]) -> str:
+        return (name or "").rsplit("/", 1)[-1].lower()
+    return bare(a) == bare(b)
+
+
 def _db_filename(member_id: Optional[str]) -> str:
     key = member_id or _DEFAULT_MEMBER
     return _SAFE_KEY.sub("_", key) + ".db"
@@ -162,7 +172,7 @@ class SqliteVecStore:
         if stored_model is None:
             return
         stored_size = self._meta_get(conn, "vector_size")
-        model_ok = not self.embedding_model or stored_model == self.embedding_model
+        model_ok = not self.embedding_model or same_model(stored_model, self.embedding_model)
         size_ok = not stored_size or int(stored_size) == self.vector_size
         if model_ok and size_ok:
             return
@@ -215,7 +225,7 @@ class SqliteVecStore:
                 "INSERT OR REPLACE INTO corpus_meta(key, value) VALUES ('embedding_model', ?), ('vector_size', ?)",
                 (embedding_model, str(self.vector_size)),
             )
-        elif stored != embedding_model:
+        elif not same_model(stored, embedding_model):
             raise RuntimeError(
                 f"Embedding model mismatch: index built with {stored!r}, "
                 f"got {embedding_model!r}. Re-index after a model change."

@@ -402,6 +402,12 @@ async def main() -> int:
         reader.close()
     same = SqliteVecStore(vectors_dir=pinned_dir, vector_size=VECTOR_SIZE, embedding_model="fake")
     eq("the same model still opens it", same.total_count(member_id="m"), 1)
+    hosted = SqliteVecStore(vectors_dir=pinned_dir, vector_size=VECTOR_SIZE, embedding_model="maker/Fake")
+    hosted.upsert(unit_key="u2", unit_hash="h2", chunks=[Chunk(text="y", index=0)],
+                  vectors=[[0.0] * VECTOR_SIZE], base_metadata={"source_type": "note"},
+                  embedding_model="maker/Fake", member_id="m")
+    eq("the same model under another host's name reads and writes it", hosted.total_count(member_id="m"), 2)
+    hosted.close()
     fresh = SqliteVecStore(vectors_dir=pinned_dir, vector_size=VECTOR_SIZE, embedding_model="other")
     eq("a member file that does not exist yet is open to any model", fresh.total_count(member_id="new"), 0)
     same.close(); fresh.close()
