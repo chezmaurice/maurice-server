@@ -26,8 +26,8 @@ const INVOCATION = "file_reading";
 /** Moved when more can be read than before: what was given up on is tried again. */
 const READER = 1;
 const AT_ONCE = 3;
-/** A member's documents read in a day: a folder of ten thousand photos takes its time. */
-const A_DAY = 500;
+/** A member's documents read in a day: a folder of ten thousand photos takes its time. A household may set its own figure. */
+const aDay = (): number => Number(process.env.MAURICE_FILES_READ_A_DAY) || 500;
 const TRIES = 3;
 const FIRST_PAGES = 3;
 export const MAX_SCAN_PAGES = 40;
@@ -96,7 +96,7 @@ export interface ReadingState {
 export function readingState(memberId: string): ReadingState {
   const to = provider(), on = readingOn(memberId), waiting = on ? waitingOf(memberId).length : 0;
   const { n, un } = db.query(`SELECT COALESCE(sum(r.status = 'read'), 0) AS n, COALESCE(sum(r.status != 'read'), 0) AS un FROM file_readings r JOIN files f ON f.id = r.file_id WHERE f.user_id = ? AND f.trashed_at IS NULL`).get(memberId) as { n: number; un: number };
-  const paused = !waiting ? null : !mayRead(memberId) ? "consent" : !verdict(to, ancillaryModel(INVOCATION), 0, memberId).ok ? "budget" : readToday(memberId) >= A_DAY ? "tomorrow" : null;
+  const paused = !waiting ? null : !mayRead(memberId) ? "consent" : !verdict(to, ancillaryModel(INVOCATION), 0, memberId).ok ? "budget" : readToday(memberId) >= aDay() ? "tomorrow" : null;
   return { on, read: n, waiting, unread: un, paused, provider: to && providerInfo(to).name };
 }
 
@@ -198,7 +198,7 @@ async function pass(): Promise<void> {
   for (const { member_id: owner } of db.query(`SELECT member_id FROM library_reading`).all() as { member_id: string }[]) {
     forgetClosed(owner);
     if (!mayRead(owner)) continue;
-    const list = waitingOf(owner).slice(0, Math.max(0, A_DAY - readToday(owner)));
+    const list = waitingOf(owner).slice(0, Math.max(0, aDay() - readToday(owner)));
     let next = 0, stop = false, read = 0;
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
       while (!stop && next < list.length) {

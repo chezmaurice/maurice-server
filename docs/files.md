@@ -115,3 +115,11 @@ empty folders to the trash; each call undone whole for thirty days) —
 `server/src/services/fileTools.ts`. He deletes no file. A move that lets
 more people see an item is refused until it is asked for explicitly. What another member shares or added reaches a provider
 only on that member's own yes to it; Maurice is told that something is withheld.
+
+**Reading.** `GET /reading` → `{on, read, waiting, unread, paused, provider}`
+(`provider` null: no model here can read, offer nothing); `PUT /reading {on}`,
+`409 consent_needed` when the member has not agreed to the provider. Off by
+default; off again, everything kept is forgotten. At most 500 documents a day
+per member; `MAURICE_FILES_READ_A_DAY` sets another figure. `PUT /folder/:id/private
+{private}`, the owner's: Maurice then knows the names below it and nothing
+else. Folders carry `private` (0 or 1). See `server/src/services/documents/`.

@@ -115,6 +115,18 @@ describe("reading the library", () => {
     expect(db.query(`SELECT count(*) AS n FROM file_readings_fts WHERE file_readings_fts MATCH 'duval'`).get()).toEqual({ n: 0 });
   });
 
+  test("the documents read in a day are as many as the household sets, the others wait for tomorrow", async () => {
+    for (const n of [1, 2, 3]) lib.saveFile(ADA, null, `n${n}.txt`, b(`Note ${n}`));
+    process.env.MAURICE_FILES_READ_A_DAY = "2";
+    try {
+      await on();
+      expect(R.readingState(ADA)).toMatchObject({ read: 2, waiting: 1, paused: "tomorrow" });
+      process.env.MAURICE_FILES_READ_A_DAY = "10000";
+      await R.readWaiting();
+      expect(R.readingState(ADA)).toMatchObject({ read: 3, waiting: 0, paused: null });
+    } finally { delete process.env.MAURICE_FILES_READ_A_DAY; }
+  });
+
   test("a folder's list says what each document read is, but not in a closed folder nor once its content has changed", async () => {
     const box = lib.createFolder(ADA, null, "Vrac")!.id, shut = lib.createFolder(ADA, null, "Santé")!.id;
     const f = lib.saveFile(ADA, box, "scan0042.txt", b("Les soussignés constituent une société"))!;
