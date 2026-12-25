@@ -1012,6 +1012,8 @@ export function scheduleDomainMappingNightly(): void {
   }
   const tick = () => {
     if (nightly) return;
+    // By day, never at five in the morning: what the last look showed.
+    void import("./themeTelling").then((t) => t.tellEveryone(deps.members().map((m) => m.id))).catch((err) => console.error(`[themes] telling: ${(err as Error).message}`));
     if (!isDue(new Date(), loadState().last_run_at, HOUR)) return;
     if (mailStillToCome(new Date())) return;
     runDomainMapping()

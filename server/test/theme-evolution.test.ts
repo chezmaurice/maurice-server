@@ -242,3 +242,74 @@ test("nobody else reads it, and erasing the member's data takes it", async () =>
     expect(left(BEN)).toBeGreaterThan(0);
   }
 });
+
+// ── What Maurice says of it (services/themeTelling.ts) ───────────────────────
+
+const telling = await import("../src/services/themeTelling");
+const openedFor = (m: string) => db.query(`SELECT c.id, m.content FROM conversations c JOIN messages m ON m.conversation_id = c.id WHERE c.user_id = ? AND c.opened_by = 'maurice'`).all(m) as Array<{ id: string; content: string }>;
+const forgetOpened = () => db.run(`DELETE FROM conversations WHERE opened_by = 'maurice' AND user_id LIKE 'evo-%'`);
+
+/** Violin all along; bread lately; sailing, busy a year ago, silent since. */
+function moving(member: string): void {
+  life(member, ["violin", "garden"], 24);
+  for (let i = 0; i < 20; i++) convo(member, `bread ${i}`, `2026-${i % 2 ? "11" : "12"}-${String(i + 1).padStart(2, "0")}`);
+  for (let i = 0; i < 30; i++) convo(member, `sailing ${i}`, `2025-${String(6 + (i % 6)).padStart(2, "0")}-10`);
+}
+const says = (text: string) => setMappingDeps({
+  write: (async (req: { prompt: string }) => req.prompt.includes("What you noticed")
+    ? { ...(await write(req)), text: JSON.stringify({ message: text }) } : write(req)) as any,
+  members: () => [ANNA, BEN, KID].map((id) => ({ id, role: "standard", is_child: id === KID, display_name: id })),
+});
+const GOOD = "Since the autumn, bread takes much more room in what you ask me, while sailing has gone quiet after a busy year. I only see the movement, from one season to the next, and nothing of the reason. What does it mean to you, this change?";
+
+test("the facts: what grew, what went quiet, and nothing of what did not move", async () => {
+  moving(ANNA);
+  await evo.evolve(ANNA, { now: NOW });
+  const facts = telling.factsOf(evo.evolutionView(ANNA));
+  expect(facts.map((f) => f.key.split(":")[0]).sort()).toEqual(["grown", "quiet"]);
+  expect(facts.find((f) => f.key.startsWith("grown"))!.text).toContain("About bread");
+  expect(facts.find((f) => f.key.startsWith("quiet"))!.text).toContain("About sailing");
+});
+
+test("said once, with the way to the view; not again until there is a new look", async () => {
+  forgetOpened(); says(GOOD); moving(ANNA);
+  await evo.evolve(ANNA, { now: NOW });
+  expect(await telling.tell(ANNA, NOW)).toBe("sent");
+  const [c] = openedFor(ANNA);
+  expect(c!.content).toContain(GOOD);
+  expect(c!.content).toContain("](maurice://themes)");
+  expect(await telling.tell(ANNA, NOW)).toBe("nothing");
+  expect(openedFor(ANNA).length).toBe(1);
+  // Looked at again, the same two facts are not told a second time.
+  db.run(`UPDATE conversations SET created_at = '2026-01-01 00:00:00' WHERE id = ?`, [c!.id]);
+  await evo.evolve(ANNA, { now: later(91) });
+  const kept = telling.factsOf(evo.evolutionView(ANNA)).map((f) => f.key);
+  const again = await telling.tell(ANNA, later(91));
+  if (again === "sent") expect(kept.length).toBeGreaterThan(2);
+  forgetOpened();
+});
+
+test("an invented number, no question or a wall of text is not sent", async () => {
+  const facts = [{ key: "k", text: `"Bread" 20 conversations since 2026-10, against 0.` }];
+  expect(telling.fit(GOOD, facts)).toBe(true);
+  expect(telling.fit(GOOD.replace("a busy year", "7 busy years"), facts)).toBe(false);
+  expect(telling.fit(GOOD.replace("?", "."), facts)).toBe(false);
+  expect(telling.fit(GOOD.repeat(5), facts)).toBe(false);
+  forgetOpened(); says("You did 99 things!"); moving(ANNA);
+  await evo.evolve(ANNA, { now: NOW });
+  expect(await telling.tell(ANNA, NOW)).toBe("unfit");
+  expect(openedFor(ANNA)).toEqual([]);
+});
+
+test("not within fifteen days of another, not at night, and one try a day", async () => {
+  forgetOpened(); says(GOOD); moving(BEN);
+  await evo.evolve(BEN, { now: NOW });
+  await telling.tellEveryone([BEN], new Date(2026, 11, 26, 5, 30));
+  expect(openedFor(BEN)).toEqual([]);
+  db.run(`INSERT INTO conversations (id, user_id, title, opened_by) VALUES ('evo-opened', ?, 'x', 'maurice')`, [BEN]);
+  expect(await telling.tell(BEN, new Date())).toBe("not_now");
+  db.run(`DELETE FROM conversations WHERE id = 'evo-opened'`);
+  await telling.tellEveryone([BEN], new Date(2026, 11, 26, 10, 0));
+  expect(openedFor(BEN).length).toBe(1);
+  forgetOpened();
+});

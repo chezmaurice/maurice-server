@@ -1757,10 +1757,12 @@ db.run(`
     changes_json  TEXT NOT NULL DEFAULT '[]',
     atlas_json    TEXT,
     cost          REAL NOT NULL DEFAULT 0,
-    told_at       TEXT
+    told_at       TEXT,
+    told_json     TEXT
   )
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_theme_runs_member ON theme_runs(member_id, at)`);
+try { db.run(`ALTER TABLE theme_runs ADD COLUMN told_json TEXT`); } catch {}
 
 // A member's senders set aside from the reading of their mail (28 September
 // 2026): `days` of that sender's mail still read, 0 for none. Passed to every

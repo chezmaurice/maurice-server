@@ -518,12 +518,18 @@ export function evolutionView(memberId: string) {
   let lo = Infinity;
   let hi = -Infinity;
   const counts: Record<PlaceKind, number> = { conversation: 0, mail: 0, article: 0, book: 0 };
+  for (const p of places) counts[p.kind]++;
+  const conversationsLead = counts.conversation >= MIN_ITEMS || counts.conversation >= counts.mail;
+  const lead: PlaceKind = conversationsLead ? "conversation" : "mail";
+  // The time shown is that of what makes the groups: a letter from years
+  // before the first conversation does not open an empty stretch.
   for (const p of places) {
+    if (p.kind !== lead) continue;
     const q = quarterOf(p.at);
-    // The time shown is that of what makes the groups; an article from 1998 saved last year does not open it.
-    if (p.kind === "conversation" || p.kind === "mail") { lo = Math.min(lo, q); hi = Math.max(hi, q); }
-    counts[p.kind]++;
+    lo = Math.min(lo, q);
+    hi = Math.max(hi, q);
   }
+  if (lo === Infinity) lo = hi = quarterOf(run.at);
   hi = Math.max(hi, quarterOf(run.at));
   const n = hi - lo + 1;
   const at = (q: number) => Math.max(0, Math.min(n - 1, q - lo));
@@ -532,15 +538,16 @@ export function evolutionView(memberId: string) {
   const order = nodes.filter((x) => !x.parent_id);
   const total = new Map<string, number>();
   const parentOf = new Map(nodes.map((x) => [x.id, x.parent_id]));
-  const conversationsLead = counts.conversation >= counts.mail || counts.conversation >= MIN_ITEMS;
   for (const p of places) {
     const s = series.get(p.node_id);
     if (!s) continue;
+    // Older than the time shown: counted nowhere rather than in the wrong quarter.
+    if (quarterOf(p.at) < lo) continue;
     const q = at(quarterOf(p.at));
     if (p.kind === "conversation") { s.asked[q]! += p.weight; s.conversations[q]!++; }
     else if (p.kind === "mail") s.received[q]!++;
     else s.read[q]!++;
-    if (p.kind === (conversationsLead ? "conversation" : "mail")) {
+    if (p.kind === lead) {
       const parent = parentOf.get(p.node_id);
       if (parent) total.set(parent, (total.get(parent) ?? 0) + p.weight);
     }
@@ -567,13 +574,13 @@ export function evolutionView(memberId: string) {
       regions: atlas.regions.map((r) => r[lang] ?? r.en),
       topics: atlas.topics.map((t) => ({ name: t[lang] ?? t.en, region: t.r, x: t.x, y: t.y })),
       // [x, y, quarter, theme, weight, kind]
-      points: places.flatMap((p) => p.x === null || p.y === null ? [] : [[p.x, p.y, at(quarterOf(p.at)), rank.get(parentOf.get(p.node_id) ?? "") ?? 0, Math.round(p.weight * 10) / 10, kinds.indexOf(p.kind)]]),
+      points: places.flatMap((p) => p.x === null || p.y === null || quarterOf(p.at) < lo ? [] : [[p.x, p.y, at(quarterOf(p.at)), rank.get(parentOf.get(p.node_id) ?? "") ?? 0, Math.round(p.weight * 10) / 10, kinds.indexOf(p.kind)]]),
     };
   }
   return {
     state: "ready",
     quarters: Array.from({ length: n }, (_, i) => ({ year: Math.floor((lo + i) / 4), quarter: ((lo + i) % 4) + 1 })),
-    lead: conversationsLead ? "conversation" : "mail",
+    lead,
     counts,
     themes,
     map,
