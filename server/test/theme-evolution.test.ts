@@ -271,6 +271,18 @@ test("the facts: what grew, what went quiet, and nothing of what did not move", 
   expect(facts.find((f) => f.key.startsWith("quiet"))!.text).toContain("About sailing");
 });
 
+test("not to someone who does not want it, nor what they missed once they do again", async () => {
+  forgetOpened(); says(GOOD); moving(ANNA);
+  await evo.evolve(ANNA, { now: NOW });
+  telling.setLetters(ANNA, false);
+  expect(await telling.tell(ANNA, NOW)).toBe("nothing");
+  telling.setLetters(ANNA, true);
+  expect(await telling.tell(ANNA, NOW)).toBe("nothing");
+  expect(openedFor(ANNA).length).toBe(0);
+  // Nothing was told: the look is as if new for the tests below.
+  db.run(`DELETE FROM theme_runs WHERE member_id = ?`, [ANNA]);
+});
+
 test("said once, with the way to the view; not again until there is a new look", async () => {
   forgetOpened(); says(GOOD); moving(ANNA);
   await evo.evolve(ANNA, { now: NOW });

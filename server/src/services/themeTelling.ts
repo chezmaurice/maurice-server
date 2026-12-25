@@ -124,6 +124,16 @@ export async function word(memberId: string, facts: Fact[]): Promise<string | "c
 
 export type Told = "sent" | "nothing" | "not_now" | "unfit" | "capped";
 
+/** Whether the member wants to be written to about it: yes, until they say no. */
+export const wantsLetters = (memberId: string): boolean =>
+  (db.query(`SELECT theme_letters AS on_ FROM user_preferences WHERE user_id = ?`).get(memberId) as { on_: number } | null)?.on_ !== 0;
+export function setLetters(memberId: string, on: boolean): boolean {
+  db.run(
+    `INSERT INTO user_preferences (user_id, theme_letters) VALUES (?1, ?2)
+     ON CONFLICT(user_id) DO UPDATE SET theme_letters = ?2, updated_at = datetime('now')`, [memberId, on ? 1 : 0]);
+  return on;
+}
+
 /** Say what the last look showed, once. */
 export async function tell(memberId: string, now = new Date()): Promise<Told> {
   const run = lastRun(memberId);
@@ -131,6 +141,8 @@ export async function tell(memberId: string, now = new Date()): Promise<Told> {
   if (!openingGuard(memberId, now).ok) return "not_now";
   const settle = (facts: Fact[]) => db.run(`UPDATE theme_runs SET told_at = ?, told_json = ? WHERE id = ?`, [now.toISOString(), JSON.stringify(facts.map((f) => f.key)), run.id]);
 
+  // Settled all the same: turned on again, only what comes next is told.
+  if (!wantsLetters(memberId)) { settle([]); return "nothing"; }
   const said = new Set((db.query(`SELECT told_json FROM theme_runs WHERE member_id = ? AND told_json IS NOT NULL ORDER BY id DESC LIMIT 3`).all(memberId) as Array<{ told_json: string }>).flatMap((r) => JSON.parse(r.told_json) as string[]));
   const view = evolutionView(memberId) as any;
   const facts = factsOf(view).filter((f) => !said.has(f.key)).slice(0, 2);

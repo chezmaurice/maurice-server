@@ -62,7 +62,7 @@ These documents are provisional. After thirty days without a message in the conv
 
 ## Ships vs. exists
 
-Folders, uploads, quota and attaching ship in every app. Attachments kept apart run at home only for now; there, Apple builds from 79 on are recognised without a change, older ones still attach at the top of the library. Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them, the reading switch and the card included (`LibraryView.swift`), are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
+Folders, uploads, quota and attaching ship in every app. Attachments kept apart run at home only for now; there, Apple builds from 79 on are recognised without a change, older ones still attach at the top of the library, and the *Keep* action comes with build 84 (internal TestFlight). Sharing, versions, the trash and Maurice's tools are in the server from 22 December 2026; the Apple screens that show them, the reading switch and the card included (`LibraryView.swift`), are on TestFlight for internal testers, not on the App Store. Android, Windows and Linux do not have them yet: there, Maurice can still find and tidy files from the conversation.
 
 ## Gaps & notes
 

@@ -288,6 +288,8 @@ try { db.run(`ALTER TABLE user_preferences ADD COLUMN export_conversations INTEG
 // interface speaks when `locale` is null (the member follows the device).
 // Read by the hosted fleet's counters (a tally of languages, never who).
 try { db.run(`ALTER TABLE user_preferences ADD COLUMN device_locale TEXT`); } catch {}
+// Whether Maurice writes when the member's themes moved (services/themeTelling.ts).
+try { db.run(`ALTER TABLE user_preferences ADD COLUMN theme_letters INTEGER NOT NULL DEFAULT 1`); } catch {}
 // The devices a member uses the apps on, as each app reports itself: the kind
 // (iOS, iPadOS, macOS, Android), the model, the system and app versions. One
 // row per app install and member, its id a random one the app keeps. Read by

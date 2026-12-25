@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth";
+import { setLetters, wantsLetters } from "../services/themeTelling";
 import { evolutionItems, evolutionView, evolve, renameTheme } from "../services/themeEvolution";
 
 // How the caller's themes moved over their history (services/
@@ -11,8 +12,16 @@ themes.use("/*", requireAuth);
 
 // GET /api/themes/evolution — `state`: `ready` with the quarters, the themes
 // and the map; `too_little` or `pending` or `running` with what history there
-// is; `unavailable` for a child or a guest.
-themes.get("/evolution", (c) => c.json(evolutionView(c.get("userId"))));
+// is; `unavailable` for a child or a guest. `letters`: whether Maurice writes
+// to the member when their themes moved.
+themes.get("/evolution", (c) => c.json({ ...evolutionView(c.get("userId")), letters: wantsLetters(c.get("userId")) }));
+
+// PUT /api/themes/evolution/letters — `{ on }`.
+themes.put("/evolution/letters", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.on !== "boolean") return c.json({ error: "on: true or false" }, 400);
+  return c.json({ letters: setLetters(c.get("userId"), body.on) });
+});
 
 // POST /api/themes/evolution — the first run, without waiting for the night.
 // Later ones follow their own rhythm, so it does nothing once there is one.
