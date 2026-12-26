@@ -111,13 +111,13 @@
     static css = `
       :host{margin:0 0 14px;container-type:inline-size}h3{font:600 14px/1.4 inherit;margin:0 0 4px;font-size:14px}
       table{width:100%;border-collapse:collapse}th{font-size:12px;font-weight:500;text-align:left;color:var(--color-text-secondary,GrayText)}
-      th,td{padding:7px 10px 7px 0;vertical-align:top;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));overflow-wrap:anywhere}
-      .right{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:0}.date{white-space:nowrap}
+      th,td{padding:7px 10px 7px 0;vertical-align:top;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));overflow-wrap:break-word}
+      .right{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th.right{padding-left:10px}td.right{padding-left:10px}.right{padding-right:18px}th:last-child,td:last-child{padding-right:0}.date{white-space:nowrap}.piece{min-width:110px}
       .more{margin-top:8px;padding:5px 11px;border-radius:14px;font-size:13px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}
       @container (max-width:540px){
         thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}table,tbody{display:block}
         tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
-        td{border:0;padding:0;grid-column:1/3;font-size:13px;color:var(--color-text-secondary,GrayText)}td:empty,td:has(>span:empty){display:none}
+        td,td.right{border:0;padding:0;grid-column:1/3;overflow-wrap:anywhere;font-size:13px;color:var(--color-text-secondary,GrayText)}td:empty,td:has(>span:empty){display:none}
         td.lead{grid-column:1;grid-row:1;font-size:15px;color:inherit}td.sum{grid-column:2;grid-row:1;font-size:15px;color:inherit}td.right:not(.sum){text-align:left}}`;
     #shown = 0;
     set value(v) { this.#shown = 0; super.value = v; }
