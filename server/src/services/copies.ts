@@ -8,6 +8,7 @@
 // Folders closed to Maurice are left out, and so is what is attached to
 // conversations, which goes by itself.
 import { readdirSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import db from "../db";
 import { apartFolders, inUse } from "./attachments";
@@ -30,6 +31,9 @@ export interface Copies {
   pending: number;
   /** The Finder tag's name, where it is put. */
   label: string | null;
+  /** Where that library is, for an app on the same Mac to show an item in the
+   *  Finder; null where the member does not work in the folder itself. */
+  place: { host: string; root: string } | null;
 }
 
 /** Words of a name or a folder that say it is the lesser one. */
@@ -86,7 +90,7 @@ export async function copiesOf(memberId: string, within = Infinity): Promise<Cop
     groups.push({ hash, size_bytes: keep.size_bytes, keep: keep.id, spare: may, all, files: ranked.map(({ f }) => f.id) });
   }
   groups.sort((a, b) => b.size_bytes * b.spare.length - a.size_bytes * a.spare.length || (a.hash < b.hash ? -1 : 1));
-  return { groups, folders: wholeFolders(memberId, folders, files, spare, (id) => closed.has(id) || apart.has(id) || used.has(id)), pending, label: labelled(memberId) ? labelFor(memberId) : null };
+  return { groups, folders: wholeFolders(memberId, folders, files, spare, (id) => closed.has(id) || apart.has(id) || used.has(id)), pending, ...(labelled(memberId) ? { label: labelFor(memberId), place: { host: hostname(), root: placeOf(memberId)! } } : { label: null, place: null }) };
 }
 
 /** The topmost folders that hold two spare copies or more and nothing else. */

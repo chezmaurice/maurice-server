@@ -126,7 +126,7 @@ describe("to the trash", () => {
     const as = (who: string, m: string, u: string, body?: unknown) => app.request(`/f${u}`, { method: m, headers: { "x-user": who, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     file(folder("A"), "a.txt", "same"); const y = file(folder("B"), "a.txt", "same");
     const seen = await (await as(ADA, "GET", "/copies")).json() as any;
-    expect(seen).toMatchObject({ groups: [{ spare: [y] }], label: null });
+    expect(seen).toMatchObject({ groups: [{ spare: [y] }], label: null, place: null });
     expect((await as(BEN, "PUT", `/copies/${seen.groups[0].hash}`, { all: true })).status).toBe(404);
     expect((await as(ADA, "POST", "/copies/trash", {})).status).toBe(400);
     expect(await (await as(ADA, "POST", "/copies/trash", { files: [y] })).json()).toEqual({ trashed: 1, left: 0 });
@@ -150,6 +150,7 @@ describe.skipIf(process.platform !== "darwin")("in the Finder", () => {
     const [ax, ay] = [path.join(dir, "A", "a.txt"), path.join(dir, "B", "a.txt")];
     Bun.spawnSync(["/usr/bin/xattr", "-w", "com.apple.metadata:_kMDItemUserTags", `<plist version="1.0"><array><string>Perso\n4</string></array></plist>`, ay]);
     const time = fs.statSync(ay).mtimeMs;
+    expect(await C.copiesOf(ADA)).toMatchObject({ label: LABEL, place: { root: dir } });
     await C.refreshLabels(ADA);
     expect(await tagsAt(ax)).toEqual([]);
     expect(await tagsAt(ay)).toEqual(["Perso", LABEL]);

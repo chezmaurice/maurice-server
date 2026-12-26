@@ -80,9 +80,11 @@ Files of a member's own that are the same byte for byte
 closed to Maurice, attachments, empty files.
 
 - `GET /copies` → `{groups: [{hash, size_bytes, keep, spare, all, files}],
-  folders: [{id, files}], pending, label}`. Of each set `keep` stays and `spare`
+  folders: [{id, files}], pending, label, place}`. Of each set `keep` stays and `spare`
   may go; `folders` hold nothing but spare files, all told; `pending` counts what
-  is not compared yet: ask again; `label` is the Finder tag's name, or null.
+  is not compared yet: ask again; `label` is the Finder tag's name, or null; `place`
+  `{host, root}` says where that library is, for an app on the same Mac to show an
+  item in the Finder, or null.
 - `PUT /copies/:hash` `{keep: <file>}` or `{all: true}`, or `{}` to forget it: the
   member's word, kept with the content. Answers as `GET` does.
 - `POST /copies/trash` `{files}` → `{trashed, left}`. Only what is spare now, each
