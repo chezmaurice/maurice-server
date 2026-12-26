@@ -10,7 +10,8 @@
 //   <mc-table>     .value = { title, columns: [{ key, label, type }], rows, first, empty }
 //   <mc-document>  .value = { id, title, note }
 //   <mc-field>     .value = { label, type, value, options: [{ value, label }], placeholder, note, onChange(value) }
-//                  type: text | long | number | money | date | choice | check; .current is what it holds
+//                  type: text | long | number | money | date | choice | check; .current is what it holds,
+//                  and throws when that is no number: said under the button, if read in its onPress
 //   <mc-button>    .value = { label, main, onPress() }   busy while onPress runs; what it throws is said under it
 //
 // type: text | number | money | date | status | document | button. Money is in cents.
@@ -18,7 +19,7 @@
 // tone: good | warn | bad | none; always beside words, never colour alone.
 (() => {
   "use strict";
-  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir"], it: ["Mostra altri {n}", "Niente qui.", "Apri"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir"], nl: ["Nog {n} tonen", "Niets hier.", "Openen"] };
+  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open", "not understood"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir", "illisible"], it: ["Mostra altri {n}", "Niente qui.", "Apri", "non leggibile"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen", "nicht lesbar"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir", "ilegible"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir", "ilegível"], nl: ["Nog {n} tonen", "Niets hier.", "Openen", "onleesbaar"] };
   let locale = "en", waiting = new Map(), n = 0, last = null;
   const listeners = [], drawn = new Set();
   const words = () => WORDS[locale.slice(0, 2)] || WORDS.en;
@@ -130,16 +131,16 @@
     parts(v) { return [press(v)]; }
   });
   // What people type for an amount, 1.234,56 or 1,234.56, in cents.
-  const cents = (s) => { const t = s.replace(/[^\d,.-]/g, ""), m = /^(-?)([\d.,]*?)(?:[.,](\d{1,2}))?$/.exec(t); if (!m || !/\d/.test(t)) return null; return (m[1] ? -1 : 1) * (Number(m[2].replace(/\D/g, "") || 0) * 100 + Number((m[3] || "0").padEnd(2, "0"))); };
+  const cents = (s) => { if (/[^\d\s.,'’€$£-]/.test(s.replace(/EUR/i, ""))) return null; const t = s.replace(/[^\d,.-]/g, ""), m = /^(-?)([\d.,]*?)(?:[.,](\d{1,2}))?$/.exec(t); if (!m || !/\d/.test(t)) return null; return (m[1] ? -1 : 1) * (Number(m[2].replace(/\D/g, "") || 0) * 100 + Number((m[3] || "0").padEnd(2, "0"))); };
   customElements.define("mc-field", class extends Part {
     static css = `
       :host{flex:1 1 160px;min-width:0;margin:0 0 10px}label{display:block}label.check{display:flex;gap:8px;align-items:center}
       input,select,textarea{box-sizing:border-box;min-width:0;max-width:100%;min-height:38px;-webkit-appearance:none;appearance:none;font:inherit;font-size:16px;color:inherit;width:100%;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));background:var(--color-background-primary,Canvas)}
-      textarea{min-height:76px;resize:vertical}input[type=checkbox]{-webkit-appearance:auto;appearance:auto;width:auto;min-height:0;margin:0}input::-webkit-date-and-time-value{text-align:left}`;
-    #held;
+      textarea{min-height:76px;resize:vertical}input[type=checkbox]{-webkit-appearance:auto;appearance:auto;width:auto;min-height:0;margin:0}input[aria-invalid=true]{border-color:var(--color-text-danger,#b3261e)}input::-webkit-date-and-time-value{text-align:left}`;
+    #held; #wrong = false;
     /** Text, a number, cents, AAAA-MM-JJ, or true and false; null when there is nothing. */
-    get current() { return this.#held ?? null; }
-    set value(v) { this.#held = v && v.value; super.value = v; }
+    get current() { if (this.#wrong) throw new Error(`${this.value.label || ""} : ${words()[3]}`); return this.#held ?? null; }
+    set value(v) { this.#wrong = false; this.#held = v && v.value; super.value = v; }
     get value() { return super.value; }
     parts(v) {
       const kind = v.type || "text", box = el("label", kind === "check" ? "check" : ""), name = el("span", kind === "check" ? "" : "soft", v.label), now = this.#held;
@@ -150,8 +151,9 @@
       if (kind === "check") f.checked = now === true;
       else f.value = now === null || now === undefined ? "" : kind === "money" ? (now / 100).toLocaleString(locale, { minimumFractionDigits: 2, useGrouping: false }) : String(now);
       const read = () => kind === "check" ? f.checked : f.value.trim() === "" ? null : kind === "money" ? cents(f.value) : kind === "number" ? (Number.isFinite(Number(f.value.replace(",", "."))) ? Number(f.value.replace(",", ".")) : null) : kind === "choice" ? ((v.options || []).find((o) => String(o.value) === f.value) || {}).value ?? null : f.value;
-      f.oninput = () => { this.#held = read(); };
-      f.onchange = () => { this.#held = read(); if (v.onChange) v.onChange(this.#held); };
+      const take = () => { this.#held = read(); this.#wrong = (kind === "money" || kind === "number") && this.#held === null && f.value.trim() !== ""; f.setAttribute("aria-invalid", this.#wrong); };
+      f.oninput = take;
+      f.onchange = () => { take(); if (v.onChange && !this.#wrong) v.onChange(this.#held); };
       kind === "check" ? box.append(f, name) : box.append(name, f);
       return [box, ...(v.note ? [el("div", "soft", v.note)] : [])];
     }
