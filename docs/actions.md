@@ -72,7 +72,9 @@ they like of. Maurice knows nothing of what is in it.
   { copy }` goes back to one, which is undone the same way. The database is
   erased with the project.
 
-It answers an MCP tool result: `content` goes to the model, as the words of a
+### What it answers
+
+An MCP tool result: `content` goes to the model, as the words of a
 third party; `structuredContent` goes to the view as it is, and never through
 the model.
 

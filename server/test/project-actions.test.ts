@@ -37,6 +37,7 @@ const says = (js: string) => `export default async ({ callTool, db, input }) => 
 beforeAll(() => {
   wipe();
   for (const id of [ADA, BEN]) db.run(`INSERT INTO users (id, username, display_name, role) VALUES (?, ?, ?, 'standard')`, [id, id, id]);
+  db.run(`INSERT INTO user_preferences (user_id, locale) VALUES (?, 'en')`, [ADA]);
   for (const c of [CONVO, OTHER]) { db.run(`INSERT INTO conversations (id, user_id) VALUES (?, ?)`, [c, ADA]); db.run(`INSERT INTO conversation_participants (conversation_id, member_id) VALUES (?, ?)`, [c, ADA]); }
   project = (P.createProject(ADA, { name: "Accounts" }) as { id: string }).id;
   G.setProjectFolder(ADA, project, "new");
