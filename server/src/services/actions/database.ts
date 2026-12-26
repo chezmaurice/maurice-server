@@ -1,0 +1,82 @@
+// The database of a project (26 December 2026): one SQLite file its actions
+// share, and make what they like of. Maurice knows nothing of what it holds.
+//
+//   <app dir>/projects/<member>/<project>.db          the present one
+//   <app dir>/projects/<member>/<project>/<when>.db   copies kept of it
+//
+// It is never opened here: an action's process (runner.ts) reads it into
+// memory, where SQLite runs compiled to WebAssembly and has no other file
+// within its reach, and writes a new one beside it, which takes its place only
+// if the action ended well. So an action that fails leaves nothing behind, and
+// the file on the disk is whole at any moment.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { getMauriceDbPath } from "../../../lib/appDir";
+
+const KEPT = 30, DAY = 86_400_000;
+const place = (memberId: string) => join(dirname(getMauriceDbPath()), "projects", memberId);
+export const databasePath = (memberId: string, projectId: string) => join(place(memberId), `${projectId}.db`);
+const copiesDir = (memberId: string, projectId: string) => join(place(memberId), projectId);
+
+export interface Copy { id: string; size: number }
+/** The copies kept, the latest first. Their names say when. */
+export function copiesOf(memberId: string, projectId: string): Copy[] {
+  const dir = copiesDir(memberId, projectId);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((n) => n.endsWith(".db")).sort().reverse().map((n) => ({ id: n.slice(0, -3), size: statSync(join(dir, n)).size }));
+}
+export function databaseState(memberId: string, projectId: string): { size: number; updated_at: string; copies: Copy[] } | null {
+  const p = databasePath(memberId, projectId), copies = copiesOf(memberId, projectId);
+  if (!existsSync(p)) return copies.length ? { size: 0, updated_at: "", copies } : null;
+  const s = statSync(p);
+  return { size: s.size, updated_at: s.mtime.toISOString(), copies };
+}
+
+function keepCopy(memberId: string, projectId: string): void {
+  const from = databasePath(memberId, projectId), dir = copiesDir(memberId, projectId);
+  if (!existsSync(from)) return;
+  mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  copyFileSync(from, join(dir, `${stamp}.db`));
+  for (const c of copiesOf(memberId, projectId).slice(KEPT)) rmSync(join(dir, `${c.id}.db`), { force: true });
+}
+
+/** Where an action's process writes what the database becomes. */
+export function incomingDatabase(memberId: string, projectId: string): string {
+  mkdirSync(place(memberId), { recursive: true });
+  return join(place(memberId), `.${projectId}.${crypto.randomUUID()}.new`);
+}
+
+/** The new one in the place of the present one. A copy is kept of what was
+ *  there: before its tables change, and once a day besides. */
+export function takeDatabase(memberId: string, projectId: string, incoming: string, tablesChanged: boolean): void {
+  const last = copiesOf(memberId, projectId)[0]?.id;
+  const old = !last || Date.now() - Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, "T$1:$2:$3.$4Z")) > DAY;
+  if (tablesChanged || old) keepCopy(memberId, projectId);
+  renameSync(incoming, databasePath(memberId, projectId));
+}
+
+/** Back to a copy; what was there is kept as one, so that this too is undone. */
+export function restoreDatabase(memberId: string, projectId: string, copy: string): boolean {
+  if (!copiesOf(memberId, projectId).some((c) => c.id === copy)) return false;
+  const incoming = incomingDatabase(memberId, projectId);
+  copyFileSync(join(copiesDir(memberId, projectId), `${copy}.db`), incoming);
+  keepCopy(memberId, projectId);
+  renameSync(incoming, databasePath(memberId, projectId));
+  return true;
+}
+
+export function dropDatabase(memberId: string, projectId: string): void {
+  rmSync(databasePath(memberId, projectId), { force: true });
+  rmSync(copiesDir(memberId, projectId), { recursive: true, force: true });
+}
+// One action of a project at a time: two that read the same database and each
+// write their own would lose what the first one wrote.
+const turns = new Map<string, Promise<unknown>>();
+export function inTurn<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+  const mine = (turns.get(projectId) ?? Promise.resolve()).then(work, work);
+  const settled = mine.then(() => {}, () => {});
+  turns.set(projectId, settled);
+  settled.then(() => { if (turns.get(projectId) === settled) turns.delete(projectId); });
+  return mine;
+}

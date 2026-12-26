@@ -12,6 +12,8 @@ const disk = await import("../src/services/libraryDisk");
 const P = await import("../src/services/projects");
 const G = await import("../src/services/projectFiles");
 const A = await import("../src/services/actions");
+const routes = (await import("../src/routes/projects")).default;
+const D = await import("../src/services/actions/database");
 const { readingState } = await import("../src/services/documents/reading");
 const { toolTrail } = await import("../src/services/claude");
 const { createSession } = await import("../src/services/auth");
@@ -29,8 +31,8 @@ const action = (name: string, program: string, more: Record<string, string> = {}
   for (const [k, v] of Object.entries(more)) put(f, k, v);
   return `action__${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
 };
-const run = (name: string, memberId = ADA, conversationId = CONVO) => A.runActionTool(name, { memberId, conversationId, provider: "ollama" });
-const says = (js: string) => `export default async ({ callTool }) => { const v = await (async () => { ${js} })(); return { content: [{ type: "text", text: JSON.stringify(v) ?? "undefined" }] }; };`;
+const run = (name: string, memberId = ADA, conversationId = CONVO, input: unknown = {}) => A.runActionTool(name, input, { memberId, conversationId, provider: "ollama" });
+const says = (js: string) => `export default async ({ callTool, db, input }) => { const v = await (async () => { ${js} })(); return { content: [{ type: "text", text: JSON.stringify(v) ?? "undefined" }] }; };`;
 
 beforeAll(() => {
   wipe();
@@ -77,7 +79,7 @@ test("it reaches nothing of the machine", async () => {
 
 test("a file beside it can be imported; a failure is told, and a program that never ends is ended", async () => {
   expect((await run(action("Split", `import { two } from "./more.js"; ${says("return two + 1")}`, { "more.js": "export const two = 2;" }))).text).toContain("\n3\n");
-  expect((await run(action("Broken", says("return undefinedThing.x")))).text).toMatch(/failed: ReferenceError.*undefinedThing/s);
+  expect((await run(action("Broken", says("return undefinedThing.x")))).text).toMatch(/failed, and kept nothing: ReferenceError.*undefinedThing/s);
   expect((await run(action("Mute", "export default () => ({ total: 3 })"))).text).toContain("it must answer");
   process.env.MAURICE_ACTION_SECONDS = "1";
   expect((await run(action("Endless", "export default () => { for (;;); }"))).text).toContain("more than 1 seconds");
@@ -117,4 +119,71 @@ test("a document the view opens: an electronic invoice is shown by the PDF it ho
   // Without one, the file itself.
   expect(await (await ask(put(root, "net.xml", "<Invoice/>"))).text()).toBe("<Invoice/>");
   expect((await ask(held, BEN)).status).toBe(404);
+});
+
+const give = (name: string, input: unknown) => run(name, ADA, CONVO, input);
+const said = (r: { text: string }) => JSON.parse(/FILES -----\n([\s\S]*)\n-----/.exec(r.text)![1]!);
+
+test("what an action is to be given is told to the model, and reaches it", async () => {
+  const name = action("Add up", says("return input.a + input.b"), { "input.json": JSON.stringify({ type: "object", properties: { a: { type: "number" }, b: { type: "number" } }, required: ["a", "b"] }) });
+  expect((A.actionToolsFor(ADA, CONVO, "ollama").find((t) => t.name === name)!.inputSchema as any).required).toEqual(["a", "b"]);
+  expect(said(await give(name, { a: 2, b: 3 }))).toBe(5);
+});
+
+test("the actions of a project share its database; one that fails keeps nothing of what it did", async () => {
+  const keep = action("Keep", says(`db.run("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, what TEXT, ok INTEGER)"); const r = db.run("INSERT INTO notes (what, ok) VALUES (?, ?)", [input.what, true]); if (input.fail) throw new Error("no"); return r;`));
+  const list = action("List", says(`return db.query("SELECT what, ok FROM notes WHERE id > :from ORDER BY id", { from: 0 })`));
+  expect((await run(list)).text).toContain("no such table: notes");
+  expect(said(await give(keep, { what: "l'eau; DROP TABLE notes" }))).toEqual({ changes: 1, lastId: 1 });
+  expect((await give(keep, { what: "lost", fail: true })).text).toContain("kept nothing: Error: no");
+  // Two at once, one after the other: neither loses the other's.
+  await Promise.all([give(keep, { what: "b" }), give(keep, { what: "c" })]);
+  expect(said(await run(list)).map((r: any) => r.what)).toEqual(["l'eau; DROP TABLE notes", "b", "c"]);
+  expect(fs.readdirSync(path.dirname(D.databasePath(ADA, project))).filter((n) => n.endsWith(".new"))).toEqual([]);
+  // SQLite has no other file within reach.
+  expect((await run(action("Attach", says(`return db.run("ATTACH '" + ${JSON.stringify(path.join(process.env.MAURICE_DATA_DIR!, "maurice.db"))} + "' AS other")`)))).text).toContain("unable to open database");
+  expect((await run(action("Endless query", says(`return db.query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n")`)))).text).toContain("ask for fewer");
+});
+
+test("a copy is kept before the tables change, and one goes back to it", async () => {
+  const drop = action("Drop", says(`return db.run("DROP TABLE notes")`));
+  const ask = async (who: string, at: string, body?: unknown) => routes.request(`/${project}/database${at}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(who).token}` } });
+  await run(drop);
+  expect((await run("action__list")).text).toContain("no such table");
+  const { database } = (await (await ask(ADA, "")).json()) as any;
+  expect((await ask(BEN, "")).status).toBe(404);
+  expect((await ask(BEN, "/restore", { copy: database.copies[0].id })).status).toBe(404);
+  expect((await ask(ADA, "/restore", { copy: "../../maurice" })).status).toBe(404);
+  expect((await ask(ADA, "/restore", { copy: database.copies[0].id })).status).toBe(200);
+  expect(said(await run("action__list"))).toHaveLength(3);
+});
+
+test("files are written in one folder of the project, their former content kept, and never read as documents", async () => {
+  const waiting = readingState(ADA).waiting, write = action("Write", says(`return await callTool("project_write", { name: input.name, text: input.text })`));
+  const a = said(await give(write, { name: "../bank.csv", text: "one" })), b = said(await give(write, { name: "../bank.csv", text: "two" }));
+  expect(b.id).toBe(a.id);
+  const at = lib.openFile(ADA, a.id)!;
+  expect(at.path).toStartWith(path.join(disk.libraryOf(ADA)!.root, "Accounts", "Produced") + path.sep);
+  expect(fs.readFileSync(at.path, "utf8")).toBe("two");
+  expect(at.version).toBe(2);
+  expect(fs.readFileSync(path.join(disk.libraryOf(ADA)!.root, "Accounts", "2026", "bank.csv"), "latin1")).toBe("café;12");
+  expect(readingState(ADA).waiting).toBe(waiting);
+});
+
+test("a view runs the actions of its project; one made for views is not a tool of Maurice's", async () => {
+  const f = lib.createFolder(ADA, actions, "Tick")!.id;
+  put(f, "ACTION.md", "---\nname: Tick\ndescription: From the view.\nvisibility: app\n---");
+  put(f, "action.js", `export default ({ input }) => ({ content: [{ type: "text", text: "ok" }], structuredContent: { got: input.id } })`);
+  const post = (who: string, slug: string, input: unknown) => routes.request(`/${project}/actions/${slug}`, { method: "POST", body: JSON.stringify({ input }), headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(who).token}` } });
+  expect(A.actionToolsFor(ADA, CONVO, "ollama").map((t) => t.name)).not.toContain("action__tick");
+  expect((await run("action__tick")).isError).toBe(true);
+  expect(((await (await post(ADA, "tick", { id: "x" })).json()) as any).structuredContent).toEqual({ got: "x" });
+  expect(((await (await post(ADA, "broken", {})).json()) as any)).toMatchObject({ isError: true });
+  expect((await post(BEN, "tick", {})).status).toBe(404);
+});
+
+test("the database goes with the project", () => {
+  expect(fs.existsSync(D.databasePath(ADA, project))).toBe(true);
+  P.deleteProject(project, ADA);
+  expect(D.databaseState(ADA, project)).toBeNull();
 });

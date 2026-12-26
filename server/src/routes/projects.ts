@@ -6,6 +6,9 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
+import { actionsOf, runAction } from "../services/actions";
+import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
+import { provider } from "../services/documents/reading";
 import { upToDate } from "../services/libraryWatch";
 
 // The member's projects (services/projects.ts). Private to whoever made them:
@@ -100,6 +103,31 @@ projects.onError((e, c) => {
   if (e instanceof LibraryUnavailable) return c.json({ error: "library_unavailable" }, 503);
   if (e instanceof DiskRefused) return c.json({ error: "disk_refused" }, 409);
   throw e;
+});
+
+// A view of the project's runs one of its actions (services/actions): the
+// answer goes back to it as an MCP tool result, a failure included.
+projects.post("/:id/actions/:slug", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  await upToDate([me]);
+  // What another member shares and keeps from the AI provider stays out here
+  // too: the database these actions fill is read by those Maurice calls.
+  const to = provider() ?? "", a = p && actionsOf(me, p, to).find((x) => x.slug === c.req.param("slug"));
+  if (!p || !a) return c.json({ error: "Not found" }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  try { return c.json(await runAction(me, p, a, body?.input, to)); }
+  catch (e: any) { return c.json({ content: [{ type: "text", text: String(e?.message ?? e) }], isError: true }); }
+});
+
+// What the actions keep: how large it is, the copies made of it, and the way back to one.
+projects.get("/:id/database", (c) => {
+  const p = getProject(c.req.param("id"), c.get("userId"));
+  return p ? c.json({ database: databaseState(c.get("userId"), p.id) }) : c.json({ error: "Not found" }, 404);
+});
+projects.post("/:id/database/restore", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), { copy } = await c.req.json().catch(() => ({}));
+  const done = p && typeof copy === "string" && (await inTurn(p.id, async () => restoreDatabase(me, p.id, copy)));
+  return done ? c.json({ database: databaseState(me, p.id) }) : c.json({ error: "Not found" }, 404);
 });
 
 projects.delete("/:id", (c) =>

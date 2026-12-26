@@ -2,14 +2,19 @@
 // (2026-01-26) a view needs. Put at the head of every view by the server.
 //
 //   maurice.onResult((data, result) => …)   the action's structuredContent
+//   maurice.run("other action", { … })        runs an action of the project: its structuredContent
 //   maurice.callTool("open_document", { id })
 //
 //   <mc-row>       its children side by side, as many as fit
 //   <mc-figure>    .value = { label, value, type, currency, note, tone }
 //   <mc-table>     .value = { title, columns: [{ key, label, type }], rows, first, empty }
 //   <mc-document>  .value = { id, title, note }
+//   <mc-field>     .value = { label, type, value, options: [{ value, label }], placeholder, note, onChange(value) }
+//                  type: text | long | number | money | date | choice | check; .current is what it holds
+//   <mc-button>    .value = { label, main, onPress() }   busy while onPress runs; what it throws is said under it
 //
-// type: text | number | money | date | status | document. Money is in cents.
+// type: text | number | money | date | status | document | button. Money is in cents.
+// A button in a table: { label, onPress }, or a list of them.
 // tone: good | warn | bad | none; always beside words, never colour alone.
 (() => {
   "use strict";
@@ -42,6 +47,13 @@
   window.maurice = {
     onResult(f) { listeners.push(f); if (last) hear(f); },
     callTool: (name, args) => ask("tools/call", { name, arguments: args || {} }),
+    /** By its name, as ACTION.md gives it, or by its slug. */
+    async run(name, input) {
+      const slug = String(name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
+      const r = await ask("tools/call", { name: slug, arguments: input || {} });
+      if (r.isError) throw new Error((r.content || []).map((c) => c.text).filter(Boolean).join("\n") || "?");
+      return r.structuredContent || {};
+    },
     get locale() { return locale; },
   };
 
@@ -68,7 +80,14 @@
     b.onclick = async () => { b.disabled = true; try { await window.maurice.callTool("open_document", { id: d.id }); } catch (e) { console.error(e); } b.disabled = false; };
     return b;
   }
+  function press(b) {
+    const box = el("span", "press"), e = el("button", b.main ? "do main" : "do", b.label), said = el("span", "soft wrong");
+    e.type = "button"; said.setAttribute("role", "status"); box.append(e, said);
+    e.onclick = async () => { e.disabled = true; said.textContent = ""; try { await (b.onPress && b.onPress()); } catch (x) { console.error(x); said.textContent = x && x.message || String(x); } e.disabled = false; };
+    return box;
+  }
   function cell(v, c) {
+    if (c.type === "button") { const e = el("span", "presses"); for (const b of [v].flat().filter((b) => b && b.label)) e.append(press(b)); return e; }
     if (c.type === "document") { const e = el("span", "pieces"); for (const d of [v].flat().filter((d) => d && d.id)) e.append(piece(d)); return e; }
     return c.type === "status" ? status(v) : el("span", "", text(v, c.type, c.currency));
   }
@@ -79,6 +98,8 @@
     button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
     :focus-visible{outline:2px solid var(--color-text-info,Highlight);outline-offset:2px;border-radius:4px}
     .piece{color:var(--color-text-info,LinkText);overflow-wrap:anywhere;display:block;padding:2px 0}@media(hover:hover){.piece:hover{text-decoration:underline}}.piece:disabled{opacity:.5}
+    .do{padding:6px 13px;border-radius:15px;font-size:14px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}.do.main{background:var(--color-text-info,Highlight);color:var(--color-background-primary,Canvas)}.do:disabled{opacity:.5}
+    .presses{display:flex;flex-wrap:wrap;gap:6px}.press{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px}.wrong:empty{display:none}
     .status{display:inline-flex;gap:5px;align-items:baseline}.mark{flex:none;width:.72em;height:.72em}.good .mark{color:var(--color-text-success,#1a7f45)}.warn .mark{color:var(--color-text-warning,#a65f00)}.bad .mark{color:var(--color-text-danger,#b3382c)}`;
   class Part extends HTMLElement {
     #value = null;
@@ -103,6 +124,37 @@
   });
   customElements.define("mc-document", class extends Part {
     parts(v) { return [piece(v), ...(v.note ? [el("div", "soft", v.note)] : [])]; }
+  });
+  customElements.define("mc-button", class extends Part {
+    static css = ":host{display:inline-block}";
+    parts(v) { return [press(v)]; }
+  });
+  // What people type for an amount, 1.234,56 or 1,234.56, in cents.
+  const cents = (s) => { const t = s.replace(/[^\d,.-]/g, ""), m = /^(-?)([\d.,]*?)(?:[.,](\d{1,2}))?$/.exec(t); if (!m || !/\d/.test(t)) return null; return (m[1] ? -1 : 1) * (Number(m[2].replace(/\D/g, "") || 0) * 100 + Number((m[3] || "0").padEnd(2, "0"))); };
+  customElements.define("mc-field", class extends Part {
+    static css = `
+      :host{flex:1 1 160px;min-width:0;margin:0 0 10px}label{display:block}label.check{display:flex;gap:8px;align-items:center}
+      input,select,textarea{font:inherit;font-size:16px;color:inherit;width:100%;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));background:var(--color-background-primary,Canvas)}
+      textarea{min-height:76px;resize:vertical}input[type=checkbox]{width:auto;margin:0}`;
+    #held;
+    /** Text, a number, cents, AAAA-MM-JJ, or true and false; null when there is nothing. */
+    get current() { return this.#held ?? null; }
+    set value(v) { this.#held = v && v.value; super.value = v; }
+    get value() { return super.value; }
+    parts(v) {
+      const kind = v.type || "text", box = el("label", kind === "check" ? "check" : ""), name = el("span", kind === "check" ? "" : "soft", v.label), now = this.#held;
+      const f = el(kind === "choice" ? "select" : kind === "long" ? "textarea" : "input");
+      if (kind === "choice") for (const o of [{ value: "", label: v.placeholder || "—" }, ...(v.options || [])]) { const e = el("option", "", o.label ?? o.value); e.value = String(o.value); f.append(e); }
+      else if (kind === "check") f.type = "checkbox"; else if (kind === "date") f.type = "date"; else if (kind !== "long") { f.type = "text"; if (kind !== "text") f.inputMode = "decimal"; }
+      if (kind !== "choice" && v.placeholder) f.placeholder = v.placeholder;
+      if (kind === "check") f.checked = now === true;
+      else f.value = now === null || now === undefined ? "" : kind === "money" ? (now / 100).toLocaleString(locale, { minimumFractionDigits: 2, useGrouping: false }) : String(now);
+      const read = () => kind === "check" ? f.checked : f.value.trim() === "" ? null : kind === "money" ? cents(f.value) : kind === "number" ? (Number.isFinite(Number(f.value.replace(",", "."))) ? Number(f.value.replace(",", ".")) : null) : kind === "choice" ? ((v.options || []).find((o) => String(o.value) === f.value) || {}).value ?? null : f.value;
+      f.oninput = () => { this.#held = read(); };
+      f.onchange = () => { this.#held = read(); if (v.onChange) v.onChange(this.#held); };
+      kind === "check" ? box.append(f, name) : box.append(name, f);
+      return [box, ...(v.note ? [el("div", "soft", v.note)] : [])];
+    }
   });
   customElements.define("mc-row", class extends HTMLElement {
     connectedCallback() { Object.assign(this.style, { display: "flex", flexWrap: "wrap", gap: "8px", margin: "0 0 12px" }); }

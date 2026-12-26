@@ -77,7 +77,7 @@ export class ArchiveError extends Error {}
  *  nothing, and never in the admin's (forAdmin) — the mail stores stay out of
  *  that one too, and each member reconnects their mail, which is read again.
  *  The passwords it used to open travel in neither — see withoutPasswords. */
-const LIVE_ENTRIES = ["images", "files", "library", "uploads", "avatars", "config.toml", "secret.key"];
+const LIVE_ENTRIES = ["images", "files", "library", "projects", "uploads", "avatars", "config.toml", "secret.key"];
 
 /** Patterns tar leaves out of every directory it reads. WAL sidecars belong
  *  to a live database, not to a snapshot; the rest is macOS litter that the

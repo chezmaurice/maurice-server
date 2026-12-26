@@ -1,5 +1,6 @@
 import db from "../db";
 import { projectFolder, type ProjectFolder } from "./projectFiles";
+import { dropDatabase } from "./actions/database";
 import { countParticipants } from "./conversations";
 import { budgetOf, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
@@ -168,7 +169,9 @@ export function updateProject(id: string, memberId: string, input: ProjectInput)
 
 /** The project goes, its conversations stay. */
 export function deleteProject(id: string, memberId: string): boolean {
-  return db.run(`DELETE FROM projects WHERE id = ? AND member_id = ?`, [id, memberId]).changes > 0;
+  const gone = db.run(`DELETE FROM projects WHERE id = ? AND member_id = ?`, [id, memberId]).changes > 0;
+  if (gone) dropDatabase(memberId, id);
+  return gone;
 }
 
 /** File a conversation in one of the member's projects, or in none (null). A

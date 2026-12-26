@@ -743,6 +743,8 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
   // which were there without Maurice: he takes back only what is his.
   if (library) rm(library.placed ? join(library.root, PRIVATE) : library.root);
   forgetRoot(memberId);
+  // What the actions of their projects kept (services/actions/database.ts).
+  rm(join(appDir, "projects", memberId));
   const images = removeImages(purge.images);
   const uploads = join(appDir, "uploads");
   for (const f of existsSync(uploads) ? readdirSync(uploads) : []) {

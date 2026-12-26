@@ -796,7 +796,7 @@ export async function executeTool(
       // What the member's project was taught to do (services/actions): run
       // apart, with the member's rights on the project's files only.
       if (isActionTool(name)) {
-        return await runActionTool(name, { memberId: ctx.memberId, conversationId: ctx.conversationId, provider: ctx.provider });
+        return await runActionTool(name, input, { memberId: ctx.memberId, conversationId: ctx.conversationId, provider: ctx.provider });
       }
       // A small lasting fact about the member, proposed for their approval
       // (services/lifeFacts.ts). The count is the turn's, not the day's: a

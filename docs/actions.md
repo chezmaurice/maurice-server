@@ -9,6 +9,7 @@ a coding agent, and it rests on nothing but what this page describes.
 <the project's folder>/Actions/<any name>/
   ACTION.md    name, description, and the instructions in words
   action.js    what it does
+  input.json   what it is to be given (optional)
   view.html    how it is shown (optional)
 ```
 
@@ -17,14 +18,21 @@ a coding agent, and it rests on nothing but what this page describes.
 Between two `---` lines at the head, `name:` and `description:`. The
 description is what Maurice reads to know when to use it: say what it answers
 and how people ask for it. The rest is for people. A folder without these, or
-without `action.js`, is not an action yet.
+without `action.js`, is not an action yet. `visibility: app` keeps it for the
+project's views: Maurice is not told of it.
+
+## input.json
+
+A JSON Schema of type `object`, which the model fills from the conversation.
+Without it the action takes nothing. The server does not check what is given
+against it: the action does.
 
 ## action.js
 
 A standard module. It may import the `.js` files beside it (`./name.js`).
 
 ```js
-export default async function ({ callTool, today, locale }) {
+export default async function ({ input, db, callTool, today, locale }) {
   const { files } = await callTool("project_files");
   const read = await callTool("project_read", { ids: files.slice(0, 3).map((f) => f.id) });
   return {
@@ -40,13 +48,36 @@ export default async function ({ callTool, today, locale }) {
   it is on (docs/files.md).
 - `project_read { ids }` → `{ files: [{ id, text } | { id, error }] }`. The
   content of a CSV, XML or other text file; the text read from a PDF or a scan.
+- `project_write { name, text }` or `{ name, base64 }` → `{ id, name }`. A file
+  in a folder the project keeps for them (*Produits*, *Produced*…), and
+  nowhere else. The same name replaces, the former content staying as a
+  version. It is written at once: it stays if the action fails afterwards. 50
+  files and 20 MB a call. These files are not read as documents.
+
+### db
+
+The project's database: SQLite, shared by all its actions, theirs to make what
+they like of. Maurice knows nothing of what is in it.
+
+- `db.query(sql, params?)` → rows, as objects; `db.run(sql, params?)` →
+  `{ changes, lastId }`. Neither is awaited. `params` is a list, or an object
+  for `:name`. Without `params`, `run` takes several statements.
+- What an action did is kept only if it ends well: an error, a time out or an
+  answer with `isError: true` leaves the database as it was. The actions of a
+  project run one at a time.
+- SQLite runs in the action's process over a copy in memory, with no file
+  within its reach. 50 MB at most; no FTS5.
+- A copy is kept before the tables change and once a day besides, thirty in
+  all: `GET /api/projects/:id/database` lists them, `POST …/database/restore
+  { copy }` goes back to one, which is undone the same way. The database is
+  erased with the project.
 
 It answers an MCP tool result: `content` goes to the model, as the words of a
 third party; `structuredContent` goes to the view as it is, and never through
 the model.
 
 It is interpreted by QuickJS in a process of its own: no disk, network,
-process, timers or `Intl`. 30 seconds (`MAURICE_ACTION_SECONDS`), 512 MB, 40
+other process, timers or `Intl`. 30 seconds (`MAURICE_ACTION_SECONDS`), 512 MB, 40
 million characters read, 400 000 answered.
 
 In a conversation of the project held alone with Maurice, each action is a
@@ -76,15 +107,22 @@ maurice.onResult((data) => {
 </script>
 ```
 
-`<mc-figure>`, `<mc-table>`, `<mc-document>`, `<mc-row>`. Money is in cents. A
+`<mc-figure>`, `<mc-table>`, `<mc-document>`, `<mc-row>`, `<mc-field>`,
+`<mc-button>`. Money is in cents. A
 view made with another MCP Apps library works too, within the same limits.
 
-What the host answers: `ui/initialize`, `ping`, `tools/call` for one tool,
-`open_document { id }`, and the notifications `initialized` and
+`maurice.run(name, input)` runs an action of the project from the view
+(`POST /api/projects/:id/actions/:slug { input }`) and gives back its
+`structuredContent`; a failure is thrown, in its words. The answer kept in the
+conversation does not change: a view that shows a living state runs its reading
+action again when it opens.
+
+What the host answers: `ui/initialize`, `ping`, `tools/call` for
+`open_document { id }` and the project's own actions by their slug, and the notifications `initialized` and
 `size-changed`; it sends `tool-input`, `tool-result` and
 `host-context-changed`. Any other request is refused.
 
 ## Not there yet
 
-Arguments; anything but reading; a use outside a conversation; rooms; apps
+A history of the actions' own files; a use outside a conversation; rooms; apps
 other than Apple's, which show Maurice's words without the view.

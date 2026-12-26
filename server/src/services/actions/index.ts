@@ -4,32 +4,40 @@
 //
 //   <project's folder>/Actions/<any name>/
 //     ACTION.md   what it is for, in words; `name` and `description` at its head
-//     action.js   what it does: `export default async ({ callTool }) => result`
+//     action.js   what it does: `export default async ({ input, db, callTool }) => result`
+//     input.json  what it is to be given (optional): a JSON Schema
 //     view.html   how it is shown (optional): an MCP App
 //
 // In a conversation of the project each action is a tool of Maurice's. Its
 // program is run apart (runner.ts) and reaches nothing but the project tools
-// below, with the member's rights and no more. What it answers is an MCP tool
+// below, with the member's rights and no more, and to the project's database
+// (database.ts). A view can run the actions of its project too. What it answers is an MCP tool
 // result: `content` is what Maurice reads, `structuredContent` goes to the view
 // as it is, so that no figure passes through the model on its way to the eye.
 // The view follows MCP Apps (io.modelcontextprotocol/ui, 2026-01-26).
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { memberLocale } from "../domainBriefs";
-import { closedFolders, openFile } from "../files";
+import db from "../../db";
+import { closedFolders, createFolder, openFile, replaceContent, saveFile } from "../files";
+import { cleanName } from "../libraryDisk";
 import { visibleTo } from "../fileTools";
 import { readingOf } from "../documents/reading";
 import type { McpTool } from "../mcpClient";
 import { projectForTurn, type Project } from "../projects";
 import { wrapThirdParty } from "../thirdParty";
+import { databasePath, inTurn, incomingDatabase, takeDatabase } from "./database";
 import type { FromRunner, Job, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
 const PREFIX = "action__";
-const MOST = 20, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
+const MOST = 60, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
 const TIME = () => Number(process.env.MAURICE_ACTION_SECONDS) * 1000 || 30_000;
 
-export interface Action { slug: string; title: string; description: string; files: Map<string, string> }
+export interface Action { slug: string; title: string; description: string; files: Map<string, string>;
+  /** Called by the views of the project only: Maurice is not told of it. */
+  viewOnly: boolean;
+}
 
 export const isActionTool = (name: string): boolean => name.startsWith(PREFIX);
 const slugOf = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
@@ -72,7 +80,7 @@ export function actionsOf(memberId: string, project: Project, provider: string |
     if (!words || !files.has("action.js")) continue;
     const h = head(words), title = (h.name || f.name).slice(0, 80), slug = slugOf(title);
     if (!slug || !h.description || out.some((a) => a.slug === slug)) continue;
-    out.push({ slug, title, description: h.description.slice(0, 600), files });
+    out.push({ slug, title, description: h.description.slice(0, 1_000), files, viewOnly: h.visibility === "app" });
     if (out.length === MOST) break;
   }
   return out;
@@ -83,18 +91,25 @@ function source(memberId: string, fileId: string): string | null {
   return f && statSync(f.path).size <= SOURCE ? readFileSync(f.path, "utf8") : null;
 }
 
+/** What it is to be given; null when it says nothing, or nothing that can be read. */
+function inputOf(memberId: string, a: Action): Record<string, unknown> | null {
+  const text = a.files.has("input.json") ? source(memberId, a.files.get("input.json")!) : null;
+  if (!text || text.length > SCHEMA) return null;
+  try { const s = JSON.parse(text); return s?.type === "object" && s.properties && typeof s.properties === "object" ? s : null; } catch { return null; }
+}
+
 /** As tools of Maurice's, in a conversation of the project held alone with him. */
 export function actionToolsFor(memberId: string, conversationId: string, provider: string): McpTool[] {
   const p = projectForTurn(memberId, conversationId);
-  return !p ? [] : actionsOf(memberId, p, provider).map((a) => ({
+  return !p ? [] : actionsOf(memberId, p, provider).filter((a) => !a.viewOnly).map((a) => ({
     name: PREFIX + a.slug,
     description: `"${a.title}", an action of the project "${p.name}": ${a.description}`,
-    inputSchema: { type: "object", properties: {} },
+    inputSchema: inputOf(memberId, a) ?? { type: "object", properties: {} },
   }));
 }
 
 export const ACTIONS_NOTICE =
-  "\n\n## The project's actions\nThe tools whose name begins with action__ were made for this project. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. When it fails, say so and why; do not answer in its place from memory.";
+  "\n\n## The project's actions\nThe tools whose name begins with action__ were made for this project. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. Some keep things in the project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
 
 // ── What a program may ask ──────────────────────────────────────
 
@@ -102,15 +117,27 @@ const TEXT = /\.(csv|tsv|txt|md|json|xml|html?|ics|vcf|yaml|yml|cod|coda)$/i;
 /** UTF-8, or what older programs export. */
 const decode = (b: Uint8Array): string => { try { return new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { return new TextDecoder("windows-1252").decode(b); } };
 
+/** Where actions put the files they make: a folder of the project's, made the
+ *  first time. The rest of the project's folder is never written to. */
+function producedFolder(memberId: string, project: Project): string {
+  const kept = (db.query(`SELECT f.id FROM projects p JOIN folders f ON f.id = p.produced_id WHERE p.id = ? AND f.trashed_at IS NULL AND f.missing_at IS NULL`).get(project.id) as { id: string } | null)?.id;
+  if (kept) return kept;
+  const made = createFolder(memberId, project.folder!.id, PRODUCED[memberLocale(memberId).slice(0, 2)] ?? PRODUCED.en!);
+  if (!made) throw new Error("the project's folder cannot be written to");
+  db.run(`UPDATE projects SET produced_id = ? WHERE id = ?`, [made.id, project.id]);
+  return made.id;
+}
+const PRODUCED: Record<string, string> = { en: "Produced", fr: "Produits", it: "Prodotti", de: "Erstellt", es: "Producidos", pt: "Produzidos", nl: "Gemaakt" };
+
 /** The project tools, for one call of an action. */
-export function projectTools(memberId: string, project: Project, provider: string): (name: string, args: any) => unknown {
+export function projectTools(memberId: string, project: Project, provider: string | null): (name: string, args: any) => unknown {
   const { items } = visibleTo(memberId, provider), all = under(items, project.folder!.id);
   const actions = actionsFolder(items, project.folder!.id), closed = closedFolders(memberId);
   const apart = actions ? under(items, actions.id) : new Map();
   const files = [...all.values()].filter((x) => x.kind === "file" && !apart.has(x.id) && !(x.up && closed.has(x.up)));
   const known = new Set(files.map((x) => x.id));
   const place = (up: string | null): string => (!up || up === project.folder!.id ? "" : [place(items.get(up)?.up ?? null), items.get(up)?.name ?? ""].filter(Boolean).join("/"));
-  let left = READ;
+  let left = READ, room = WRITTEN, writes = WRITES;
   return (name, args) => {
     if (name === "project_files") {
       return { files: files.map((x) => {
@@ -132,7 +159,16 @@ export function projectTools(memberId: string, project: Project, provider: strin
         return left < 0 ? { id, error: "too much was read in one call" } : { id, text };
       }) };
     }
-    throw new Error(`no tool named ${name}; there are project_files and project_read`);
+    if (name === "project_write") {
+      const clean = cleanName(args?.name), bytes = typeof args?.base64 === "string" ? Buffer.from(args.base64, "base64") : typeof args?.text === "string" ? Buffer.from(args.text) : null;
+      if (!clean || !bytes) throw new Error("project_write takes { name, text } or { name, base64 }");
+      if ((room -= bytes.length) < 0 || --writes < 0) throw new Error("too much was written in one call");
+      const folder = producedFolder(memberId, project), id = (db.query(`SELECT id FROM files WHERE folder_id = ? AND name = ? AND trashed_at IS NULL AND missing_at IS NULL`).get(folder, clean) as { id: string } | null)?.id;
+      if (!id) { const f = saveFile(memberId, folder, clean, bytes); if (!f) throw new Error("the project's folder cannot be written to"); return { id: f.id, name: f.name }; }
+      if (!replaceContent(memberId, id, bytes).ok) throw new Error("the file could not be written");
+      return { id, name: clean };
+    }
+    throw new Error(`no tool named ${name}; there are project_files, project_read and project_write`);
   };
 }
 
@@ -149,7 +185,7 @@ function checked(json: string): Result {
   return { content: texts.map((c: any) => ({ type: "text", text: c.text })), ...(data ? { structuredContent: data } : {}), ...(r.isError === true ? { isError: true } : {}) };
 }
 
-export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<Result> {
+export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: { tables: boolean } }> {
   return new Promise((resolve, reject) => {
     let over = false;
     const end = (f: () => void) => { if (over) return; over = true; clearTimeout(timer); signal?.removeEventListener("abort", stop); child.kill(9); f(); };
@@ -160,7 +196,7 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
         const say = (x: ToRunner) => child.send(x);
         if ("ready" in m) return say({ job });
         if ("failed" in m) return end(() => reject(new Error(m.failed)));
-        if ("done" in m) return end(() => { try { resolve(checked(m.done)); } catch (e) { reject(e); } });
+        if ("done" in m) return end(() => { try { resolve({ result: checked(m.done), database: m.database }); } catch (e) { reject(e); } });
         try { say({ answer: m.call, value: JSON.stringify(tools(m.name, JSON.parse(m.args))) }); }
         catch (e: any) { say({ answer: m.call, error: String(e?.message ?? e) }); }
       },
@@ -172,17 +208,34 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
   });
 }
 
-export async function runActionTool(name: string, ctx: { memberId?: string | null; conversationId: string; provider: string }): Promise<{ text: string; isError: boolean; data?: unknown }> {
+/** Run one with what it is given. Its database takes the place of the present
+ *  one only when it has ended well. */
+export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null): Promise<Result> {
+  return inTurn(project.id, async () => {
+    const modules: Record<string, string> = {};
+    for (const [file, id] of action.files) if (file.endsWith(".js")) modules[file] = source(memberId, id) ?? "";
+    const at = databasePath(memberId, project.id), to = incomingDatabase(memberId, project.id);
+    try {
+      const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+      const { result, database } = await runProgram(
+        { modules, context: { today: localDay(), locale: memberLocale(memberId), input: given }, database: { from: existsSync(at) ? at : null, to } },
+        projectTools(memberId, project, provider),
+      );
+      if (database) takeDatabase(memberId, project.id, to, database.tables);
+      return result;
+    } finally { rmSync(to, { force: true }); }
+  });
+}
+
+export async function runActionTool(name: string, input: unknown, ctx: { memberId?: string | null; conversationId: string; provider: string }): Promise<{ text: string; isError: boolean; data?: unknown }> {
   const project = ctx.memberId ? projectForTurn(ctx.memberId, ctx.conversationId) : null;
-  const action = project && actionsOf(ctx.memberId!, project, ctx.provider).find((a) => PREFIX + a.slug === name);
+  const action = project && actionsOf(ctx.memberId!, project, ctx.provider).find((a) => !a.viewOnly && PREFIX + a.slug === name);
   if (!project || !action) return { text: `Tool ${name} is unavailable.`, isError: true };
-  const modules: Record<string, string> = {};
-  for (const [file, id] of action.files) if (file.endsWith(".js")) modules[file] = source(ctx.memberId!, id) ?? "";
   let result: Result;
   try {
-    result = await runProgram({ modules, context: { today: localDay(), locale: memberLocale(ctx.memberId!) } }, projectTools(ctx.memberId!, project, ctx.provider));
+    result = await runAction(ctx.memberId!, project, action, input, ctx.provider);
   } catch (e: any) {
-    return { text: `The action "${action.title}" failed: ${e.message}`, isError: true };
+    return { text: `The action "${action.title}" failed, and kept nothing: ${e.message}`, isError: true };
   }
   const view = action.files.has("view.html") ? viewPage(source(ctx.memberId!, action.files.get("view.html")!) ?? "") : null;
   const said = result.content.map((c) => c.text).join("\n").slice(0, CONTENT);

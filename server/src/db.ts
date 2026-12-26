@@ -1815,6 +1815,8 @@ db.run(`CREATE INDEX IF NOT EXISTS idx_projects_member ON projects(member_id, st
 // kinds of document, and the items they left aside (services/projectFiles.ts).
 try { db.run(`ALTER TABLE projects ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL`); } catch {}
 try { db.run(`ALTER TABLE projects ADD COLUMN gather_json TEXT`); } catch {}
+// Where its actions put the files they make (services/actions).
+try { db.run(`ALTER TABLE projects ADD COLUMN produced_id TEXT REFERENCES folders(id) ON DELETE SET NULL`); } catch {}
 db.run(`
   CREATE TABLE IF NOT EXISTS project_conversations (
     project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

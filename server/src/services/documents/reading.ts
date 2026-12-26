@@ -58,7 +58,7 @@ export const setReadingModel = (fn: typeof complete | null) => { complete = fn ?
 
 export const readingOn = (memberId: string): boolean => !!db.query(`SELECT 1 FROM library_reading WHERE member_id = ?`).get(memberId);
 /** Who reads; null when the household has no model that can: nothing is offered then. */
-const provider = (): string | null => {
+export const provider = (): string | null => {
   const p = getModel(ancillaryModel(INVOCATION))?.provider ?? null;
   return p && (complete !== ancillaryCompleteRetrying || p === "ollama" || ancillaryProviders().has(p)) ? p : null;
 };
@@ -98,9 +98,11 @@ function waitingOf(ownerId: string): Waiting[] {
   const to = provider();
   return rows.filter((f) => canExtract(f.name) && !(f.folder_id && (closed.has(f.folder_id) || programs.has(f.folder_id))) && addedMayGo(ownerId, f.content_by, to));
 }
-/** Where projects keep their actions (services/actions): programs, not documents. */
+/** Where projects keep their actions and what those make (services/actions):
+ *  programs, and files drawn from documents already read. */
 const actionFolders = (ownerId: string): Set<string> => new Set((db.query(
   `WITH RECURSIVE a(id) AS (SELECT f.id FROM folders f JOIN projects p ON p.folder_id = f.parent_id WHERE f.user_id = ?1 AND f.name = 'Actions' COLLATE NOCASE
+     UNION SELECT produced_id FROM projects WHERE member_id = ?1 AND produced_id IS NOT NULL
      UNION SELECT f.id FROM folders f JOIN a ON f.parent_id = a.id) SELECT id FROM a`,
 ).all(ownerId) as { id: string }[]).map((r) => r.id));
 /** What another member added goes to the provider on their own yes. */
