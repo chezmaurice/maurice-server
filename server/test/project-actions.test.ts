@@ -13,7 +13,7 @@ const P = await import("../src/services/projects");
 const G = await import("../src/services/projectFiles");
 const A = await import("../src/services/actions");
 const { readingState } = await import("../src/services/documents/reading");
-const routes = (await import("../src/routes/projects")).default;
+const { toolTrail } = await import("../src/services/claude");
 const { createSession } = await import("../src/services/auth");
 
 const ADA = "ac-ada", BEN = "ac-ben", CONVO = "ac-convo", OTHER = "ac-other";
@@ -84,20 +84,18 @@ test("a file beside it can be imported; a failure is told, and a program that ne
   delete process.env.MAURICE_ACTION_SECONDS;
 });
 
-test("its answer goes to the view as it is; the view reaches nothing and is the owner's", async () => {
+test("its answer goes to the view as it is, and keeps the view it was made with", async () => {
   const name = action("Show", `export default () => ({ content: [{ type: "text", text: "Two." }], structuredContent: { total: 212345 } })`, { "view.html": "<!DOCTYPE html><title>Show</title><mc-figure id=f></mc-figure>" });
-  const r = await run(name) as any;
+  const r = await run(name) as any, v = r.data.view as string;
   expect(r.text).not.toContain("212345");
-  expect(r.data).toMatchObject({ card: "app", project, action: "show", title: "Show", resourceUri: `ui://${project}/show`, result: { structuredContent: { total: 212345 } } });
-  const ask = (who: string, at: string) => routes.request(at, { headers: { Authorization: `Bearer ${createSession(who).token}` } });
-  const v = (await (await ask(ADA, `/${project}/actions/show/view`)).json()) as any;
-  expect(v.mimeType).toBe("text/html;profile=mcp-app");
-  expect(v.text.indexOf("Content-Security-Policy")).toBeLessThan(v.text.indexOf("<script>"));
-  expect(v.text).toContain("default-src 'none'");
-  expect(v.text.match(/<!doctype/gi)).toHaveLength(1);
-  expect(v.text).toEndWith("<title>Show</title><mc-figure id=f></mc-figure>");
-  expect((await ask(BEN, `/${project}/actions/show/view`)).status).toBe(404);
-  expect((await ask(ADA, `/${project}/actions/look/view`)).status).toBe(404);
+  expect(r.data).toMatchObject({ card: "app", title: "Show", resourceUri: `ui://${project}/show`, result: { structuredContent: { total: 212345 } } });
+  expect(v.indexOf("Content-Security-Policy")).toBeLessThan(v.indexOf("<script>"));
+  expect(v).toContain("default-src 'none'");
+  expect(v.match(/<!doctype/gi)).toHaveLength(1);
+  expect(v).toEndWith("<title>Show</title><mc-figure id=f></mc-figure>");
+  // What later turns are told of it: its words, not its page.
+  expect(toolTrail({ role: "assistant", data: [{ tool: name, data: r.data }] })).toContain("Two.");
+  expect(((await run(action("Bare", says("return 1")))) as any).data).toBeUndefined();
 });
 
 test("its files are not read as documents", () => {

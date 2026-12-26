@@ -6,7 +6,6 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
-import { actionView } from "../services/actions";
 import { upToDate } from "../services/libraryWatch";
 
 // The member's projects (services/projects.ts). Private to whoever made them:
@@ -37,15 +36,6 @@ projects.get("/:id", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
   if (!p) return c.json({ error: "Not found" }, 404);
   return c.json({ ...p, items: projectConversations(p.id, c.get("userId")) });
-});
-
-// How an action of the project shows its answer: an MCP Apps resource
-// (services/actions), for the app to draw in a frame that reaches nothing.
-projects.get("/:id/actions/:slug/view", async (c) => {
-  await upToDate([c.get("userId")]);
-  const view = actionView(c.get("userId"), c.req.param("id"), c.req.param("slug"));
-  c.header("Cache-Control", "private, no-store");
-  return view ? c.json(view) : c.json({ error: "Not found" }, 404);
 });
 
 projects.post("/", async (c) => {

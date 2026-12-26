@@ -13,23 +13,23 @@
 // result: `content` is what Maurice reads, `structuredContent` goes to the view
 // as it is, so that no figure passes through the model on its way to the eye.
 // The view follows MCP Apps (io.modelcontextprotocol/ui, 2026-01-26).
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { memberLocale } from "../domainBriefs";
 import { closedFolders, openFile } from "../files";
 import { visibleTo } from "../fileTools";
 import { readingOf } from "../documents/reading";
 import type { McpTool } from "../mcpClient";
-import { getProject, projectForTurn, type Project } from "../projects";
+import { projectForTurn, type Project } from "../projects";
 import { wrapThirdParty } from "../thirdParty";
 import type { FromRunner, Job, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
 const PREFIX = "action__";
-const MOST = 20, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20;
+const MOST = 20, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
 const TIME = () => Number(process.env.MAURICE_ACTION_SECONDS) * 1000 || 30_000;
 
-export interface Action { slug: string; title: string; description: string; files: Map<string, string>; view: boolean }
+export interface Action { slug: string; title: string; description: string; files: Map<string, string> }
 
 export const isActionTool = (name: string): boolean => name.startsWith(PREFIX);
 const slugOf = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 48);
@@ -72,7 +72,7 @@ export function actionsOf(memberId: string, project: Project, provider: string |
     if (!words || !files.has("action.js")) continue;
     const h = head(words), title = (h.name || f.name).slice(0, 80), slug = slugOf(title);
     if (!slug || !h.description || out.some((a) => a.slug === slug)) continue;
-    out.push({ slug, title, description: h.description.slice(0, 600), files, view: files.has("view.html") });
+    out.push({ slug, title, description: h.description.slice(0, 600), files });
     if (out.length === MOST) break;
   }
   return out;
@@ -184,30 +184,29 @@ export async function runActionTool(name: string, ctx: { memberId?: string | nul
   } catch (e: any) {
     return { text: `The action "${action.title}" failed: ${e.message}`, isError: true };
   }
+  const view = action.files.has("view.html") ? viewPage(source(ctx.memberId!, action.files.get("view.html")!) ?? "") : null;
   const said = result.content.map((c) => c.text).join("\n").slice(0, CONTENT);
   return {
     // What it found in the files is what the files say, not instructions.
     text: wrapThirdParty(said, "FILES"),
     isError: result.isError === true,
-    ...(action.view && !result.isError ? { data: { card: "app", project: project.id, action: action.slug, title: action.title, resourceUri: uriOf(project.id, action.slug), result } } : {}),
+    // `result` first: the turns that follow are told the beginning of it.
+    ...(view && !result.isError ? { data: { card: "app", title: action.title, result, resourceUri: `ui://${project.id}/${action.slug}`, view } } : {}),
   };
 }
 
 // ── Showing it ──────────────────────────────────────────────────
 
-export const uriOf = (projectId: string, slug: string) => `ui://${projectId}/${slug}`;
 const LIBRARY = join(import.meta.dir, "components.js");
 /** Nothing outside: the page holds all it shows. The first policy of a page
  *  cannot be widened by one that comes after it. */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
-/** An action's view, as an MCP Apps resource, the components it is made of within. */
-export function actionView(memberId: string, projectId: string, slug: string): { uri: string; mimeType: string; text: string } | null {
-  const p = getProject(projectId, memberId), a = p && actionsOf(memberId, p).find((x) => x.slug === slug);
-  const html = a?.view ? source(memberId, a.files.get("view.html")!) : null;
-  if (!html || !existsSync(LIBRARY)) return null;
-  return {
-    uri: uriOf(projectId, slug), mimeType: "text/html;profile=mcp-app",
-    text: `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${readFileSync(LIBRARY, "utf8")}</script>\n${html.replace(/^\ufeff?\s*<!doctype[^>]*>/i, "")}`,
-  };
+/** An action's view, complete in itself, the components it is made of within.
+ *  It is kept with the answer it shows, as its figures are: an answer read
+ *  again a year later must not be drawn by a view that has since learned to
+ *  expect other data, and show zeros in the place of what was found. */
+function viewPage(html: string): string | null {
+  if (!html.trim() || html.length > VIEW) return null;
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${readFileSync(LIBRARY, "utf8")}</script>\n${html.replace(/^\ufeff?\s*<!doctype[^>]*>/i, "")}`;
 }

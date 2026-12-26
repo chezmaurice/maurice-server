@@ -56,10 +56,12 @@ shares and has not agreed to send to the model's provider is left out.
 ## view.html
 
 An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview)
-(`io.modelcontextprotocol/ui`, 2026-01-26), served by
-`GET /api/projects/:id/actions/:slug/view` as `{ uri, mimeType, text }`. The app
-shows it in a sandboxed frame that reaches no address. Maurice's components are
-put at its head (`server/src/services/actions/components.js`, where each is
+(`io.modelcontextprotocol/ui`, 2026-01-26), 200 000 characters at most. It is
+kept with the answer, as its data is: changing it later changes nothing in the
+answers already given. In the message it is the `view` of a `tool_data` block
+`{ card: "app", title, result, resourceUri, view }`. The app shows it in a
+sandboxed frame that reaches no address. Maurice's components are put at its
+head (`server/src/services/actions/components.js`, where each is
 described):
 
 ```html
@@ -80,8 +82,7 @@ view made with another MCP Apps library works too, within the same limits.
 What the host answers: `ui/initialize`, `ping`, `tools/call` for one tool,
 `open_document { id }`, and the notifications `initialized` and
 `size-changed`; it sends `tool-input`, `tool-result` and
-`host-context-changed`. Any other request is refused. An answer kept in a
-conversation keeps its data; its view is the project's current one.
+`host-context-changed`. Any other request is refused.
 
 ## Not there yet
 
