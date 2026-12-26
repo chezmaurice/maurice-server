@@ -85,7 +85,7 @@ interface Waiting { id: string; user_id: string; name: string; version: number; 
 
 /** What is to be read of an owner's, the latest documents first and pictures last. */
 function waitingOf(ownerId: string): Waiting[] {
-  const closed = closedFolders(ownerId);
+  const closed = closedFolders(ownerId), programs = actionFolders(ownerId);
   const rows = db.query(
     `SELECT f.id, f.user_id, f.name, f.version, f.folder_id, COALESCE(f.content_by, f.added_by) AS content_by
        FROM files f LEFT JOIN file_readings r ON r.file_id = f.id
@@ -96,8 +96,13 @@ function waitingOf(ownerId: string): Waiting[] {
       ORDER BY f.kind = 'img', COALESCE(f.content_at, f.created_at) DESC`,
   ).all(ownerId, READER, TRIES, CARDS) as Waiting[];
   const to = provider();
-  return rows.filter((f) => canExtract(f.name) && !(f.folder_id && closed.has(f.folder_id)) && addedMayGo(ownerId, f.content_by, to));
+  return rows.filter((f) => canExtract(f.name) && !(f.folder_id && (closed.has(f.folder_id) || programs.has(f.folder_id))) && addedMayGo(ownerId, f.content_by, to));
 }
+/** Where projects keep their actions (services/actions): programs, not documents. */
+const actionFolders = (ownerId: string): Set<string> => new Set((db.query(
+  `WITH RECURSIVE a(id) AS (SELECT f.id FROM folders f JOIN projects p ON p.folder_id = f.parent_id WHERE f.user_id = ?1 AND f.name = 'Actions' COLLATE NOCASE
+     UNION SELECT f.id FROM folders f JOIN a ON f.parent_id = a.id) SELECT id FROM a`,
+).all(ownerId) as { id: string }[]).map((r) => r.id));
 /** What another member added goes to the provider on their own yes. */
 export const addedMayGo = (ownerId: string, by: string | null, to = provider()): boolean => !by || by === ownerId || aiAllowed(by, to);
 

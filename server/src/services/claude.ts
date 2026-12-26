@@ -26,6 +26,7 @@ import { documentTools, documentsNote, handAuthors, isDocumentTool, listDocument
 import { factsForPrompt, isRememberFactTool, rememberFactTool, runRememberFactTool } from "./lifeFacts";
 import { importHintSection } from "./chatImport";
 import { MAURICE_DOCS_TOOL_NAME, askMauriceDocs, mauriceDocsTool } from "./mauriceDocsTool";
+import { ACTIONS_NOTICE, actionToolsFor, isActionTool, runActionTool } from "./actions";
 import { FILE_TOOLS_NOTICE, fileToolsFor, isFileTool, runFileTool } from "./fileTools";
 import { domainToolsFor, isDomainTool, proposalPromptSection, runDomainTool } from "./domainProposals";
 import { isMemberTool, memberToolsFor, memberToolsNotice, runMemberTool } from "./memberTools";
@@ -791,6 +792,11 @@ export async function executeTool(
       // with the member's own rights, checked again there.
       if (isFileTool(name)) {
         return await runFileTool(name, input || {}, { memberId: ctx.memberId, provider: ctx.provider, alone: countParticipants(ctx.conversationId) === 1, turn: ctx.searches, project: ctx.memberId ? projectForTurn(ctx.memberId, ctx.conversationId)?.id : null });
+      }
+      // What the member's project was taught to do (services/actions): run
+      // apart, with the member's rights on the project's files only.
+      if (isActionTool(name)) {
+        return await runActionTool(name, { memberId: ctx.memberId, conversationId: ctx.conversationId, provider: ctx.provider });
       }
       // A small lasting fact about the member, proposed for their approval
       // (services/lifeFacts.ts). The count is the turn's, not the day's: a
@@ -2190,7 +2196,7 @@ function trackedBooks(
 
   // The member's files (services/fileTools.ts): alone with Maurice, once
   // there is something in them.
-  if (memberId && countParticipants(conversationId) === 1) mcpTools = [...mcpTools, ...fileToolsFor(memberId)];
+  if (memberId && countParticipants(conversationId) === 1) mcpTools = [...mcpTools, ...fileToolsFor(memberId), ...actionToolsFor(memberId, conversationId, provider)];
 
   // Writing a document beside the thread, and changing one once there is one
   // (services/conversationDocuments.ts). Last of all: the roster of a
@@ -2203,9 +2209,10 @@ function trackedBooks(
   // The document tools are said in a line of their own: they belong to no
   // family, and the roster's "nothing else" would deny them.
   const holdsDocumentTools = mcpTools.some((t) => isDocumentTool(t.name));
-  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && !isFileTool(n)), wantsWeb && hasWebSearch(), wantsPages, mcpTools.some((t) => isFileTool(t.name)));
+  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && !isFileTool(n) && !isActionTool(n)), wantsWeb && hasWebSearch(), wantsPages, mcpTools.some((t) => isFileTool(t.name)));
   if (holdsDocumentTools) systemPrompt += DOCUMENT_TOOLS_NOTICE;
   if (mcpTools.some((t) => isFileTool(t.name))) systemPrompt += FILE_TOOLS_NOTICE;
+  if (mcpTools.some((t) => isActionTool(t.name))) systemPrompt += ACTIONS_NOTICE;
   systemPrompt += corpusNotice(mcpTools.map((t) => t.name));
   systemPrompt += notesNotice(mcpTools.map((t) => t.name), userLang);
   systemPrompt += mailNotice(mcpTools.map((t) => t.name), memberId, userDisplayName);

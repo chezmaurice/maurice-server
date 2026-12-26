@@ -1,0 +1,142 @@
+// Maurice's components for an action's view, and the little of MCP Apps
+// (2026-01-26) a view needs. Put at the head of every view by the server.
+//
+//   maurice.onResult((data, result) => …)   the action's structuredContent
+//   maurice.callTool("open_document", { id })
+//
+//   <mc-row>       its children side by side, as many as fit
+//   <mc-figure>    .value = { label, value, type, currency, note, tone }
+//   <mc-table>     .value = { title, columns: [{ key, label, type }], rows, first, empty }
+//   <mc-document>  .value = { id, title, note }
+//
+// type: text | number | money | date | status | document. Money is in cents.
+// tone: good | warn | bad | none; always beside words, never colour alone.
+(() => {
+  "use strict";
+  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir"], it: ["Mostra altri {n}", "Niente qui.", "Apri"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir"], nl: ["Nog {n} tonen", "Niets hier.", "Openen"] };
+  let locale = "en", waiting = new Map(), n = 0, last = null;
+  const listeners = [], drawn = new Set();
+  const words = () => WORDS[locale.slice(0, 2)] || WORDS.en;
+  const post = (m) => parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
+  const ask = (method, params) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); post({ id: n, method, params }); });
+
+  function context(c) {
+    if (!c) return;
+    const root = document.documentElement;
+    if (c.locale) { locale = c.locale; root.lang = locale.slice(0, 2); }
+    if (c.theme) root.style.colorScheme = c.theme;
+    for (const [k, v] of Object.entries((c.styles && c.styles.variables) || {})) if (/^--[\w-]+$/.test(k) && v) root.style.setProperty(k, v);
+    for (const e of drawn) e.draw();
+  }
+  const hear = (f) => { try { f(last.structuredContent || {}, last); } catch (e) { console.error(e); post({ method: "notifications/message", params: { level: "error", data: String(e && e.stack || e) } }); } };
+  addEventListener("message", (e) => {
+    if (e.source !== parent) return;
+    const m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.method === "ui/notifications/tool-result") { last = m.params; listeners.forEach(hear); }
+    else if (m.method === "ui/notifications/host-context-changed") context(m.params);
+    else if (m.method && m.id !== undefined) post({ id: m.id, result: {} });
+    else if (waiting.has(m.id)) { const [ok, no] = waiting.get(m.id); waiting.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
+  });
+
+  window.maurice = {
+    onResult(f) { listeners.push(f); if (last) hear(f); },
+    callTool: (name, args) => ask("tools/call", { name, arguments: args || {} }),
+    get locale() { return locale; },
+  };
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
+  const day = (v) => { const d = new Date(`${String(v).slice(0, 10)}T12:00:00`); return isNaN(d) ? String(v ?? "") : d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }); };
+  function text(v, type, currency) {
+    if (v === null || v === undefined || v === "") return "";
+    if (type === "money" && Number.isFinite(v)) return new Intl.NumberFormat(locale, { style: "currency", currency: currency || "EUR" }).format(v / 100);
+    if (type === "number" && Number.isFinite(v)) return new Intl.NumberFormat(locale).format(v);
+    return type === "date" ? day(v) : String(v);
+  }
+  const MARK = { good: "✓", warn: "!", bad: "✕" };
+  const status = (v) => { const s = typeof v === "object" && v ? v : { text: v }; const e = el("span", `status ${MARK[s.tone] ? s.tone : ""}`); if (MARK[s.tone]) { const m = el("span", "mark", MARK[s.tone]); m.setAttribute("aria-hidden", "true"); e.append(m); } e.append(el("span", "", s.text)); return e; };
+  function piece(d) {
+    const b = el("button", "piece", d.title || words()[2]);
+    b.type = "button";
+    b.onclick = async () => { b.disabled = true; try { await window.maurice.callTool("open_document", { id: d.id }); } catch (e) { console.error(e); } b.disabled = false; };
+    return b;
+  }
+  function cell(v, c) {
+    if (c.type === "document") { const e = el("span", "pieces"); for (const d of [v].flat().filter((d) => d && d.id)) e.append(piece(d)); return e; }
+    return c.type === "status" ? status(v) : el("span", "", text(v, c.type, c.currency));
+  }
+
+  const CSS = `
+    :host{display:block;font:15px/1.4 -apple-system,system-ui,sans-serif;color:var(--color-text-primary,CanvasText)}
+    *{box-sizing:border-box}.soft{color:var(--color-text-secondary,GrayText);font-size:13px}
+    button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
+    :focus-visible{outline:2px solid var(--color-text-info,Highlight);outline-offset:2px;border-radius:4px}
+    .piece{color:var(--color-text-info,LinkText);overflow-wrap:anywhere;display:block;padding:2px 0}.piece:hover{text-decoration:underline}.piece:disabled{opacity:.5}
+    .status{display:inline-flex;gap:5px;align-items:baseline}.mark{font-weight:700}.good .mark{color:var(--color-text-success,#1a7f45)}.warn .mark{color:var(--color-text-warning,#a65f00)}.bad .mark{color:var(--color-text-danger,#b3382c)}`;
+  class Part extends HTMLElement {
+    #value = null;
+    constructor() { super(); this.attachShadow({ mode: "open" }); }
+    get value() { return this.#value; }
+    set value(v) { this.#value = v; this.draw(); }
+    connectedCallback() { drawn.add(this); this.draw(); }
+    disconnectedCallback() { drawn.delete(this); }
+    draw() {
+      this.shadowRoot.replaceChildren(el("style", "", CSS + (this.constructor.css || "")));
+      if (this.#value && typeof this.#value === "object") this.shadowRoot.append(...this.parts(this.#value));
+    }
+  }
+  customElements.define("mc-figure", class extends Part {
+    static css = `:host{flex:1 1 130px;min-width:0;padding:10px 12px;border-radius:10px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}.big{font:400 24px/1.25 ui-serif,Georgia,serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}`;
+    parts(v) {
+      const out = [el("div", "soft", v.label), v.tone && v.tone !== "none" ? status({ tone: v.tone, text: text(v.value, v.type, v.currency) }) : el("div", "", text(v.value, v.type, v.currency))];
+      out[1].classList.add("big");
+      if (v.note) out.push(el("div", "soft", v.note));
+      return out;
+    }
+  });
+  customElements.define("mc-document", class extends Part {
+    parts(v) { return [piece(v), ...(v.note ? [el("div", "soft", v.note)] : [])]; }
+  });
+  customElements.define("mc-row", class extends HTMLElement {
+    connectedCallback() { Object.assign(this.style, { display: "flex", flexWrap: "wrap", gap: "8px", margin: "0 0 12px" }); }
+  });
+  customElements.define("mc-table", class extends Part {
+    static css = `
+      :host{margin:0 0 14px;container-type:inline-size}h3{font:600 14px/1.4 inherit;margin:0 0 4px;font-size:14px}
+      table{width:100%;border-collapse:collapse}th{font-size:12px;font-weight:500;text-align:left;color:var(--color-text-secondary,GrayText)}
+      th,td{padding:7px 10px 7px 0;vertical-align:top;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));overflow-wrap:anywhere}
+      .right{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-right:0}.date{white-space:nowrap}
+      .more{margin-top:8px;padding:5px 11px;border-radius:14px;font-size:13px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}
+      @container (max-width:540px){
+        thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}table,tbody{display:block}
+        tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
+        td{border:0;padding:0;grid-column:1/3;font-size:13px;color:var(--color-text-secondary,GrayText)}td:empty,td:has(>span:empty){display:none}
+        td.lead{grid-column:1;grid-row:1;font-size:15px;color:inherit}td.sum{grid-column:2;grid-row:1;font-size:15px;color:inherit}td.right:not(.sum){text-align:left}}`;
+    #shown = 0;
+    set value(v) { this.#shown = 0; super.value = v; }
+    get value() { return super.value; }
+    parts(v) {
+      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], first = v.first || 8, out = [];
+      const lead = columns.findIndex((c) => !c.type || c.type === "text"), sum = columns.findIndex((c) => c.type === "money" || c.type === "number");
+      const cls = (c, i) => [c.type === "money" || c.type === "number" ? "right" : c.type === "date" ? "date" : "", i === lead ? "lead" : i === sum ? "sum" : ""].join(" ").trim();
+      if (v.title) out.push(el("h3", "", v.title));
+      if (!rows.length) return [...out, el("div", "soft", v.empty || words()[1])];
+      const table = el("table"), tr = el("tr"), body = el("tbody"), thead = el("thead"), upTo = Math.max(first, this.#shown);
+      columns.forEach((c, i) => { const h = el("th", cls(c, i), c.label); h.scope = "col"; tr.append(h); });
+      thead.append(tr); table.append(thead, body);
+      for (const r of rows.slice(0, upTo)) { const t = el("tr"); columns.forEach((c, i) => { const d = el("td", cls(c, i)); d.append(cell(r[c.key], c)); t.append(d); }); body.append(t); }
+      out.push(table);
+      if (rows.length > upTo) { const b = el("button", "more", words()[0].replace("{n}", Math.min(25, rows.length - upTo))); b.type = "button"; b.onclick = () => { this.#shown = upTo + 25; this.draw(); }; out.push(b); }
+      return out;
+    }
+  });
+
+  addEventListener("DOMContentLoaded", () => {
+    const s = el("style", "", "html,body{margin:0;background:transparent}body{padding:2px;font:15px/1.4 -apple-system,system-ui,sans-serif;color:var(--color-text-primary,CanvasText)}");
+    document.head.prepend(s);
+    let was = 0;
+    new ResizeObserver(() => { const h = Math.ceil(document.documentElement.getBoundingClientRect().height); if (h !== was) { was = h; post({ method: "ui/notifications/size-changed", params: { width: document.documentElement.clientWidth, height: h } }); } }).observe(document.documentElement);
+    ask("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: document.title || "action", version: "1" }, appCapabilities: {} })
+      .then((r) => { context(r && r.hostContext); post({ method: "ui/notifications/initialized", params: {} }); });
+  });
+})();

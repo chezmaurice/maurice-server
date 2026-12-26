@@ -49,8 +49,8 @@ const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 type Item = { kind: "folder" | "file"; id: string; name: string; up: string | null; owner: string; row: FolderRow | FileRow };
 
-/** What the member sees, by id, less what may not go to this provider. */
-function visible(memberId: string, provider: string): { items: Map<string, Item>; withheld: number } {
+/** What the member sees, by id, less what may not go to this provider (null: to none). */
+export function visibleTo(memberId: string, provider: string | null): { items: Map<string, Item>; withheld: number } {
   const v = libraryView(memberId);
   const all: Item[] = [
     ...v.folders.map((f) => ({ kind: "folder" as const, id: f.id, name: f.name, up: f.parent_id, owner: memberId, row: f })),
@@ -60,7 +60,7 @@ function visible(memberId: string, provider: string): { items: Map<string, Item>
   ];
   const yes = new Map<string, boolean>([[memberId, true]]);
   const may = (who: string | null) => {
-    if (!who) return true;
+    if (!who || provider === null) return true;
     if (!yes.has(who)) yes.set(who, aiAllowed(who, provider));
     return yes.get(who)!;
   };
@@ -190,7 +190,7 @@ async function gatherFor(memberId: string, provider: string, input: any, here?: 
   let g = (await gather(memberId, p.id))!;
   if (!g.folder && input?.make_folder === true && setProjectFolder(memberId, p.id, "new") !== "ok") return { text: "The folder could not be made.", isError: true };
   // Less what may not go to this provider.
-  const { items } = visible(memberId, provider);
+  const { items } = visibleTo(memberId, provider);
   g = (await gather(memberId, p.id, (id) => items.has(id)))!;
   if (!g.reading) return { text: "The member has not turned on the reading of their documents (Settings → Library → Maurice reads your documents): you do not know what they are. Say so; browse_files still shows the names.", isError: true };
   const to = g.folder ? `The folder of "${p.name}": "${[...g.folder.path, g.folder.name].join(" / ")}" — ${g.folder.id}, ${g.folder.files} file(s)${g.folder.shared_with.length ? `; SHARED with ${g.folder.shared_with.join(", ")}, who will see all that goes in: say so` : ""}.`
@@ -241,7 +241,7 @@ const apartOf = (memberId: string, items: Map<string, Item>) =>
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 function browse(memberId: string, provider: string, input: any): FileToolOutcome {
-  const { items, withheld } = visible(memberId, provider);
+  const { items, withheld } = visibleTo(memberId, provider);
   const note = withheld ? `\n(${withheld} item(s) shared by or with members who have not agreed to this model's provider are withheld from you. If asked, say so.)` : "";
   const words = fold(String(input?.query ?? "")).split(/\s+/).filter(Boolean);
   const within = input?.folder_id ? String(input.folder_id) : null;
@@ -331,7 +331,7 @@ function overview(items: Map<string, Item>, within: string | null, apart?: strin
 }
 
 async function duplicates(memberId: string, provider: string, input: any): Promise<FileToolOutcome> {
-  const { items } = visible(memberId, provider);
+  const { items } = visibleTo(memberId, provider);
   const within = input?.folder_id ? String(input.folder_id) : null;
   const bySize = new Map<number, Item[]>();
   for (const x of items.values()) {
@@ -368,7 +368,7 @@ function pathIds(items: Map<string, Item>, x: Item): string[] {
 
 async function read(memberId: string, provider: string, input: any): Promise<FileToolOutcome> {
   const id = String(input?.file_id ?? "");
-  const item = visible(memberId, provider).items.get(id);
+  const item = visibleTo(memberId, provider).items.get(id);
   const f = item?.kind === "file" ? openFile(memberId, id) : null;
   if (!item || !f) return { text: "No file with that id is visible here. Use browse_files for the ids.", isError: true };
   if (isClosed(id)) return { text: `"${f.name}" is in a folder the member marked private: you know its name, not what it holds. Say so if it matters.`, isError: false };
@@ -396,7 +396,22 @@ async function read(memberId: string, provider: string, input: any): Promise<Fil
   return { text: wrapThirdParty(`${f.name}\n\n${part}`, "FILES") + rest + note, isError: false };
 }
 
-async function arrange(memberId: string, provider: string, input: any): Promise<FileToolOutcome> {
+/** Files put before the member: a card in the thread, which the app opens. */
+function show(memberId: string, provider: string, input: any): FileToolOutcome {
+  const { items } = visibleTo(memberId, provider);
+  const ids = (Array.isArray(input?.file_ids) ? input.file_ids : [input?.file_ids ?? input?.file_id]).map(String).slice(0, 6);
+  const files = [...new Set<string>(ids)].map((id) => items.get(id)).filter((x): x is Item => x?.kind === "file").map((x) => {
+    const f = x.row as FileRow;
+    return { id: f.id, name: f.name, kind: f.kind, size_bytes: f.size_bytes, folder: pathOf(items, x) };
+  });
+  if (!files.length) return { text: "No file with that id is visible here: nothing was shown. Use browse_files for the ids.", isError: true };
+  return { text: `Shown to the member: ${files.map((f) => `"${f.name}" (${f.folder ? `in ${f.folder}` : "in no folder, at the top of the library"})`).join(", ")}. An app from before December 2026 draws no card: name the file and its folder in your answer too.`, isError: false, data: { card: "files", files } };
+}
+
+/** The batch each turn has going, by an object the turn keeps for itself. */
+const turnBatch = new WeakMap<object, string>();
+
+async function arrange(memberId: string, provider: string, input: any, turn?: object): Promise<FileToolOutcome> {
   if (input?.undo) {
     const r = undoBatch(memberId, String(input.undo));
     return r ? { text: `${r.undone} change(s) taken back.${r.left.length ? ` Left as they are, changed since or not the member's to move: ${r.left.slice(0, 20).join(", ")}${r.left.length > 20 ? "…" : ""}.` : ""}`, isError: false }
@@ -405,7 +420,7 @@ async function arrange(memberId: string, provider: string, input: any): Promise<
   const steps = Array.isArray(input?.steps) ? input.steps : [];
   if (!steps.length) return { text: "No step was given.", isError: true };
   if (steps.length > MAX_STEPS) return { text: `At most ${MAX_STEPS} steps at once: nothing was done. Do it in several calls.`, isError: true };
-  const { items } = visible(memberId, provider);
+  const { items } = visibleTo(memberId, provider);
   const made = new Map<string, string>();
   const out: string[] = [];
   const batch: Done[] = [];

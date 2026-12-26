@@ -6,8 +6,8 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
+import { actionView } from "../services/actions";
 import { upToDate } from "../services/libraryWatch";
-import { BANK_SCREEN, bankScreen, projectScreens } from "../services/bankScreen";
 
 // The member's projects (services/projects.ts). Private to whoever made them:
 // anyone else gets the 404 of an id that does not exist. Filing a conversation
@@ -36,20 +36,16 @@ projects.get("/", (c) => c.json(listProjects(c.get("userId"))));
 projects.get("/:id", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
   if (!p) return c.json({ error: "Not found" }, 404);
-  return c.json({ ...p, items: projectConversations(p.id, c.get("userId")), screens: projectScreens(c.get("userId"), p.folder?.id ?? null) });
+  return c.json({ ...p, items: projectConversations(p.id, c.get("userId")) });
 });
 
-// A screen of the project (services/bankScreen.ts): a page complete in itself,
-// which reaches nothing and is told its colours by the app showing it.
-projects.get("/:id/screens/:screen", async (c) => {
-  const me = c.get("userId");
-  await upToDate([me]);
-  const p = getProject(c.req.param("id"), me);
-  const page = p && c.req.param("screen") === BANK_SCREEN ? bankScreen(me, p.folder?.id ?? null, { bg: c.req.query("bg"), ink: c.req.query("ink"), accent: c.req.query("accent") }) : null;
-  if (!page) return c.json({ error: "Not found" }, 404);
-  c.header("Content-Security-Policy", page.policy);
+// How an action of the project shows its answer: an MCP Apps resource
+// (services/actions), for the app to draw in a frame that reaches nothing.
+projects.get("/:id/actions/:slug/view", async (c) => {
+  await upToDate([c.get("userId")]);
+  const view = actionView(c.get("userId"), c.req.param("id"), c.req.param("slug"));
   c.header("Cache-Control", "private, no-store");
-  return c.html(page.html);
+  return view ? c.json(view) : c.json({ error: "Not found" }, 404);
 });
 
 projects.post("/", async (c) => {
