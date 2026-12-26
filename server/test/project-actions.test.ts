@@ -183,6 +183,24 @@ test("a view runs the actions of its project; one made for views is not a tool o
   expect((await post(BEN, "tick", {})).status).toBe(404);
 });
 
+test("a view names the libraries it draws with; they are served once, and never left in its text", async () => {
+  const page = A.viewPage(`<mc-chart id="c"></mc-chart><script src="maurice:d3"></script><script src="maurice:other"></script>`)!;
+  const names = [...page.matchAll(/<script src="maurice:([^"]+)"><\/script>/g)].map((m) => m[1]!);
+  expect(names).toEqual(["chart.js@4.6.4", "d3@7.9.2", "other"]);
+  expect(A.viewPage("<p>plain</p>")).not.toContain('src="maurice:');
+  // The components are put in a script of the page: one closing tag in them would end it.
+  expect(page.split("</script>").length - 1).toBe(4);
+  const token = createSession(BEN).token, get = (n: string) => routes.request(`/libraries/${n}`, { headers: { Authorization: `Bearer ${token}` } });
+  for (const [n, own] of [["chart.js@4.6.4", "Chart"], ["d3@7.9.2", "d3"], ["d3@7.0.0", "d3"]] as const) {
+    const r = await get(n), js = await r.text();
+    expect(r.status).toBe(200);
+    expect(js).toContain(own);
+    expect(js).not.toMatch(/<\/script|<!--/i);
+  }
+  expect((await get("..%2F..%2Fpackage.json")).status).toBe(404);
+  expect((await routes.request("/libraries/d3")).status).toBe(401);
+});
+
 test("the database goes with the project", () => {
   expect(fs.existsSync(D.databasePath(ADA, project))).toBe(true);
   P.deleteProject(project, ADA);

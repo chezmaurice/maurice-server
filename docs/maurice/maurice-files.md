@@ -1,6 +1,6 @@
 ---
 title: The files library
-date: '2026-12-26'
+date: '2026-12-27'
 flags: []
 locale: en
 description: Per-member folders and files, real folders on the disk — shared with
@@ -50,7 +50,7 @@ It goes by the cards of what was read, so nothing is sent anywhere, and a docume
 
 **What it teaches Maurice to do: its actions** (26 December 2026, home only; `services/actions`, contract in `docs/actions.md`). An action is a folder under `Actions/` in the project's folder: `ACTION.md` (its name, when to use it, the instructions in words), `action.js` (the program), `input.json` (what it is to be given, filled by Maurice from the conversation) and `view.html` (how it is shown). It is not part of Maurice and is written against that contract alone — by hand, or by OpenCode in a closed workshop on the owner's Mac, from what an accountant says in plain language. In a conversation of the project held alone with Maurice each one is a tool of his. The program is interpreted by QuickJS in a process of its own, with no disk, network or clock beyond the date, for 30 seconds at most; it may list the project's files and read them, with the member's rights, write files in one folder the project keeps for them, and use the project's database — and nothing else. What it says goes to the model as a third party's words; the figures go straight to the view.
 
-The view is an MCP App (`io.modelcontextprotocol/ui`) made of Maurice's components — a key figure, a table, a document to open — in a sandboxed frame that reaches no address. An answer keeps the view it was made with, so that it reads the same later. The first action, *Sommes-nous à jour*, says how far the statements go, which movements have no document and which invoices no payment is seen for. The files of `Actions/`, and those the actions write, are not read as documents.
+The view is an MCP App (`io.modelcontextprotocol/ui`) made of Maurice's components — a key figure, a table with boxes to tick, a chart (bars, a line, a ring; Chart.js), a form, a document to open — or of a drawing of its own with D3, in a sandboxed frame that reaches no address. An answer keeps the view it was made with, so that it reads the same later. The first action, *Sommes-nous à jour*, says how far the statements go, which movements have no document and which invoices no payment is seen for. The files of `Actions/`, and those the actions write, are not read as documents.
 
 **A project's database** (`services/actions/database.ts`): one SQLite file per project, shared by its actions, which make what they like of it; Maurice does not know what it holds. It is at `<app dir>/projects/<member>/<project>.db`, 50 MB at most. The program works on a copy in memory, and what it did is kept only if it ends well; the actions of a project run one at a time. A copy is kept before the tables change and once a day besides, thirty in all, with a way back to any of them (by the API; no screen yet). It is erased with the project, and is in the household's archive. A view can run its project's actions — a button, a box to tick, a field to fill — by the same rules.
 

@@ -13,24 +13,35 @@
 //                  type: text | long | number | money | date | choice | check; .current is what it holds,
 //                  and throws when that is no number: said under the button, if read in its onPress
 //   <mc-button>    .value = { label, main, onPress() }   busy while onPress runs; what it throws is said under it
+//   <mc-form>      .value = { fields: [{ name, required, …as mc-field }], submit, onSubmit({ name: value }) }
+//                  emptied once onSubmit is done; what it throws is said under the button
+//   <mc-chart>     .value = { title, kind: bars | line | donut, type, currency, x: { key, label, type }, series: [{ key, label }],
+//                  rows, stacked, horizontal, limit: { value, label }, note, empty }   its figures are a press away
 //
-// type: text | number | money | date | status | document | button. Money is in cents.
-// A button in a table: { label, onPress }, or a list of them.
+// type: text | number | money | date | month | status | document | button | check. Money is in cents, a month is AAAA-MM.
+// A button in a table: { label, onPress }, or a list of them. A box to tick: { value, onChange(value) }.
+// For a drawing of one's own: D3, by a script tag whose src is "maurice:d3"; the colours var(--series-1) to var(--series-8), and
+// maurice.format(value, type, currency).
 // tone: good | warn | bad | none; always beside words, never colour alone.
 (() => {
   "use strict";
-  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open", "not understood"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir", "illisible"], it: ["Mostra altri {n}", "Niente qui.", "Apri", "non leggibile"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen", "nicht lesbar"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir", "ilegible"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir", "ilegível"], nl: ["Nog {n} tonen", "Niets hier.", "Openen", "onleesbaar"] };
+  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open", "not understood", "Figures", "Chart", "Others", "to be filled in"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir", "illisible", "Chiffres", "Graphique", "Autres", "à remplir"], it: ["Mostra altri {n}", "Niente qui.", "Apri", "non leggibile", "Cifre", "Grafico", "Altri", "da compilare"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen", "nicht lesbar", "Zahlen", "Diagramm", "Andere", "bitte ausfüllen"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir", "ilegible", "Cifras", "Gráfico", "Otros", "por rellenar"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir", "ilegível", "Números", "Gráfico", "Outros", "a preencher"], nl: ["Nog {n} tonen", "Niets hier.", "Openen", "onleesbaar", "Cijfers", "Grafiek", "Overige", "in te vullen"] };
   let locale = "en", waiting = new Map(), n = 0, last = null;
   const listeners = [], drawn = new Set();
   const words = () => WORDS[locale.slice(0, 2)] || WORDS.en;
   const post = (m) => parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
   const ask = (method, params) => new Promise((ok, no) => { waiting.set(++n, [ok, no]); post({ id: n, method, params }); });
 
+  // Told apart by those who see colours differently, in this order; one set for each theme.
+  const SERIES = { light: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"], dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"] };
+  const series = (theme) => SERIES[theme].forEach((c, i) => document.documentElement.style.setProperty(`--series-${i + 1}`, c));
+  series("light");
+
   function context(c) {
     if (!c) return;
     const root = document.documentElement;
     if (c.locale) { locale = c.locale; root.lang = locale.slice(0, 2); }
-    if (c.theme) root.style.colorScheme = c.theme;
+    if (c.theme) { root.style.colorScheme = c.theme; series(c.theme === "dark" ? "dark" : "light"); }
     for (const [k, v] of Object.entries((c.styles && c.styles.variables) || {})) if (/^--[\w-]+$/.test(k) && v) root.style.setProperty(k, v);
     for (const e of drawn) e.draw();
   }
@@ -55,6 +66,7 @@
       if (r.isError) throw new Error((r.content || []).map((c) => c.text).filter(Boolean).join("\n") || "?");
       return r.structuredContent || {};
     },
+    format: (v, type, currency) => text(v, type, currency),
     get locale() { return locale; },
   };
 
@@ -64,6 +76,7 @@
     if (v === null || v === undefined || v === "") return "";
     if (type === "money" && Number.isFinite(v)) return new Intl.NumberFormat(locale, { style: "currency", currency: currency || "EUR" }).format(v / 100);
     if (type === "number" && Number.isFinite(v)) return new Intl.NumberFormat(locale).format(v);
+    if (type === "month" && /^\d{4}-\d\d/.test(v)) return new Date(`${v.slice(0, 7)}-15T12:00:00`).toLocaleDateString(locale, { month: "long", year: "numeric" });
     return type === "date" ? day(v) : String(v);
   }
   // Drawn, not written: the fonts of a view do not all have the signs.
@@ -87,7 +100,16 @@
     e.onclick = async () => { e.disabled = true; said.textContent = ""; try { await (b.onPress && b.onPress()); } catch (x) { console.error(x); said.textContent = x && x.message || String(x); } e.disabled = false; };
     return box;
   }
+  /** Ticked at once, and put back if what it asks for fails. */
+  function tick(b, c) {
+    const box = el("label", "press"), line = el("span", "tick"), f = el("input"), said = el("span", "soft wrong");
+    f.type = "checkbox"; f.checked = b.value === true; f.setAttribute("aria-label", b.label || c.label || ""); said.setAttribute("role", "status");
+    line.append(f, el("span", "tag", b.label || c.label)); box.append(line, said);
+    f.onchange = async () => { f.disabled = true; said.textContent = ""; try { await (b.onChange && b.onChange(f.checked)); } catch (x) { console.error(x); f.checked = !f.checked; said.textContent = x && x.message || String(x); } f.disabled = false; };
+    return box;
+  }
   function cell(v, c) {
+    if (c.type === "check") return v && typeof v === "object" ? tick(v, c) : el("span");
     if (c.type === "button") { const e = el("span", "presses"); for (const b of [v].flat().filter((b) => b && b.label)) e.append(press(b)); return e; }
     if (c.type === "document") { const e = el("span", "pieces"); for (const d of [v].flat().filter((d) => d && d.id)) e.append(piece(d)); return e; }
     return c.type === "status" ? status(v) : el("span", "", text(v, c.type, c.currency));
@@ -100,7 +122,7 @@
     :focus-visible{outline:2px solid var(--color-text-info,Highlight);outline-offset:2px;border-radius:4px}
     .piece{color:var(--color-text-info,LinkText);overflow-wrap:anywhere;display:block;padding:2px 0}@media(hover:hover){.piece:hover{text-decoration:underline}}.piece:disabled{opacity:.5}
     .do{padding:6px 13px;border-radius:15px;font-size:14px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}.do.main{background:var(--color-text-info,Highlight);color:var(--color-background-primary,Canvas)}.do:disabled{opacity:.5}
-    .presses{display:flex;flex-wrap:wrap;gap:6px}.press{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px}.wrong:empty{display:none}
+    .presses{display:flex;flex-wrap:wrap;gap:6px}.press{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px}.wrong:empty{display:none}.tick{display:flex;gap:7px;align-items:center}.tick input{width:18px;height:18px;margin:0;flex:none}.tag{display:none}
     .status{display:inline-flex;gap:5px;align-items:baseline}.mark{flex:none;width:.72em;height:.72em}.good .mark{color:var(--color-text-success,#1a7f45)}.warn .mark{color:var(--color-text-warning,#a65f00)}.bad .mark{color:var(--color-text-danger,#b3382c)}`;
   class Part extends HTMLElement {
     #value = null;
@@ -136,7 +158,7 @@
     static css = `
       :host{flex:1 1 160px;min-width:0;margin:0 0 10px}label{display:block}label.check{display:flex;gap:8px;align-items:center}
       input,select,textarea{box-sizing:border-box;min-width:0;max-width:100%;min-height:38px;-webkit-appearance:none;appearance:none;font:inherit;font-size:16px;color:inherit;width:100%;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));background:var(--color-background-primary,Canvas)}
-      textarea{min-height:76px;resize:vertical}input[type=checkbox]{-webkit-appearance:auto;appearance:auto;width:auto;min-height:0;margin:0}input[aria-invalid=true]{border-color:var(--color-text-danger,#b3261e)}input::-webkit-date-and-time-value{text-align:left}`;
+      textarea{min-height:76px;resize:vertical}input[type=checkbox]{-webkit-appearance:auto;appearance:auto;width:auto;min-height:0;margin:0}input[aria-invalid=true]{border-color:var(--color-text-danger,#b3261e)}input::-webkit-date-and-time-value{text-align:left}input[data-empty=true]::-webkit-datetime-edit{opacity:.35}`;
     #held; #wrong = false;
     /** Text, a number, cents, AAAA-MM-JJ, or true and false; null when there is nothing. */
     get current() { if (this.#wrong) throw new Error(`${this.value.label || ""} : ${words()[3]}`); return this.#held ?? null; }
@@ -151,7 +173,9 @@
       if (kind === "check") f.checked = now === true;
       else f.value = now === null || now === undefined ? "" : kind === "money" ? (now / 100).toLocaleString(locale, { minimumFractionDigits: 2, useGrouping: false }) : String(now);
       const read = () => kind === "check" ? f.checked : f.value.trim() === "" ? null : kind === "money" ? cents(f.value) : kind === "number" ? (Number.isFinite(Number(f.value.replace(",", "."))) ? Number(f.value.replace(",", ".")) : null) : kind === "choice" ? ((v.options || []).find((o) => String(o.value) === f.value) || {}).value ?? null : f.value;
-      const take = () => { this.#held = read(); this.#wrong = (kind === "money" || kind === "number") && this.#held === null && f.value.trim() !== ""; f.setAttribute("aria-invalid", this.#wrong); };
+      const bare = () => { if (kind === "date") f.dataset.empty = f.value === ""; };
+      bare();
+      const take = () => { bare(); this.#held = read(); this.#wrong = (kind === "money" || kind === "number") && this.#held === null && f.value.trim() !== ""; f.setAttribute("aria-invalid", this.#wrong); };
       f.oninput = take;
       f.onchange = () => { take(); if (v.onChange && !this.#wrong) v.onChange(this.#held); };
       kind === "check" ? box.append(f, name) : box.append(name, f);
@@ -170,24 +194,136 @@
       .more{margin-top:8px;padding:5px 11px;border-radius:14px;font-size:13px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}
       @container (max-width:540px){
         thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}table,tbody{display:block}
-        td[data-label]::before{content:attr(data-label) " : "}tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
+        .tag{display:inline}td[data-label]::before{content:attr(data-label) " : "}tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
         td,td.right{border:0;padding:0;grid-column:1/3;overflow-wrap:anywhere;font-size:13px;color:var(--color-text-secondary,GrayText)}td:empty,td:has(>span:empty){display:none}
         td.lead{grid-column:1;grid-row:1;font-size:15px;color:inherit}td.sum{grid-column:2;grid-row:1;font-size:15px;color:inherit}td.right:not(.sum){text-align:left}}`;
     #shown = 0;
     set value(v) { this.#shown = 0; super.value = v; }
     get value() { return super.value; }
     parts(v) {
-      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], first = v.first || 8, dates = columns.filter((c) => c.type === "date").length, out = [];
-      const lead = columns.findIndex((c) => !c.type || c.type === "text"), sum = columns.findIndex((c) => c.type === "money" || c.type === "number");
-      const cls = (c, i) => [c.type === "money" || c.type === "number" ? "right" : c.type === "date" ? "date" : "", i === lead ? "lead" : i === sum ? "sum" : ""].join(" ").trim();
+      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], first = v.first || 8, kin = (c) => ({ money: 1, number: 1, date: 2, month: 2 })[c.type], out = [];
+      const text1 = columns.findIndex((c) => !c.type || c.type === "text"), lead = text1 >= 0 ? text1 : columns.findIndex((c) => c.type === "month" || c.type === "date"), sum = columns.findIndex((c) => c.type === "money" || c.type === "number");
+      const cls = (c, i) => [c.type === "money" || c.type === "number" ? "right" : c.type === "date" || c.type === "month" ? "date" : "", i === lead ? "lead" : i === sum ? "sum" : ""].join(" ").trim();
       if (v.title) out.push(el("h3", "", v.title));
       if (!rows.length) return [...out, el("div", "soft", v.empty || words()[1])];
       const table = el("table"), tr = el("tr"), body = el("tbody"), thead = el("thead"), upTo = Math.max(first, this.#shown);
       columns.forEach((c, i) => { const h = el("th", cls(c, i), c.label); h.scope = "col"; tr.append(h); });
       thead.append(tr); table.append(thead, body);
-      for (const r of rows.slice(0, upTo)) { const t = el("tr"); columns.forEach((c, i) => { const d = el("td", cls(c, i)); if (dates > 1 && c.type === "date") d.dataset.label = c.label || ""; d.append(cell(r[c.key], c)); t.append(d); }); body.append(t); }
+      for (const r of rows.slice(0, upTo)) { const t = el("tr"); columns.forEach((c, i) => { const d = el("td", cls(c, i)); if (i !== lead && i !== sum && kin(c) && columns.filter((o) => kin(o) === kin(c)).length > 1) d.dataset.label = c.label || ""; d.append(cell(r[c.key], c)); t.append(d); }); body.append(t); }
       out.push(table);
       if (rows.length > upTo) { const b = el("button", "more", words()[0].replace("{n}", Math.min(25, rows.length - upTo))); b.type = "button"; b.onclick = () => { this.#shown = upTo + 25; this.draw(); }; out.push(b); }
+      return out;
+    }
+  });
+
+  customElements.define("mc-form", class extends Part {
+    static css = ".fields{display:flex;flex-wrap:wrap;gap:0 8px}:host{margin:0 0 14px}";
+    #made = [];
+    /** Made once: a change of theme does not empty what is being typed. */
+    set value(v) {
+      const fields = (v && v.fields) || [], made = fields.map((f) => { const e = el("mc-field"); e.value = f; return e; }), box = el("div", "fields"), b = el("mc-button");
+      const take = async () => {
+        const given = {};
+        fields.forEach((f, i) => { const x = made[i].current; if (f.required && (x === null || x === false)) throw new Error(`${f.label || f.name} : ${words()[7]}`); given[f.name] = x; });
+        await v.onSubmit(given);
+        made.forEach((e, i) => { e.value = fields[i]; });
+      };
+      b.value = { label: (v && v.submit) || "OK", main: true, onPress: take };
+      box.append(...made);
+      box.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing && e.composedPath()[0].tagName === "INPUT") b.shadowRoot.querySelector("button").click(); };
+      this.#made = [box, b];
+      super.value = v;
+    }
+    get value() { return super.value; }
+    parts(v) { return [...(v.title ? [el("strong", "", v.title)] : []), ...this.#made]; }
+  });
+
+  const amount = (v) => (Number.isFinite(v) ? v : null);
+  customElements.define("mc-chart", class extends Part {
+    static css = `
+      :host{margin:0 0 14px;min-width:0}.top{display:flex;gap:10px;align-items:baseline;justify-content:space-between;margin:0 0 6px}h3{font-size:14px;font-weight:600;margin:0}
+      .flip{font-size:13px;color:var(--color-text-info,LinkText);flex:none}.legend{display:flex;flex-wrap:wrap;gap:3px 14px;margin:0 0 8px;font-size:13px}.key{display:inline-flex;gap:6px;align-items:center}
+      .swatch{width:10px;height:10px;border-radius:3px;flex:none}.plot{position:relative;width:100%}.round{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}.round .plot{width:170px;flex:none}.round .legend{flex:1 1 190px;flex-direction:column;margin:0}
+      .key .n{margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}.round .key{display:flex}`;
+    #chart = null; #figures = false;
+    draw() { if (this.#chart) { this.#chart.destroy(); this.#chart = null; } super.draw(); }
+    parts(v) {
+      const x = v.x || { key: "x" }, all = Array.isArray(v.series) ? v.series : [], rows = Array.isArray(v.rows) ? v.rows : [], type = v.type || "number";
+      const title = el("h3", "", v.title), top = el("div", "top"), out = [top];
+      top.append(title);
+      if (!rows.length || !all.length) return [...out, el("div", "soft", v.empty || words()[1])];
+      // No library, or too many series to tell apart: the figures themselves.
+      const can = typeof Chart === "function" && all.length <= 8 && !(v.kind === "donut" && rows.some((r) => r[all[0].key] < 0));
+      if (can) { const b = el("button", "flip", words()[this.#figures ? 5 : 4]); b.type = "button"; b.onclick = () => { this.#figures = !this.#figures; this.draw(); this.shadowRoot.querySelector(".flip").focus(); }; top.append(b); }
+      if (!can || this.#figures) {
+        const t = el("mc-table");
+        t.value = { first: 12, columns: [{ key: x.key, label: x.label || "", type: x.type }, ...all.map((s) => ({ key: s.key, label: s.label, type, currency: v.currency }))], rows };
+        out.push(t);
+      } else out.push(...(v.kind === "donut" ? this.round(v, x, all[0], rows, type) : this.plain(v, x, all, rows, type)));
+      if (v.note) out.push(el("div", "soft", v.note));
+      return out;
+    }
+    key(colour, label, value) { const k = el("span", "key"), s = el("span", "swatch"); s.style.background = colour; k.append(s, el("span", "", label)); if (value) k.append(el("span", "n", value)); return k; }
+    canvas(v, height, config) {
+      const box = el("div", "plot"), c = el("canvas"); box.style.height = `${height}px`;
+      c.setAttribute("role", "img"); c.setAttribute("aria-label", v.title || ""); box.append(c);
+      // Once it is in the page, where its width is known.
+      queueMicrotask(() => { if (c.isConnected && !this.#chart) this.#chart = new Chart(c, config); });
+      return box;
+    }
+    look() {
+      const css = getComputedStyle(document.documentElement), of = (n, d) => css.getPropertyValue(n).trim() || d, dark = document.documentElement.style.colorScheme === "dark";
+      return { series: SERIES.light.map((_, i) => of(`--series-${i + 1}`)), ink: of("--color-text-primary", dark ? "#efefef" : "#191919"), soft: of("--color-text-secondary", "#777"), rule: of("--color-border-primary", dark ? "#383838" : "#ddd"), surface: of("--color-background-primary", dark ? "#191919" : "#fff") };
+    }
+    base(at, title, label) {
+      return {
+        responsive: true, maintainAspectRatio: false, animation: false, font: { family: "-apple-system, system-ui, sans-serif", size: 12 }, color: at.soft,
+        plugins: { legend: { display: false }, tooltip: { backgroundColor: at.ink, titleColor: at.surface, bodyColor: at.surface, padding: 9, cornerRadius: 8, boxPadding: 5, multiKeyBackground: at.surface, callbacks: { title, label } } },
+      };
+    }
+    round(v, x, s, rows, type) {
+      const at = this.look(), kept = rows.filter((r) => r[s.key] > 0).sort((a, b) => b[s.key] - a[s.key]).map((r) => ({ label: text(r[x.key], x.type), n: r[s.key] }));
+      if (kept.length > 6) kept.push({ label: words()[6], n: kept.splice(5).reduce((t, r) => t + r.n, 0), rest: true });
+      const colour = (r, i) => (r.rest ? at.soft : at.series[i]);
+      const total = kept.reduce((t, r) => t + r.n, 0), share = (n) => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: n / total < 0.1 ? 1 : 0 }).format(n / total);
+      const box = el("div", "round"), legend = el("div", "legend"), o = this.base(at, () => "", (i) => ` ${kept[i.dataIndex].label} : ${text(kept[i.dataIndex].n, type, v.currency)} (${share(kept[i.dataIndex].n)})`);
+      kept.forEach((r, i) => legend.append(this.key(colour(r, i), r.label, `${text(r.n, type, v.currency)} · ${share(r.n)}`)));
+      box.append(this.canvas(v, 170, { type: "doughnut", data: { labels: kept.map((r) => r.label), datasets: [{ data: kept.map((r) => r.n), backgroundColor: kept.map(colour), borderColor: at.surface, borderWidth: 2 }] }, options: { ...o, cutout: "62%" } }), legend);
+      return [box];
+    }
+    plain(v, x, all, rows, type) {
+      const at = this.look(), line = v.kind === "line", days = line && x.type === "date", scale = type === "money" ? 100 : 1, out = [], flat = !line && v.horizontal === true;
+      const short = (t, n = 22) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+      const name = (r) => x.type === "month" ? new Date(`${String(r[x.key]).slice(0, 7)}-15T12:00:00`).toLocaleDateString(locale, { month: "short" }) : x.type === "date" ? new Date(`${String(r[x.key]).slice(0, 10)}T12:00:00`).toLocaleDateString(locale, { day: "numeric", month: "short" }) : short(text(r[x.key], x.type));
+      // Days stand where they fall, not side by side: a quiet month is seen as one.
+      const nth = (r) => Date.parse(`${String(r[x.key]).slice(0, 10)}T12:00:00Z`) / 86_400_000, sorted = days ? [...rows].sort((a, b) => nth(a) - nth(b)) : rows;
+      const axis = (n) => new Intl.NumberFormat(locale, { ...(type === "money" ? { style: "currency", currency: v.currency || "EUR" } : {}), ...(Math.abs(n) >= 10_000 ? { notation: "compact" } : {}), maximumFractionDigits: Number.isInteger(n) ? 0 : 2, minimumFractionDigits: 0 }).format(n);
+      if (all.length > 1) { const legend = el("div", "legend"); all.forEach((s, i) => legend.append(this.key(at.series[i], s.label))); out.push(legend); }
+      const datasets = all.map((s, i) => {
+        const n = sorted.map((r) => { const a = amount(r[s.key]); return a === null ? null : a / scale; }), data = days ? n.map((y, j) => ({ x: nth(sorted[j]), y })) : n, colour = at.series[i];
+        return line ? { label: s.label, data, clip: 8, borderColor: colour, backgroundColor: colour, borderWidth: 2, borderJoinStyle: "round", pointRadius: sorted.length > 24 ? 0 : 4, pointHoverRadius: 5, pointBorderColor: at.surface, pointBorderWidth: 1.5 }
+          : { label: s.label, data, backgroundColor: colour, maxBarThickness: 24, borderRadius: v.stacked ? 0 : 4, borderSkipped: v.stacked ? false : "start", borderColor: at.surface, borderWidth: v.stacked ? 1 : 0 };
+      });
+      const o = this.base(at, (i) => text(sorted[i[0].dataIndex][x.key], x.type), (i) => ` ${all[i.datasetIndex].label ? `${all[i.datasetIndex].label} : ` : ""}${text(sorted[i.dataIndex][all[i.datasetIndex].key], type, v.currency)}`);
+      // First days of months, once there are some to show.
+      const firsts = (s) => { const out = [], d = new Date(s.min * 86_400_000); d.setUTCDate(1); d.setUTCHours(12); while (d / 86_400_000 <= s.max) { if (d / 86_400_000 >= s.min) out.push(d / 86_400_000); d.setUTCMonth(d.getUTCMonth() + 1); } const by = Math.ceil(out.length / 6); return out.filter((_, i) => i % by === 0); };
+      const names = { type: days ? "linear" : "category", stacked: v.stacked === true, grid: { display: false }, border: { color: at.rule }, ticks: { color: at.soft, maxRotation: 0, autoSkip: !flat, autoSkipPadding: 12, ...(days ? { maxTicksLimit: 6, precision: 0, callback: (d) => { const at = new Date(d * 86_400_000), far = at.getUTCDate() === 1; return at.toLocaleDateString(locale, { ...(far && nth(sorted.at(-1)) - nth(sorted[0]) > 60 ? {} : { day: "numeric" }), month: "short" }); } } : {}) },
+        ...(days ? { min: nth(sorted[0]), max: nth(sorted.at(-1)) === nth(sorted[0]) ? undefined : nth(sorted.at(-1)), offset: false, afterBuildTicks: (s) => { if (s.max - s.min > 60) s.ticks = firsts(s).map((value) => ({ value })); } } : {}) };
+      const limit = v.limit && Number.isFinite(v.limit.value) ? v.limit.value / scale : null;
+      const values = { stacked: v.stacked === true, beginAtZero: !line, ...(limit === null ? {} : { suggestedMax: limit, suggestedMin: limit }), grid: { color: at.rule, drawTicks: false }, border: { display: false }, ticks: { color: at.soft, padding: 6, maxTicksLimit: 6, callback: (n) => axis(n) } };
+      if (limit !== null && !line) values.suggestedMin = Math.min(0, limit);
+      // The limit is drawn over the bars, with its name and its amount.
+      const over = { id: "limit", afterDatasetsDraw: (c) => {
+        if (limit === null) return;
+        const g = c.ctx, a = c.chartArea, p = c.scales[flat ? "x" : "y"].getPixelForValue(limit); g.save(); g.strokeStyle = at.soft; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath();
+        flat ? (g.moveTo(p, a.top), g.lineTo(p, a.bottom)) : (g.moveTo(a.left, p), g.lineTo(a.right, p)); g.stroke(); g.setLineDash([]);
+        g.font = "12px -apple-system, system-ui, sans-serif"; const t = `${v.limit.label ? `${v.limit.label} : ` : ""}${axis(limit)}`, w = g.measureText(t).width, tx = flat ? Math.min(Math.max(p - w / 2, a.left), a.right - w) : a.right - w, ty = flat ? a.top - 4 : p - 5 < a.top + 12 ? p + 14 : p - 5;
+        g.fillStyle = at.surface; g.globalAlpha = .85; g.fillRect(tx - 3, ty - 11, w + 6, 15); g.globalAlpha = 1; g.fillStyle = at.soft; g.fillText(t, tx, ty); g.restore();
+      } };
+      out.push(this.canvas(v, flat ? rows.length * Math.max(30, all.length * (v.stacked ? 0 : 16) + 12) + 34 : 220, {
+        type: line ? "line" : "bar", data: { labels: days ? undefined : sorted.map(name), datasets }, plugins: [over],
+        options: { ...o, layout: { padding: { top: flat && limit !== null ? 18 : 6, right: days ? 8 : 0 } }, indexAxis: flat ? "y" : "x", interaction: { mode: "index", intersect: false, axis: flat ? "y" : "x" }, scales: flat ? { x: values, y: names } : { x: names, y: values } },
+      }));
       return out;
     }
   });

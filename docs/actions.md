@@ -110,8 +110,15 @@ maurice.onResult((data) => {
 ```
 
 `<mc-figure>`, `<mc-table>`, `<mc-document>`, `<mc-row>`, `<mc-field>`,
-`<mc-button>`. Money is in cents. A
+`<mc-button>`, `<mc-form>`, `<mc-chart>` (bars, a line or a ring, drawn with
+Chart.js, its figures a press away). Money is in cents. A
 view made with another MCP Apps library works too, within the same limits.
+
+A drawing of one's own may use D3: `<script src="maurice:d3"></script>`, with
+the colours `var(--series-1)` to `var(--series-8)`. `maurice:` is not an
+address: the kept view names the library and its version, and the app puts its
+text there (`GET /api/projects/libraries/:name`, Chart.js 4.6.4 and D3 7.9.2).
+Without it `<mc-chart>` shows its figures as a table.
 
 `maurice.run(name, input)` runs an action of the project from the view
 (`POST /api/projects/:id/actions/:slug { input }`) and gives back its

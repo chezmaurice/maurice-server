@@ -6,7 +6,7 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
-import { actionsOf, runAction } from "../services/actions";
+import { actionsOf, runAction, viewLibrary } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { provider } from "../services/documents/reading";
 import { upToDate } from "../services/libraryWatch";
@@ -103,6 +103,12 @@ projects.onError((e, c) => {
   if (e instanceof LibraryUnavailable) return c.json({ error: "library_unavailable" }, 503);
   if (e instanceof DiskRefused) return c.json({ error: "disk_refused" }, 409);
   throw e;
+});
+
+// What a view draws with (services/actions): Chart.js and D3, as published.
+projects.get("/libraries/:name", (c) => {
+  const js = viewLibrary(c.req.param("name"));
+  return js ? c.body(js, 200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "private, max-age=31536000, immutable" }) : c.json({ error: "Not found" }, 404);
 });
 
 // A view of the project's runs one of its actions (services/actions): the

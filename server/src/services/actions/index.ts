@@ -255,11 +255,26 @@ const LIBRARY = join(import.meta.dir, "components.js");
  *  cannot be widened by one that comes after it. */
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
+/** What a view may draw with, besides the components. Named in it, not written
+ *  in: they are ten times its size, and an answer is kept with its view. The
+ *  app asks for them once and puts them in their place (ActionView.swift). */
+const LIBRARIES: Record<string, { version: string; file: string }> = {
+  "chart.js": { version: "4.6.4", file: "chart.js/dist/chart.umd.js" },
+  d3: { version: "7.9.2", file: "d3/dist/d3.min.js" },
+};
+const asked = (name: string) => `<script src="maurice:${name}@${LIBRARIES[name]!.version}"></script>`;
+/** By the name an answer kept, whose version may be an older one. */
+export function viewLibrary(name: string): string | null {
+  const l = LIBRARIES[name.split("@")[0]!];
+  return l ? readFileSync(join(import.meta.dir, "../../../node_modules", l.file), "utf8").replace(/\n\/\/# sourceMappingURL=.*\s*$/, "") : null;
+}
+
 /** An action's view, complete in itself, the components it is made of within.
  *  It is kept with the answer it shows, as its figures are: an answer read
  *  again a year later must not be drawn by a view that has since learned to
  *  expect other data, and show zeros in the place of what was found. */
-function viewPage(html: string): string | null {
+export function viewPage(html: string): string | null {
   if (!html.trim() || html.length > VIEW) return null;
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${readFileSync(LIBRARY, "utf8")}</script>\n${html.replace(/^\ufeff?\s*<!doctype[^>]*>/i, "")}`;
+  const used = html.replace(/<script\s+src=(["'])maurice:([a-z0-9.]+)\1\s*><\/script>/gi, (all, _, n) => (n in LIBRARIES ? asked(n) : all));
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${readFileSync(LIBRARY, "utf8")}</script>\n${/mc-chart/.test(html) ? asked("chart.js") : ""}${used.replace(/^\ufeff?\s*<!doctype[^>]*>/i, "")}`;
 }
