@@ -20,6 +20,10 @@ export interface CopyGroup {
   hash: string; size_bytes: number;
   /** The one that stays, and those that may go. */
   keep: string; spare: string[];
+  /** Among `spare`, those whose name says another document: "28.pdf" with the
+   *  content of "27.pdf". One was likely saved in the place of the other, which
+   *  may be missing: never tagged, and for the member to look at. */
+  doubt: string[];
   /** The member said they want them all: `spare` is empty. */
   all: boolean; files: string[];
 }
@@ -38,6 +42,15 @@ export interface Copies {
 
 /** Words of a name or a folder that say it is the lesser one. */
 const LESSER = /(^|[^\p{L}])(copie|copies|copy|copia|kopie|kopia|backup|bak|sauvegarde|old|vieux|vieille|ancien|anciens|archive|archives|tmp|temp|doublons?|duplicates?|downloads?|t[ée]l[ée]chargements?)([^\p{L}]|$)|\(\d{1,2}\)(\.[^.]*)?$/iu;
+
+/** Whether two names say the same thing with another number — a statement and
+ *  the next — rather than a copy's "(1)" or "copy 2". */
+export function otherNumber(a: string, b: string): boolean {
+  const bare = (n: string) => n.normalize("NFC").toLowerCase().replace(/\s*\(\d{1,2}\)(?=\.[^.]*$|$)/, "").replace(/([\s_-]*(copie|copy|copia|kopie|cópia))+([\s_-]*\d{1,2})?(?=\.[^.]*$|$)/, "");
+  const [x, y] = [bare(a), bare(b)], cut = (n: string) => n.replace(/\d+/g, "#");
+  const numbers = (n: string) => (n.match(/\d+/g) ?? []).map(Number).join(",");
+  return cut(x) === cut(y) && numbers(x) !== numbers(y);
+}
 
 const wanted = (memberId: string) => new Map((db.query(`SELECT hash, keep_file, keep_all FROM library_copies WHERE member_id = ?`).all(memberId) as { hash: string; keep_file: string | null; keep_all: number }[]).map((r) => [r.hash, r]));
 
@@ -86,8 +99,9 @@ export async function copiesOf(memberId: string, within = Infinity): Promise<Cop
     // shared with somebody who does not see the one that is kept.
     const may = all ? [] : ranked.slice(1).filter(({ f, r }) => !r.used && audience("file", f.id).every((m) => seenBy.has(m))).map(({ f }) => f.id);
     if (!all && !may.length) continue;
-    may.forEach((id) => spare.add(id));
-    groups.push({ hash, size_bytes: keep.size_bytes, keep: keep.id, spare: may, all, files: ranked.map(({ f }) => f.id) });
+    const doubt = may.filter((id) => { const f = xs.find((x) => x.id === id)!; return xs.some((x) => otherNumber(x.name, f.name)); });
+    may.forEach((id) => { if (!doubt.includes(id)) spare.add(id); });
+    groups.push({ hash, size_bytes: keep.size_bytes, keep: keep.id, spare: may, doubt, all, files: ranked.map(({ f }) => f.id) });
   }
   groups.sort((a, b) => b.size_bytes * b.spare.length - a.size_bytes * a.spare.length || (a.hash < b.hash ? -1 : 1));
   return { groups, folders: wholeFolders(memberId, folders, files, spare, (id) => closed.has(id) || apart.has(id) || used.has(id)), pending, ...(labelled(memberId) ? { label: labelFor(memberId), place: { host: hostname(), root: placeOf(memberId)! } } : { label: null, place: null }) };
@@ -222,7 +236,7 @@ async function relabel(memberId: string): Promise<void> {
   const label = labelFor(memberId), inFolder = new Set(folders.flatMap((f) => f.files));
   const want = new Map<string, "folder" | "file">([
     ...folders.map((f) => [f.id, "folder"] as const),
-    ...groups.flatMap((g) => g.spare).filter((id) => !inFolder.has(id)).map((id) => [id, "file"] as const),
+    ...groups.flatMap((g) => g.spare.filter((id) => !g.doubt.includes(id))).filter((id) => !inFolder.has(id)).map((id) => [id, "file"] as const),
   ]);
   const has = new Map((db.query(`SELECT item_id, kind, label FROM library_labels WHERE member_id = ?`).all(memberId) as { item_id: string; kind: "folder" | "file"; label: string }[]).map((r) => [r.item_id, r]));
   let on = 0, off = 0;

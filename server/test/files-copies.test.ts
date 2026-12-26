@@ -78,6 +78,21 @@ describe("which one stays", () => {
     expect((await C.copiesOf(ADA)).groups).toEqual([]);
   });
 
+  test("the same content under another number is a doubt, not a copy", async () => {
+    for (const [a, b] of [["27.pdf", "28.pdf"], ["Facture 2024-03.pdf", "Facture 2024-04.pdf"]]) expect([a, C.otherNumber(a!, b!)]).toEqual([a, true]);
+    for (const [a, b] of [["a.pdf", "a (1).pdf"], ["27.pdf", "27 copie 2.pdf"], ["27.pdf", "027.pdf"], ["OVH.pdf", "facture_12.pdf"], ["scan 3.pdf", "scan 3.pdf"]]) expect([a, b, C.otherNumber(a!, b!)]).toEqual([a, b, false]);
+    const now = folder("Extraits"), old = folder("Extraits old");
+    const k = file(now, "27.txt", "same"), wrong = file(now, "28.txt", "same"), copy = file(old, "EX-27.txt", "same");
+    const g = (await C.copiesOf(ADA)).groups[0]!;
+    expect(g).toMatchObject({ keep: k, doubt: [wrong] });
+    expect([...g.spare].sort()).toEqual([wrong, copy].sort());
+    // A folder that holds one is not spare as a whole.
+    file(old, "x.txt", "x"); file(now, "x.txt", "x"); file(old, "EX-28.txt", "same");
+    expect((await C.copiesOf(ADA)).folders).toEqual([]);
+    // Told to, it goes like the others.
+    expect(await C.trashCopies(ADA, [wrong])).toEqual({ trashed: 1, left: 0 });
+  });
+
   test("the member's word: another one, all of them, or neither any more", async () => {
     const x = file(folder("A"), "a.txt", "same"), y = file(folder("B"), "a.txt", "same");
     const g = (await C.copiesOf(ADA)).groups[0]!;

@@ -79,9 +79,11 @@ Files of a member's own that are the same byte for byte
 (`server/src/services/copies.ts`), compared on the machine. Left out: folders
 closed to Maurice, attachments, empty files.
 
-- `GET /copies` → `{groups: [{hash, size_bytes, keep, spare, all, files}],
+- `GET /copies` → `{groups: [{hash, size_bytes, keep, spare, doubt, all, files}],
   folders: [{id, files}], pending, label, place}`. Of each set `keep` stays and `spare`
-  may go; `folders` hold nothing but spare files, all told; `pending` counts what
+  may go; `doubt`, among `spare`, are those whose name bears another number
+  (`28.pdf` with the content of `27.pdf`): one document may be missing, so leave
+  them unticked; `folders` hold nothing but spare files, all told; `pending` counts what
   is not compared yet: ask again; `label` is the Finder tag's name, or null; `place`
   `{host, root}` says where that library is, for an app on the same Mac to show an
   item in the Finder, or null.
@@ -97,7 +99,7 @@ recent conversation uses, or shared with someone who does not see the one kept,
 is never spare.
 
 In a library with a place of its own on a Mac, spare files, or the whole folder,
-carry a Finder tag ("Spare copy", in the member's language). It comes off as soon
+carry a Finder tag, those in doubt excepted ("Spare copy", in the member's language). It comes off as soon
 as it no longer holds; the member's own tags are left alone, and a tag they take
 off is not put back.
 

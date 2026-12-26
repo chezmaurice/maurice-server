@@ -154,7 +154,7 @@ const TOOLS: McpTool[] = [
   {
     name: DUPLICATE_FILES_TOOL,
     description:
-      "Find the member's files that are the same byte for byte, under whatever names. It compares and removes nothing: which copy to keep is the member's to say, and they send the others to the trash themselves, in the app: Settings → Library → Spare copies, which proposes which one stays: that one comes first here, marked [kept]; a set with none so marked is not proposed there. On a Mac that holds the library in a folder of its own, the spare ones carry a Finder tag.",
+      "Find the member's files that are the same byte for byte, under whatever names. It compares and removes nothing: which copy to keep is the member's to say, and they send the others to the trash themselves, in the app: Settings → Library → Spare copies, which proposes which one stays: that one comes first here, marked [kept]; a set with none so marked is not proposed there. [other number] marks one whose name bears another number for the same content, as 28.pdf with the content of 27.pdf: the document it should hold may be missing, so say it before anything is thrown away. On a Mac that holds the library in a folder of its own, the spare ones carry a Finder tag.",
     inputSchema: { type: "object", properties: { folder_id: { type: "string", description: "Only among what this folder holds." } } },
   },
 ];
@@ -303,10 +303,11 @@ async function duplicates(memberId: string, provider: string, input: any): Promi
   const groups = [...same.values()].filter((g) => g.length > 1);
   const more = left ? `\n${left} file(s) were not compared yet: ask again to go on.` : "";
   if (!groups.length) return { text: `No two files are the same.${more}`, isError: false };
-  const keeps = new Set((await copiesOf(memberId, HASH_MS)).groups.map((g) => g.keep));
+  const sets = (await copiesOf(memberId, HASH_MS)).groups;
+  const keeps = new Set(sets.map((g) => g.keep)), doubts = new Set(sets.flatMap((g) => g.doubt));
   for (const g of groups) g.sort((a, b) => Number(keeps.has(b.id)) - Number(keeps.has(a.id)));
   const spare = groups.reduce((s, g) => s + (g.length - 1) * (g[0]!.row as FileRow).size_bytes, 0);
-  const text = groups.slice(0, 80).map((g) => `Same content, ${size((g[0]!.row as FileRow).size_bytes)}:\n${g.map((x) => `  ${[pathOf(items, x), x.name].filter(Boolean).join(" / ")} — ${x.id}${keeps.has(x.id) ? " [kept]" : ""}`).join("\n")}`).join("\n");
+  const text = groups.slice(0, 80).map((g) => `Same content, ${size((g[0]!.row as FileRow).size_bytes)}:\n${g.map((x) => `  ${[pathOf(items, x), x.name].filter(Boolean).join(" / ")} — ${x.id}${keeps.has(x.id) ? " [kept]" : doubts.has(x.id) ? " [other number]" : ""}`).join("\n")}`).join("\n");
   return { text: wrapThirdParty(`${groups.length} group(s) of copies, ${size(spare)} in spare copies.\n${text}`, "FILES") + (groups.length > 80 ? "\n… the first 80 groups only." : "") + more, isError: false };
 }
 
