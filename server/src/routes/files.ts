@@ -6,7 +6,8 @@ import {
 } from "../services/files";
 import { listBatches, undoBatch } from "../services/fileBatches";
 import { attachmentFolder, attachmentsView, isAttachment, noteAttachment } from "../services/attachments";
-import { ownersSeenBy, upToDate } from "../services/libraryWatch";
+import { chooseCopy, copiesOf, refreshLabels, trashCopies } from "../services/copies";
+import { lookNow, ownersSeenBy, upToDate } from "../services/libraryWatch";
 import { drawWaiting, invoicesOf, setAccounting } from "../services/documents/invoices";
 import { forgetClosed, readingState, readWaiting, setReading } from "../services/documents/reading";
 import { fileResponse } from "../services/fileResponse";
@@ -57,6 +58,37 @@ files.post("/arrangements/:id/undo", (c) => {
   return r ? c.json(r) : missing(c);
 });
 
+// ── the same file kept twice ───────────────────────────────────────
+/** What an app waits for at most; the rest is compared at the next look. */
+const COMPARE_MS = 15_000;
+files.get("/copies", async (c) => {
+  await upToDate([c.get("userId")]);
+  return c.json(await copiesOf(c.get("userId"), COMPARE_MS));
+});
+files.put("/copies/:hash", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  if (!(await chooseCopy(c.get("userId"), c.req.param("hash"), { keep: typeof body.keep === "string" ? body.keep : null, all: body.all === true }))) return missing(c);
+  void refreshLabels(c.get("userId"));
+  return c.json(await copiesOf(c.get("userId"), COMPARE_MS));
+});
+files.post("/copies/trash", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  if (!Array.isArray(body.files) || !body.files.every((x: unknown) => typeof x === "string")) return c.json({ error: "files: the ids to send to the trash" }, 400);
+  await lookNow(c.get("userId"));
+  const did = await trashCopies(c.get("userId"), body.files);
+  void refreshLabels(c.get("userId"));
+  return c.json(did);
+});
+
+// ── having one's documents read, to find them by what they are ─────
+files.get("/reading", (c) => c.json(readingState(c.get("userId"))));
+files.put("/reading", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { on?: unknown };
+  if (typeof body.on !== "boolean") return c.json({ error: "on: true or false" }, 400);
+  if (setReading(c.get("userId"), body.on) === "consent") return c.json({ error: "The member has not agreed to this provider", code: "consent_needed" }, 409);
+  return c.json(readingState(c.get("userId")));
+});
+
 // ── folders ──────────────────────────────────────────────────────
 files.post("/folder", async (c) => {
   const { parent_id, name } = await c.req.json().catch(() => ({}));
@@ -79,6 +111,7 @@ files.put("/folder/:id/private", async (c) => {
   const f = setPrivate(c.get("userId"), c.req.param("id"), body.private);
   if (!f) return missing(c);
   if (body.private) forgetClosed(c.get("userId")); else void readWaiting();
+  void refreshLabels(c.get("userId"));
   return c.json(f);
 });
 // Accounts are kept in this folder: the figures of the invoices below it are

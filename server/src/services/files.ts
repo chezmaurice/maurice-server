@@ -626,13 +626,22 @@ export function clearEmpty(userId: string, id: string): boolean {
   return trashItem(userId, "folder", id);
 }
 
+/** Where an item is on the disk now, in the trash too. Undefined when it is
+ *  not there to be found; null for one that is no longer known. */
+export function diskPlace(kind: Kind, id: string): string | null | undefined {
+  const row = rowOf(kind, id);
+  if (!row) return null;
+  try { const at = kind === "file" ? filePath(row as FullFile) : pathOf(row); return factsOf(at, kind) ? at : undefined; } catch { return undefined; }
+}
+
 /** Two files of the same content have the same hash. Kept with the row, and
- *  worked out again when the content has moved. Null when it cannot be read. */
-export async function hashOf(userId: string, id: string): Promise<string | null> {
+ *  worked out again when the content has moved, or when asked to (`anew`).
+ *  Null when it cannot be read. */
+export async function hashOf(userId: string, id: string, anew = false): Promise<string | null> {
   const a = live(userId, "file", id);
   if (!a) return null;
   const f = a.row as FullFile, mark = `${f.size_bytes}:${f.mtime}:`;
-  if (f.hash?.startsWith(mark)) return f.hash;
+  if (!anew && f.hash?.startsWith(mark)) return f.hash;
   try {
     const h = new Bun.CryptoHasher("sha256");
     for await (const chunk of Bun.file(filePath(f)).stream()) h.update(chunk);

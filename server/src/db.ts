@@ -445,6 +445,26 @@ db.run(`
     dir       TEXT NOT NULL UNIQUE
   )
 `);
+// The same file kept twice (services/copies.ts): what the member said of a set
+// of identical files, by the hash of their content, and the items that carry
+// Maurice's tag in the Finder.
+db.run(`
+  CREATE TABLE IF NOT EXISTS library_copies (
+    member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hash      TEXT NOT NULL,
+    keep_file TEXT,
+    keep_all  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (member_id, hash)
+  )
+`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS library_labels (
+    item_id   TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind      TEXT NOT NULL CHECK (kind IN ('folder', 'file')),
+    label     TEXT NOT NULL
+  )
+`);
 // A folder whose contents Maurice does not read: he knows the names, no more.
 try { db.run(`ALTER TABLE folders ADD COLUMN private INTEGER NOT NULL DEFAULT 0`); } catch {}
 // Who has their documents read, and what is kept of each (services/documents/

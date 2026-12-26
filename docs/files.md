@@ -73,6 +73,32 @@ control characters.
 Former contents and the trash are kept thirty days, or less when the owner's
 quota runs out: the oldest go first, and never a current file.
 
+## Spare copies
+
+Files of a member's own that are the same byte for byte
+(`server/src/services/copies.ts`), compared on the machine. Left out: folders
+closed to Maurice, attachments, empty files.
+
+- `GET /copies` → `{groups: [{hash, size_bytes, keep, spare, all, files}],
+  folders: [{id, files}], pending, label}`. Of each set `keep` stays and `spare`
+  may go; `folders` hold nothing but spare files, all told; `pending` counts what
+  is not compared yet: ask again; `label` is the Finder tag's name, or null.
+- `PUT /copies/:hash` `{keep: <file>}` or `{all: true}`, or `{}` to forget it: the
+  member's word, kept with the content. Answers as `GET` does.
+- `POST /copies/trash` `{files}` → `{trashed, left}`. Only what is spare now, each
+  read again with the one that stays; a folder all of whose files are named goes
+  as one thing.
+
+The one proposed to stay is shared or in use rather than not, then not named a
+copy, a backup or old, then the deeper in the folders. A file a project or a
+recent conversation uses, or shared with someone who does not see the one kept,
+is never spare.
+
+In a library with a place of its own on a Mac, spare files, or the whole folder,
+carry a Finder tag ("Spare copy", in the member's language). It comes off as soon
+as it no longer holds; the member's own tags are left alone, and a tag they take
+off is not put back.
+
 ## Attachments
 
 What is attached to a conversation is kept apart from what a member files

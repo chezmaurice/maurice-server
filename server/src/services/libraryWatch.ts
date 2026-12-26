@@ -4,6 +4,7 @@
 // starts and every hour. A missed event costs a wait until the next look.
 import { watch, type FSWatcher } from "node:fs";
 import db from "../db";
+import { refreshLabels } from "./copies";
 import { syncLibrary, whenNoticed, LibraryUnavailable } from "./files";
 import { placeOf, PRIVATE } from "./libraryDisk";
 
@@ -23,6 +24,7 @@ async function look(ownerId: string): Promise<void> {
   } catch (e) {
     console.warn(`[files] ${e instanceof LibraryUnavailable ? "a library's folder is not available: nothing is changed until it is back" : `look failed: ${(e as Error).message}`}`);
   } finally { took.set(ownerId, performance.now() - start); }
+  void refreshLabels(ownerId);
 }
 
 /** One look at a time for each owner; asked again meanwhile, one more after. */

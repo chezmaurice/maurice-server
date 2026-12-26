@@ -141,6 +141,20 @@ function usedElsewhere(ids: string[], own: string | null, since: string): boolea
      UNION ALL SELECT 1 FROM maurices WHERE instr(context_json, ?1) > 0 LIMIT 1`,
   ).get(`"${id}"`, own, since));
 }
+/** The ids named by a member's projects, by a Maurice's context, or by a
+ *  conversation of the last thirty days: files, and folders that hold some. */
+export function inUse(memberId: string, now = Date.now()): Set<string> {
+  const since = new Date(now - KEEP_DAYS * 86_400_000).toISOString().slice(0, 19).replace("T", " ");
+  const rows = db.query(
+    `SELECT s.spec_json AS j FROM composer_specs s JOIN conversations c ON c.id = s.conversation_id WHERE ${lastWord("c")} >= ?1
+     UNION ALL SELECT t.item_json FROM room_table t JOIN conversations c ON c.id = t.conversation_id WHERE ${lastWord("c")} >= ?1
+     UNION ALL SELECT context_json FROM projects UNION ALL SELECT context_json FROM maurices`,
+  ).all(since) as { j: string | null }[];
+  const own = new Set((db.query(`SELECT id FROM files WHERE user_id = ?1 UNION ALL SELECT id FROM folders WHERE user_id = ?1`).all(memberId) as { id: string }[]).map((r) => r.id));
+  const out = new Set<string>();
+  for (const { j } of rows) for (const m of (j ?? "").matchAll(/"([^"\\]{8,64})"/g)) if (own.has(m[1]!)) out.add(m[1]!);
+  return out;
+}
 const lastWord = (c: string) => `COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.conversation_id = ${c}.id), ${c}.created_at)`;
 
 interface Note { file_id: string; member_id: string; conversation_id: string | null; at: string; folder_id: string | null }
