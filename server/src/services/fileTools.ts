@@ -25,6 +25,8 @@ import { keepBatch, listBatches, undoBatch, type Done } from "./fileBatches";
 import { canExtract, extract, isPicture } from "./documents/extract";
 import { findByContent, MAX_SCAN_PAGES, mayRead, readingOf, scanText, shortCards } from "./documents/reading";
 import { ownersSeenBy, upToDate } from "./libraryWatch";
+import { ACCOUNTING_KINDS, KINDS } from "./documents/kinds";
+import { adoptFolder, chooseKinds, gather, setProjectFolder } from "./projectFiles";
 import type { McpTool } from "./mcpClient";
 import { wrapThirdParty } from "./thirdParty";
 import { getUser } from "./users";
@@ -33,7 +35,9 @@ export const BROWSE_FILES_TOOL = "browse_files";
 export const READ_FILE_TOOL = "read_file";
 export const ARRANGE_FILES_TOOL = "arrange_files";
 export const DUPLICATE_FILES_TOOL = "duplicate_files";
-const NAMES = new Set([BROWSE_FILES_TOOL, READ_FILE_TOOL, ARRANGE_FILES_TOOL, DUPLICATE_FILES_TOOL]);
+export const SHOW_FILE_TOOL = "show_file";
+export const GATHER_FILES_TOOL = "gather_for_project";
+const NAMES = new Set([GATHER_FILES_TOOL, SHOW_FILE_TOOL, BROWSE_FILES_TOOL, READ_FILE_TOOL, ARRANGE_FILES_TOOL, DUPLICATE_FILES_TOOL]);
 export const isFileTool = (name: string): boolean => NAMES.has(name);
 
 const MAX_LISTED = 250;
@@ -80,7 +84,9 @@ export function fileToolsFor(memberId: string): McpTool[] {
     `SELECT 1 FROM files WHERE user_id = ?1 AND trashed_at IS NULL UNION ALL SELECT 1 FROM folders WHERE user_id = ?1 AND trashed_at IS NULL
      UNION ALL SELECT 1 FROM library_shares WHERE member_id = ?1 LIMIT 1`,
   ).get(memberId);
-  return some ? TOOLS : [];
+  if (!some) return [];
+  const projects = db.query(`SELECT 1 FROM projects WHERE member_id = ? AND state = 'active' LIMIT 1`).get(memberId);
+  return projects ? [...TOOLS, GATHER_TOOL] : TOOLS;
 }
 
 const TOOLS: McpTool[] = [
@@ -158,6 +164,49 @@ const TOOLS: McpTool[] = [
     inputSchema: { type: "object", properties: { folder_id: { type: "string", description: "Only among what this folder holds." } } },
   },
 ];
+
+const GATHER_TOOL: McpTool = {
+  name: GATHER_FILES_TOOL,
+  description:
+    "Find what of the member's library belongs in a project's folder, by kinds of document: it answers at once from what you read before, whatever the names, and moves nothing. Use it when they ask to put in a project all that has to do with something — accounts, insurance, a tenancy — rather than browse the whole library. " +
+    "A folder nearly all of whose documents are of those kinds comes as one, to be moved as it is; the others come one by one. Tell the member what you propose, folder by folder, with what else a folder holds and how much of it is not read, and wait for their yes; then do it with arrange_files: one move per line of this list the member agreed to, with the id given there, and nothing else. A folder takes along all below it, in the order the member gave it: never move its subfolders or files as well. " +
+    "They have the same list, to tick and move themselves, in the app: the project's page → Folder. With `make_folder`, a project without a folder is given one that bears its name: only when the member asked for it.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      project: { type: "string", description: "The project's name; without it, the one this conversation is in." },
+      kinds: { type: "array", items: { type: "string", enum: KINDS }, description: `The kinds of document that belong there. For accounts: ${[...ACCOUNTING_KINDS].join(", ")}. Without it, the kinds last chosen.` },
+      make_folder: { type: "boolean" },
+    },
+  },
+};
+
+async function gatherFor(memberId: string, provider: string, input: any, here?: string | null): Promise<FileToolOutcome> {
+  const mine = db.query(`SELECT id, name FROM projects WHERE member_id = ? AND state = 'active' ORDER BY name`).all(memberId) as { id: string; name: string }[];
+  const asked = fold(String(input?.project ?? "").trim());
+  const p = asked ? mine.find((x) => fold(x.name) === asked) ?? (() => { const near = mine.filter((x) => fold(x.name).includes(asked)); return near.length === 1 ? near[0] : undefined; })() : mine.find((x) => x.id === here);
+  if (!p) return { text: `Say which project with \`project\`. The member's projects: ${mine.map((x) => `"${x.name}"`).join(", ")}. A new one is made by the member, in the app: Projects → New project.`, isError: true };
+  if (Array.isArray(input?.kinds)) chooseKinds(memberId, p.id, input.kinds);
+  let g = (await gather(memberId, p.id))!;
+  if (!g.folder && input?.make_folder === true && setProjectFolder(memberId, p.id, "new") !== "ok") return { text: "The folder could not be made.", isError: true };
+  // Less what may not go to this provider.
+  const { items } = visible(memberId, provider);
+  g = (await gather(memberId, p.id, (id) => items.has(id)))!;
+  if (!g.reading) return { text: "The member has not turned on the reading of their documents (Settings → Library → Maurice reads your documents): you do not know what they are. Say so; browse_files still shows the names.", isError: true };
+  const to = g.folder ? `The folder of "${p.name}": "${[...g.folder.path, g.folder.name].join(" / ")}" — ${g.folder.id}, ${g.folder.files} file(s)${g.folder.shared_with.length ? `; SHARED with ${g.folder.shared_with.join(", ")}, who will see all that goes in: say so` : ""}.`
+    : `"${p.name}" has no folder yet: offer to make it, and on their yes call this again with make_folder: true.`;
+  const on = g.kinds.filter((k) => k.on);
+  if (!on.length) return { text: `${to}\nNo kind of document was chosen. Found outside it: ${g.kinds.map((k) => `${k.kind} ${k.count}`).join(", ") || "nothing read yet"}.`, isError: false };
+  const lines = g.items.slice(0, MAX_LISTED).map((x) => {
+    const where = x.path.length ? ` — in ${x.path.join(" / ")}` : "", marks = `${x.copy ? " [spare copy: leave it]" : ""}${x.skipped ? " [left aside by the member]" : ""}`;
+    if (x.is === "file") return `${x.name} — ${x.id}${where} → ${x.what}${marks}`;
+    return `[folder] ${x.name} — ${x.id}${where}: ${x.files} file(s), ${x.matching} of these kinds${x.others.length ? `; also ${x.others.slice(0, 6).map((o) => `${o.name} ${o.count}`).join(", ")}` : ""}${x.unread ? `; ${x.unread} not read` : ""}${marks}`;
+  });
+  return {
+    text: `${to}\nKinds: ${on.map((k) => k.kind).join(", ")}.\n${lines.length ? wrapThirdParty(lines.join("\n"), "FILES") : "Nothing of these kinds is left outside it."}${g.items.length > lines.length ? `\n… and ${g.items.length - lines.length} more, which the member sees in the app.` : ""}\nNothing was moved. Once the member agrees: one move per line above, a folder as it is with all below it.`,
+    isError: false,
+  };
+}
 
 export const FILE_TOOLS_NOTICE =
   `\n\n## Files\nIn every turn you can look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files), and hand one over (show_file). What a file is shows after its name in browse_files when you have read it before, and often in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and tell them they need only ask to have it undone. When they ask for a document, find it (browse_files with a query), hand it over (show_file), and say in which folder it is. Report what the tool's answer says was done, not what you meant to do. Before you state an amount, a date or whether something was paid, read the document again with read_file, in this very turn, even if you read it earlier in the conversation. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
@@ -399,8 +448,8 @@ async function arrange(memberId: string, provider: string, input: any): Promise<
         batch.push({ did: "made", kind: "folder", id: f.id });
         if (s.as) made.set(String(s.as).trim(), f.id);
         done++;
-        const f = items.get(at!)!, up = pathOf(items, f);
-        return say(`folder "${f.name}" ${fresh ? "made" : "was there already"}, ${up ? `in "${up}"` : "at the top of the library"} — ${f.id}`);
+        const f = items.get(at!)!, up = pathOf(items, f), project = adoptFolder(memberId, at!);
+        return say(`folder "${f.name}" ${fresh ? "made" : "was there already"}, ${up ? `in "${up}"` : "at the top of the library"} — ${f.id}${project ? `; it is now the folder of the project "${project}"` : ""}`);
       }
       /** Those who saw an item where it was and no longer do. */
       const lost = (was: string[], x: Item) => {
@@ -532,12 +581,14 @@ async function arrange(memberId: string, provider: string, input: any): Promise<
 }
 
 /** Run one of them for the member whose turn it is. */
-export async function runFileTool(name: string, input: any, ctx: { memberId?: string | null; provider: string; alone: boolean }): Promise<FileToolOutcome> {
+export async function runFileTool(name: string, input: any, ctx: { memberId?: string | null; provider: string; alone: boolean; turn?: object; project?: string | null }): Promise<FileToolOutcome> {
   if (!ctx.memberId || !ctx.alone) return { text: `Tool ${name} is unavailable.`, isError: true };
   await upToDate(ownersSeenBy(ctx.memberId));
   try {
     if (name === BROWSE_FILES_TOOL) return browse(ctx.memberId, ctx.provider, input);
     if (name === READ_FILE_TOOL) return await read(ctx.memberId, ctx.provider, input);
+    if (name === SHOW_FILE_TOOL) return show(ctx.memberId, ctx.provider, input);
+    if (name === GATHER_FILES_TOOL) return await gatherFor(ctx.memberId, ctx.provider, input, ctx.project);
     if (name === DUPLICATE_FILES_TOOL) return await duplicates(ctx.memberId, ctx.provider, input);
     return await arrange(ctx.memberId, ctx.provider, input);
   } catch (e) {

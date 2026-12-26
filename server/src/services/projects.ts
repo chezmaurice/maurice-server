@@ -1,4 +1,5 @@
 import db from "../db";
+import { projectFolder, type ProjectFolder } from "./projectFiles";
 import { countParticipants } from "./conversations";
 import { budgetOf, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
@@ -28,6 +29,7 @@ interface ProjectRow {
   goal: string;
   instructions: string;
   context_json: string;
+  folder_id: string | null;
   state: ProjectState;
   created_at: string;
   updated_at: string;
@@ -44,6 +46,8 @@ export interface Project {
   /** the documents, as composer items (the client draws them as chips) */
   context: SpecItem[];
   weight: number;
+  /** its place in the member's library (services/projectFiles.ts) */
+  folder: ProjectFolder | null;
   conversations: number;
   last_activity: string | null;
   created_at: string;
@@ -85,6 +89,7 @@ function toProject(row: ProjectRow): Project {
   return {
     id: row.id, name: row.name, goal: row.goal, instructions: row.instructions, state: row.state,
     context: items, weight: budgetOf(items).total,
+    folder: projectFolder(row.member_id, row.folder_id),
     conversations: use.n, last_activity: use.last,
     created_at: row.created_at, updated_at: row.updated_at, ended_at: row.ended_at,
   };
@@ -221,6 +226,9 @@ export function projectPromptSection(p: Project): string {
   const parts = [`\n\n## The project "${p.name}"\nThis conversation is part of a project of the member's${p.state === "done" ? ", which they have marked as finished" : ""}. Keep its result in mind and help it move forward.`];
   if (p.goal) parts.push(`The result they want: ${p.goal}`);
   if (p.instructions) parts.push(`Their instructions for this project, which take precedence over your general defaults:\n\n${p.instructions}`);
+  parts.push(p.folder
+    ? `The project has a folder of its own in the member's library: "${[...p.folder.path, p.folder.name].join(" / ")}" — ${p.folder.id}, ${p.folder.files} file(s)${p.folder.shared_with.length ? `, shared with ${p.folder.shared_with.join(", ")}` : ""}. Look there first for its documents, and put there what they ask you to file for it.`
+    : `The project has no folder in the member's library yet.`);
   return parts.join("\n\n");
 }
 

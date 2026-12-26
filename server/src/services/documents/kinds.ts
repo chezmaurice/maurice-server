@@ -36,6 +36,11 @@ const NAMES = {
 } as const;
 export type Kind = keyof typeof NAMES;
 export const KINDS = Object.keys(NAMES) as Kind[];
+/** Those that accounts are made of. */
+export const ACCOUNTING_KINDS: ReadonlySet<Kind> = new Set([
+  "invoice", "credit_note", "receipt", "quote", "order", "payment_notice", "bank_statement", "payment_list",
+  "payslip", "payroll_statement", "timesheet", "accounting_report", "tax",
+]);
 const LOCALES = ["en", "fr", "nl", "de", "es", "it", "pt"];
 
 export const isKind = (v: unknown): v is Kind => typeof v === "string" && Object.hasOwn(NAMES, v);

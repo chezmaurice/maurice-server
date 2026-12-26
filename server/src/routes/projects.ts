@@ -4,6 +4,9 @@ import {
   createProject, deleteProject, getProject, isProjectState, listProjects,
   projectConversations, updateProject, type ProjectInput,
 } from "../services/projects";
+import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
+import { DiskRefused, LibraryUnavailable } from "../services/files";
+import { upToDate } from "../services/libraryWatch";
 
 // The member's projects (services/projects.ts). Private to whoever made them:
 // anyone else gets the 404 of an id that does not exist. Filing a conversation
@@ -57,6 +60,46 @@ projects.patch("/:id", async (c) => {
   if (!res) return c.json({ error: "Not found" }, 404);
   if ("errors" in res) return c.json({ error: "invalid context", details: res.errors }, 400);
   return c.json(res);
+});
+
+// Its folder: `"new"` for one that bears its name, the id of one the member
+// has, or null for none.
+projects.put("/:id/folder", async (c) => {
+  const folder = ((await c.req.json().catch(() => null)) ?? {}).folder;
+  if (folder !== null && typeof folder !== "string") return c.json({ error: "folder must be an id, \"new\" or null" }, 400);
+  await upToDate([c.get("userId")]);
+  const id = c.req.param("id"), did = setProjectFolder(c.get("userId"), id, folder);
+  if (did === "not_found") return c.json({ error: "Not found" }, 404);
+  if (did === "refused") return c.json({ error: "not a folder a project can have" }, 409);
+  return c.json(getProject(id, c.get("userId")));
+});
+
+// What of the library belongs there, by the kinds of document chosen.
+projects.get("/:id/gather", async (c) => {
+  await upToDate([c.get("userId")]);
+  const g = await gather(c.get("userId"), c.req.param("id"));
+  return g ? c.json(g) : c.json({ error: "Not found" }, 404);
+});
+projects.put("/:id/gather", async (c) => {
+  const kinds = ((await c.req.json().catch(() => null)) ?? {}).kinds;
+  if (!Array.isArray(kinds)) return c.json({ error: "kinds must be a list" }, 400);
+  if (!chooseKinds(c.get("userId"), c.req.param("id"), kinds)) return c.json({ error: "Not found" }, 404);
+  return c.json(await gather(c.get("userId"), c.req.param("id")));
+});
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+projects.post("/:id/gather/move", async (c) => {
+  const body = (await c.req.json().catch(() => null)) ?? {};
+  await upToDate([c.get("userId")]);
+  const r = await moveGathered(c.get("userId"), c.req.param("id"), ids(body.items), ids(body.skip));
+  if (r === "not_found") return c.json({ error: "Not found" }, 404);
+  if (r === "no_folder") return c.json({ error: "no_folder" }, 409);
+  return c.json(r);
+});
+
+projects.onError((e, c) => {
+  if (e instanceof LibraryUnavailable) return c.json({ error: "library_unavailable" }, 503);
+  if (e instanceof DiskRefused) return c.json({ error: "disk_refused" }, 409);
+  throw e;
 });
 
 projects.delete("/:id", (c) =>

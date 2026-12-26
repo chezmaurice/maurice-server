@@ -103,6 +103,25 @@ carry a Finder tag, those in doubt excepted ("Spare copy", in the member's langu
 as it no longer holds; the member's own tags are left alone, and a tag they take
 off is not put back.
 
+## A project's folder
+
+`server/src/services/projectFiles.ts`. `/api/projects` rows carry `folder`: null, or
+`{id, name, path, files, shared_with, place}`.
+
+- `PUT /api/projects/:id/folder` `{folder}`: `"new"` for one that bears the project's
+  name at the top of the library (the one there already, if there is), a folder's id,
+  or null. `409` for one a project cannot have: another project's, another member's.
+- `GET /api/projects/:id/gather` → `{folder, reading, kinds, items}`: what is outside it
+  and of the kinds chosen (`documents/kinds.ts`), by the cards of what has been read. A
+  folder is proposed whole when at least 80 % of what is read in it belongs, and half of
+  it is read. Folders closed to Maurice, attachments and other projects' folders are left
+  out, and a folder that holds one is not proposed whole. `PUT` with `{kinds}` chooses.
+- `POST /api/projects/:id/gather/move` `{items, skip}` → `{moved, files, left, batch}`.
+  Only what the list holds now is moved; `skip` is remembered; `batch` is undone like any
+  arrangement. `409 no_folder` when there is none.
+
+In a conversation, `gather_for_project` gives Maurice the same list and moves nothing.
+
 ## Attachments
 
 What is attached to a conversation is kept apart from what a member files

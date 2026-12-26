@@ -789,7 +789,7 @@ export async function executeTool(
       // The member's files (services/fileTools.ts): alone with Maurice only,
       // with the member's own rights, checked again there.
       if (isFileTool(name)) {
-        return await runFileTool(name, input || {}, { memberId: ctx.memberId, provider: ctx.provider, alone: countParticipants(ctx.conversationId) === 1, turn: ctx.searches });
+        return await runFileTool(name, input || {}, { memberId: ctx.memberId, provider: ctx.provider, alone: countParticipants(ctx.conversationId) === 1, turn: ctx.searches, project: ctx.memberId ? projectForTurn(ctx.memberId, ctx.conversationId)?.id : null });
       }
       // A small lasting fact about the member, proposed for their approval
       // (services/lifeFacts.ts). The count is the turn's, not the day's: a

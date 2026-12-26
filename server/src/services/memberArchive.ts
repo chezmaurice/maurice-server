@@ -667,7 +667,7 @@ export async function importMember(archivePath: string, memberId: string): Promi
 
       for (const name of ["life_facts", "domain_briefs", "domain_proposals", "domain_mail", "domain_articles", "domain_seen", "projects", "project_conversations", "mail_sender_rules"]) {
         for (const row of table(name)) {
-          if (insert(db, name, { ...row, member_id: memberId })) report.rows++;
+          if (insert(db, name, { ...row, member_id: memberId, ...(name === "projects" ? { folder_id: myFolder(row.folder_id) } : {}) })) report.rows++;
           else report.skipped++;
         }
       }
