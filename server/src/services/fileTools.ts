@@ -87,7 +87,7 @@ const TOOLS: McpTool[] = [
     name: BROWSE_FILES_TOOL,
     description:
       "List the member's files and folders — their own, and those other members share with them — as a tree with each item's id, size and date. " +
-      "Give `query` to find items by name and, for the documents you have read before, by what they are: their type, the people and firms in them, their matter, their words. Try a synonym when nothing fits. `folder_id` shows one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). A document you have read before is followed by what it is: → type · title · date. " +
+      "Give `query` to find items by name and, for the documents you have read before, by what they are: their type, the people and firms in them, their matter, their words. Try a synonym when nothing fits. `folder_id` shows one folder only; with neither, the whole library, in parts when it is long (ask again with `from`). A document you have read before is followed by what it is: → type · title · its date · the period it covers. " +
       "Before arranging a large library, start with `overview: true`: how many files of which types and years, and what each folder holds, without the list of files.",
     inputSchema: {
       type: "object",
@@ -217,7 +217,7 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
   };
   if (words.length) {
     const inside = (x: Item) => !within || pathIds(items, x).includes(within);
-    const card = (x: Item, r = readingOf(x.id)) => (r && !isClosed(x.id, closed) ? `\n    ${[r.type, r.title, r.date].filter(Boolean).join(" · ")}${r.about ? ` — ${r.about}` : ""}` : "");
+    const card = (x: Item, r = readingOf(x.id)) => (r && !closed.has(x.up ?? "") ? `\n    ${[r.type, r.title, r.date, r.period && `covers ${r.period}`].filter(Boolean).join(" · ")}${r.about ? ` — ${r.about}` : ""}` : "");
     const found = [...items.values()].filter((i) => inside(i) && words.every((w) => fold(i.name).includes(w))).sort(order);
     const seen = new Set(found.map((x) => x.id));
     const readable = new Set([...items.values()].filter((x) => x.kind === "file" && !seen.has(x.id) && inside(x) && !isClosed(x.id, closed)).map((x) => x.id));

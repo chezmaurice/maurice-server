@@ -120,6 +120,18 @@ only on that member's own yes to it; Maurice is told that something is withheld.
 (`provider` null: no model here can read, offer nothing); `PUT /reading {on}`,
 `409 consent_needed` when the member has not agreed to the provider. Off by
 default; off again, everything kept is forgotten. At most 500 documents a day
-per member; `MAURICE_FILES_READ_A_DAY` sets another figure. `PUT /folder/:id/private
+per member; `MAURICE_FILES_READ_A_DAY` sets another figure. A card holds a `kind` from a
+fixed list (`documents/kinds.ts`), named in the member's language, the document's
+date and the period it covers. When cards are written otherwise (`READER`), they
+are written anew from the text kept.
+
+**Accounts.** Off by default, and for one folder with all below it: `PUT
+/folder/:id/accounting {on}`, the owner's; `409 reading_off` when Maurice does not
+read the library. The figures of the invoices, credit notes and receipts there
+are then drawn from the text kept (`documents/invoices.ts`) and read at `GET
+/folder/:id/invoices` → `{on, waiting, invoices}`, amounts in cents. The program
+adds them up, looks for each in the text and checks the account number; what does
+not hold is in `problems` (`missing:…`, `sum:…`, `not_in_text:…`, `iban`,
+`due_before_date`, `duplicate`, `unread`), never corrected. No app shows them yet. `PUT /folder/:id/private
 {private}`, the owner's: Maurice then knows the names below it and nothing
 else. Folders carry `private` (0 or 1). See `server/src/services/documents/`.

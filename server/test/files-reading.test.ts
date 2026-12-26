@@ -127,6 +127,36 @@ describe("reading the library", () => {
     } finally { delete process.env.MAURICE_FILES_READ_A_DAY; }
   });
 
+  test("a kind of the fixed list is named the same way in the member's language, and the period is kept", async () => {
+    const p = R.parseCard(JSON.stringify({ ...STATUTES, kind: "payslip", type: "bulletin de salaire", period: "2025-03", date: null }), "fr")!;
+    expect([p.kind, p.type, p.period, p.date]).toEqual(["payslip", "fiche de paie", "2025-03", null]);
+    const other = R.parseCard(JSON.stringify({ ...STATUTES, kind: "constructor", period: "last spring" }), "fr")!;
+    expect([other.kind, other.type, other.period]).toEqual(["", "statuts", null]);
+    lib.saveFile(ADA, null, "a.txt", b("x"));
+    says({ ...STATUTES, kind: "invoice", type: "bill", date: null, period: "2025-Q1" });
+    await on();
+    expect((await tool(ADA, "browse_files", {})).text).toMatch(/→ (invoice|facture) · Statuts de Duval SRL · covers 2025-Q1/);
+  });
+
+  test("a card of an earlier reader is written anew from the text kept, and stays if that fails", async () => {
+    const f = lib.saveFile(ADA, null, "scan.pdf", await scan(5))!;
+    says(STATUTES, "INVOICE 42, issued to someone, water, 88,20 euros");
+    await on();
+    const older = () => db.run(`UPDATE file_readings SET reader = 1, read_at = datetime('now', '-2 hours')`);
+    const pictures = sent.filter((r) => r.images).length;
+    older(); says("not a card");
+    await R.readWaiting();
+    expect(R.readingOf(f.id)!.title).toBe("Statuts de Duval SRL");
+    older(); says({ ...STATUTES, kind: "invoice", title: "Eau" });
+    await R.readWaiting();
+    expect(R.readingOf(f.id)).toMatchObject({ kind: "invoice", title: "Eau", pages: 5, pages_read: 3 });
+    expect(R.readingOf(f.id)!.text).toContain("INVOICE 42");
+    expect(sent.filter((r) => r.images).length).toBe(pictures);
+    const n = sent.length;
+    await R.readWaiting();
+    expect(sent.length).toBe(n);
+  });
+
   test("a folder's list says what each document read is, but not in a closed folder nor once its content has changed", async () => {
     const box = lib.createFolder(ADA, null, "Vrac")!.id, shut = lib.createFolder(ADA, null, "Santé")!.id;
     const f = lib.saveFile(ADA, box, "scan0042.txt", b("Les soussignés constituent une société"))!;
