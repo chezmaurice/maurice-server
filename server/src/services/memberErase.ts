@@ -518,9 +518,9 @@ export function scrubSnapshots(memberId: string, scope: EraseScope, dir = join(g
   const mail = `mail-${basename(mailStorePath(memberId), ".db")}-`;
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".db.gz"))) {
     const file = join(dir, f);
-    // A snapshot of their mail store is theirs whole.
-    if (f.startsWith(mail)) { rm(file); out.removed++; continue; }
-    if (f.startsWith("mail-")) continue;
+    // A snapshot of their mail store is theirs whole, and those of their projects.
+    if (f.startsWith(mail) || f.startsWith(`project-${memberId}-`)) { rm(file); out.removed++; continue; }
+    if (f.startsWith("mail-") || f.startsWith("project-")) continue;
     const tmp = join(dir, `.scrub-${process.pid}-${f.slice(0, -3)}`);
     const compact = `${tmp}.vacuum`;
     try {

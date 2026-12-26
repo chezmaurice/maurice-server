@@ -128,7 +128,7 @@ Both `context_json` and `spec_json` store the **resolved set frozen at save time
 
 ## Projects and themes over time (25 December 2026, home only)
 
-- `projects` — `member_id`, `name`, `goal`, `instructions`, `context_json` (composer items), `state` (`proposed`, `active`, `done`, `dismissed`), `ended_at`, `folder_id` (its folder in the library, or null), `gather_json` (the kinds of document looked for, and what was left aside). `project_conversations` files a member's conversation in one project at most.
+- `projects` — `member_id`, `name`, `goal`, `instructions`, `context_json` (composer items), `state` (`proposed`, `active`, `done`, `dismissed`), `ended_at`, `folder_id` (its folder in the library, or null), `gather_json` (the kinds of document looked for, and what was left aside), `produced_id` (the folder its actions write files in). What a project's actions keep is in no table here but in a database of its own, `<app dir>/projects/<member>/<project>.db` ([[maurice-files]]). `project_conversations` files a member's conversation in one project at most.
 - `theme_nodes` — the groups of the themes-over-time view: a theme, or a sub-theme under its `parent_id`; `ended_at` when a later look no longer finds it. `theme_places` — which node each item (conversation, mail thread, article, book) belongs to, its date, and its place on the common map. `theme_runs` — one row per look: when, how much moved, when the next is due, and what Maurice said of it (`told_at`, `told_json`).
 - No vector is stored in these tables, and all of them leave with the member's export and erasure.
 

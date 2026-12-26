@@ -134,8 +134,8 @@
   customElements.define("mc-field", class extends Part {
     static css = `
       :host{flex:1 1 160px;min-width:0;margin:0 0 10px}label{display:block}label.check{display:flex;gap:8px;align-items:center}
-      input,select,textarea{font:inherit;font-size:16px;color:inherit;width:100%;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));background:var(--color-background-primary,Canvas)}
-      textarea{min-height:76px;resize:vertical}input[type=checkbox]{width:auto;margin:0}`;
+      input,select,textarea{box-sizing:border-box;min-width:0;max-width:100%;min-height:38px;-webkit-appearance:none;appearance:none;font:inherit;font-size:16px;color:inherit;width:100%;margin-top:3px;padding:7px 9px;border-radius:8px;border:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));background:var(--color-background-primary,Canvas)}
+      textarea{min-height:76px;resize:vertical}input[type=checkbox]{-webkit-appearance:auto;appearance:auto;width:auto;min-height:0;margin:0}input::-webkit-date-and-time-value{text-align:left}`;
     #held;
     /** Text, a number, cents, AAAA-MM-JJ, or true and false; null when there is nothing. */
     get current() { return this.#held ?? null; }
@@ -168,14 +168,14 @@
       .more{margin-top:8px;padding:5px 11px;border-radius:14px;font-size:13px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}
       @container (max-width:540px){
         thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}table,tbody{display:block}
-        tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
+        td[data-label]::before{content:attr(data-label) " : "}tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
         td,td.right{border:0;padding:0;grid-column:1/3;overflow-wrap:anywhere;font-size:13px;color:var(--color-text-secondary,GrayText)}td:empty,td:has(>span:empty){display:none}
         td.lead{grid-column:1;grid-row:1;font-size:15px;color:inherit}td.sum{grid-column:2;grid-row:1;font-size:15px;color:inherit}td.right:not(.sum){text-align:left}}`;
     #shown = 0;
     set value(v) { this.#shown = 0; super.value = v; }
     get value() { return super.value; }
     parts(v) {
-      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], first = v.first || 8, out = [];
+      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], first = v.first || 8, dates = columns.filter((c) => c.type === "date").length, out = [];
       const lead = columns.findIndex((c) => !c.type || c.type === "text"), sum = columns.findIndex((c) => c.type === "money" || c.type === "number");
       const cls = (c, i) => [c.type === "money" || c.type === "number" ? "right" : c.type === "date" ? "date" : "", i === lead ? "lead" : i === sum ? "sum" : ""].join(" ").trim();
       if (v.title) out.push(el("h3", "", v.title));
@@ -183,7 +183,7 @@
       const table = el("table"), tr = el("tr"), body = el("tbody"), thead = el("thead"), upTo = Math.max(first, this.#shown);
       columns.forEach((c, i) => { const h = el("th", cls(c, i), c.label); h.scope = "col"; tr.append(h); });
       thead.append(tr); table.append(thead, body);
-      for (const r of rows.slice(0, upTo)) { const t = el("tr"); columns.forEach((c, i) => { const d = el("td", cls(c, i)); d.append(cell(r[c.key], c)); t.append(d); }); body.append(t); }
+      for (const r of rows.slice(0, upTo)) { const t = el("tr"); columns.forEach((c, i) => { const d = el("td", cls(c, i)); if (dates > 1 && c.type === "date") d.dataset.label = c.label || ""; d.append(cell(r[c.key], c)); t.append(d); }); body.append(t); }
       out.push(table);
       if (rows.length > upTo) { const b = el("button", "more", words()[0].replace("{n}", Math.min(25, rows.length - upTo))); b.type = "button"; b.onclick = () => { this.#shown = upTo + 25; this.draw(); }; out.push(b); }
       return out;
@@ -191,7 +191,7 @@
   });
 
   addEventListener("DOMContentLoaded", () => {
-    const s = el("style", "", "html,body{margin:0;background:transparent}body{padding:2px;font:15px/1.4 -apple-system,system-ui,sans-serif;color:var(--color-text-primary,CanvasText)}");
+    const s = el("style", "", "html,body{margin:0;background:transparent}body{padding:2px;font:15px/1.4 -apple-system,system-ui,sans-serif;color:var(--color-text-primary,CanvasText)}mc-row:has(mc-field)>mc-button{margin-top:23px}");
     document.head.prepend(s);
     let was = 0;
     new ResizeObserver(() => { const h = Math.ceil(document.documentElement.getBoundingClientRect().height); if (h !== was) { was = h; post({ method: "ui/notifications/size-changed", params: { width: document.documentElement.clientWidth, height: h } }); } }).observe(document.documentElement);
