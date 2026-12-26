@@ -53,8 +53,15 @@
     if (type === "number" && Number.isFinite(v)) return new Intl.NumberFormat(locale).format(v);
     return type === "date" ? day(v) : String(v);
   }
-  const MARK = { good: "✓", warn: "!", bad: "✕" };
-  const status = (v) => { const s = typeof v === "object" && v ? v : { text: v }; const e = el("span", `status ${MARK[s.tone] ? s.tone : ""}`); if (MARK[s.tone]) { const m = el("span", "mark", MARK[s.tone]); m.setAttribute("aria-hidden", "true"); e.append(m); } e.append(el("span", "", s.text)); return e; };
+  // Drawn, not written: the fonts of a view do not all have the signs.
+  const MARK = { good: "M2 7.5 5.5 11 12 3.5", warn: "M7 1.5V8.5M7 11.7V12", bad: "M3 3 11 11M11 3 3 11" };
+  function mark(tone) {
+    const at = (tag, o) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in o) e.setAttribute(k, o[k]); return e; };
+    const g = at("svg", { viewBox: "0 0 14 14", class: "mark", "aria-hidden": "true" });
+    g.append(at("path", { d: MARK[tone], fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    return g;
+  }
+  const status = (v) => { const s = typeof v === "object" && v ? v : { text: v }; const e = el("span", `status ${MARK[s.tone] ? s.tone : ""}`); if (MARK[s.tone]) e.append(mark(s.tone)); e.append(el("span", "", s.text)); return e; };
   function piece(d) {
     const b = el("button", "piece", d.title || words()[2]);
     b.type = "button";
@@ -71,8 +78,8 @@
     *{box-sizing:border-box}.soft{color:var(--color-text-secondary,GrayText);font-size:13px}
     button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
     :focus-visible{outline:2px solid var(--color-text-info,Highlight);outline-offset:2px;border-radius:4px}
-    .piece{color:var(--color-text-info,LinkText);overflow-wrap:anywhere;display:block;padding:2px 0}.piece:hover{text-decoration:underline}.piece:disabled{opacity:.5}
-    .status{display:inline-flex;gap:5px;align-items:baseline}.mark{font-weight:700}.good .mark{color:var(--color-text-success,#1a7f45)}.warn .mark{color:var(--color-text-warning,#a65f00)}.bad .mark{color:var(--color-text-danger,#b3382c)}`;
+    .piece{color:var(--color-text-info,LinkText);overflow-wrap:anywhere;display:block;padding:2px 0}@media(hover:hover){.piece:hover{text-decoration:underline}}.piece:disabled{opacity:.5}
+    .status{display:inline-flex;gap:5px;align-items:baseline}.mark{flex:none;width:.72em;height:.72em}.good .mark{color:var(--color-text-success,#1a7f45)}.warn .mark{color:var(--color-text-warning,#a65f00)}.bad .mark{color:var(--color-text-danger,#b3382c)}`;
   class Part extends HTMLElement {
     #value = null;
     constructor() { super(); this.attachShadow({ mode: "open" }); }
