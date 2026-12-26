@@ -122,6 +122,16 @@ off is not put back.
 
 In a conversation, `gather_for_project` gives Maurice the same list and moves nothing.
 
+- `GET /api/projects/:id` carries `screens: [{id, title}]`: the pages its folder gives it,
+  titled in the member's language. The one there is so far, `bank`, comes with the first
+  statement `documents/statements.ts` can read.
+- `GET /api/projects/:id/screens/bank?bg=&ink=&accent=` (colours as six hex digits) is a
+  whole HTML page, data included, whose policy allows no request. It is given no token. A
+  click on a document posts `{open: {id, pdf}}` to the message handler `maurice`; the app
+  fetches the file itself, with `as=pdf` when `pdf` is true.
+- `GET /api/files/:id/raw?as=pdf`: the PDF an electronic invoice (UBL) holds; the file
+  itself when it holds none.
+
 ## Attachments
 
 What is attached to a conversation is kept apart from what a member files

@@ -12,6 +12,8 @@ import { drawWaiting, invoicesOf, setAccounting } from "../services/documents/in
 import { forgetClosed, goOn, readingState, readWaiting, setReading } from "../services/documents/reading";
 import { fileResponse } from "../services/fileResponse";
 import { getUser, guestCanReach } from "../services/users";
+import { pdfInside } from "../services/documents/ubl";
+import { readFileSync } from "node:fs";
 
 // A member's library and what is shared of it (docs/files.md).
 const files = new Hono();
@@ -201,10 +203,15 @@ files.patch("/:id", async (c) => {
 files.delete("/:id", (c) => (deleteFile(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 
 // Raw bytes, for whoever may see the file. `?version=` for a former content,
-// `?download=1` to be offered it as a file.
+// `?download=1` to be offered it as a file, `?as=pdf` for the PDF an
+// electronic invoice holds, when it does.
 files.get("/:id/raw", (c) => {
   const f = openFile(c.get("userId"), c.req.param("id"), versionOf(c.req.query("version")));
-  return f ? fileResponse(f, c.req.query("download") === "1") : missing(c);
+  if (!f) return missing(c);
+  const download = c.req.query("download") === "1", inside = c.req.query("as") === "pdf" && /\.xml$/i.test(f.name) ? pdfInside(readFileSync(f.path, "utf8")) : null;
+  if (!inside) return fileResponse(f, download);
+  const shown = fileResponse({ ...f, name: f.name.replace(/\.xml$/i, ".pdf") }, download);
+  return new Response(new Uint8Array(inside), { headers: shown.headers });
 });
 
 export default files;
