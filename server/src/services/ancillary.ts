@@ -29,6 +29,7 @@ import db from "../db";
 import { getModel, ancillaryProviders, householdDefaultModel } from "./models";
 import { everyonesModel } from "./modelAccess";
 import { getHouseholdConfig, isOpenAIStyle, openaiStyleBaseUrl, openaiStyleKey } from "./claude";
+import { countAside, suspended } from "./spendGuard";
 import { tellAdmins } from "./providerAlert";
 import { openaiTurn, PROMPT_CACHE_KEY_PROVIDERS, type BillingErrorKind } from "./openaiChat";
 import { ollamaTurn } from "./ollama";
@@ -552,7 +553,12 @@ const REASONING_SWITCH: Record<string, Record<string, unknown>> = {
  *  Qwen: told not to reason, it answers a page of print with "[no text]"
  *  (same day, same pages) — so a request for no reasoning that comes with
  *  pictures is honoured for these only. */
-const READS_PICTURES_DIRECTLY = new Set(["scaleway:gemma-4-26b-a4b-it"]);
+const READS_PICTURES_DIRECTLY = new Set([
+  "scaleway:gemma-4-26b-a4b-it",
+  // 26 December 2026, nine photos of papers: read directly, eight in about a
+  // thousand tokens; reasoning first, seven ran past 6 000 without an answer.
+  "lyceum:deepseek/deepseek-v4.1-flash",
+]);
 
 /** What a request for no reasoning adds to the body, for the models that
  *  have a switch; undefined otherwise. Exported for tests. */
@@ -681,7 +687,7 @@ export class AncillaryError extends Error {
     public readonly status: number = 502,
     /** Set when the provider refused on billing grounds: an errand for the
      *  admin, never worth a retry. */
-    public readonly kind?: BillingErrorKind,
+    public readonly kind?: BillingErrorKind | "overspending",
   ) {
     super(message);
   }
@@ -700,9 +706,15 @@ function billingMessage(provider: string, kind: BillingErrorKind): string {
 /**
  * Run one ancillary request on the model the invocation resolves to, through
  * that model's provider. One prompt in, one text out — the ancillary functions
- * are single-turn and never use tools.
+ * are single-turn and never use tools. What it costs is watched (spendGuard.ts).
  */
 export async function ancillaryComplete(req: AncillaryRequest): Promise<AncillaryResult> {
+  if (suspended(req.invocation)) throw new AncillaryError(`"${req.invocation}" is suspended for a day: it spent unusually much within an hour`, 503, "overspending");
+  const result = await complete(req);
+  countAside(req.invocation, result.usage?.cost);
+  return result;
+}
+async function complete(req: AncillaryRequest): Promise<AncillaryResult> {
   const modelId = requestedModel(req);
   const model = getModel(modelId);
   // No provider is guessed for a model the household's list does not hold.
@@ -812,6 +824,7 @@ export async function ancillaryComplete(req: AncillaryRequest): Promise<Ancillar
       if (ev.type === "text") text += ev.text;
       else if (ev.type === "turn_end") {
         text = ev.content || text;
+        if (ev.cut) stop = "max_tokens";
         if (ev.usage) usage = usageOf(provider, modelId, ev.usage.prompt, ev.usage.completion, ev.usage.cached);
       }
       else if (ev.type === "error") {
@@ -823,7 +836,7 @@ export async function ancillaryComplete(req: AncillaryRequest): Promise<Ancillar
         throw new AncillaryError(`${provider} error: ${ev.message}`);
       }
     }
-    if (!text.trim()) stop = "other";
+    if (!text.trim() && stop === "end") stop = "other";
     return { text: text.trim(), model: modelId, provider, stop, usage };
   }
 

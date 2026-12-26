@@ -299,4 +299,24 @@ describe("reading the library", () => {
     await R.readWaiting();
     expect(R.readingState(ADA)).toMatchObject({ read: 5, waiting: 0, paused: null });
   });
+
+  test("work that costs too much is suspended, says so, and an admin lets it go on", async () => {
+    const G = await import("../src/services/spendGuard");
+    lib.saveFile(ADA, null, "a.txt", b("INVOICE 1, forty characters of text at the very least"));
+    says(STATUTES);
+    for (let i = 0; i < 3; i++) G.countAside("file_reading", 1);
+    try {
+      await on();
+      expect(R.readingState(ADA)).toMatchObject({ read: 0, waiting: 1, unread: 0, paused: "spending" });
+      R.goOn(); await R.readWaiting();
+      expect(R.readingState(ADA)).toMatchObject({ read: 1, waiting: 0, paused: null });
+    } finally { G.lift("file_reading"); }
+  });
+
+  test("a page the model only loops on is told unreadable, not kept", async () => {
+    lib.saveFile(ADA, null, "a.txt", b("INVOICE 1, forty characters of text at the very least"));
+    R.setReadingModel(async () => ({ text: "610000 | 1 997,97 ".repeat(50), model: "m", provider: "p", stop: "max_tokens", usage: null }));
+    await on();
+    expect(R.readingState(ADA)).toMatchObject({ read: 0, unread: 1 });
+  });
 });

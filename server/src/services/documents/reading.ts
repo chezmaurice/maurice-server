@@ -16,6 +16,7 @@ import db from "../../db";
 import { aiAllowed, providerInfo } from "../aiConsent";
 import { AncillaryError, ancillaryCompleteRetrying, ancillaryModel, type AncillaryRequest, type AncillaryResult } from "../ancillary";
 import { recordSpend, verdict } from "../budget";
+import { lift, suspended } from "../spendGuard";
 import { closedFolders, LibraryUnavailable, openFile } from "../files";
 import { userLocale } from "../i18n";
 import { ancillaryProviders, getModel } from "../models";
@@ -27,7 +28,9 @@ const INVOCATION = "file_reading";
 /** Moved when more can be read than before, or cards are written otherwise: what
  *  was given up on is tried again, and the cards are written anew from the text
  *  that was kept. */
-const READER = 2;
+const READER = 3;
+/** Cards written before this one are written anew. */
+const CARDS = 2;
 const AT_ONCE = 3;
 /** A member's documents read in a day: a folder of ten thousand photos takes its time. A household may set its own figure. */
 const aDay = (): number => Number(process.env.MAURICE_FILES_READ_A_DAY) || 500;
@@ -36,6 +39,8 @@ const FIRST_PAGES = 3;
 export const MAX_SCAN_PAGES = 40;
 const KEPT_TEXT = 400_000;
 const NO_TEXT = "[no text]";
+/** In place of a page the model could only loop on. */
+const UNREADABLE = "[unreadable]";
 
 export interface Card {
   /** In the fixed list, or "" when it is none of them; `type` is its name for the member. */
@@ -61,6 +66,9 @@ const provider = (): string | null => {
 /** Has a member agreed to the provider that reads pages and writes the cards? */
 export const mayRead = (memberId: string): boolean => { const to = provider(); return !!to && aiAllowed(memberId, to); };
 
+/** An admin says to go on after a suspension (spendGuard.ts). */
+export const goOn = (): void => { lift(INVOCATION); void readWaiting(); };
+
 export function setReading(memberId: string, on: boolean): "ok" | "consent" {
   if (!on) {
     db.run(`DELETE FROM library_reading WHERE member_id = ?`, [memberId]);
@@ -83,10 +91,10 @@ function waitingOf(ownerId: string): Waiting[] {
        FROM files f LEFT JOIN file_readings r ON r.file_id = f.id
       WHERE f.user_id = ?1 AND f.trashed_at IS NULL AND f.missing_at IS NULL AND f.storage = ''
         AND (r.file_id IS NULL OR r.version != f.version OR (r.status = 'skipped' AND r.reader < ?2)
-             OR (r.status = 'read' AND r.reader < ?2 AND r.tries < ?3 AND r.read_at < datetime('now', '-1 hour'))
+             OR (r.status = 'read' AND (r.reader < ?4 OR (r.reader < ?2 AND r.pages > 0 AND r.text = '')) AND r.tries < ?3 AND r.read_at < datetime('now', '-1 hour'))
              OR (r.status = 'failed' AND r.tries < ?3 AND r.read_at < datetime('now', '-1 hour')))
       ORDER BY f.kind = 'img', COALESCE(f.content_at, f.created_at) DESC`,
-  ).all(ownerId, READER, TRIES) as Waiting[];
+  ).all(ownerId, READER, TRIES, CARDS) as Waiting[];
   const to = provider();
   return rows.filter((f) => canExtract(f.name) && !(f.folder_id && closed.has(f.folder_id)) && addedMayGo(ownerId, f.content_by, to));
 }
@@ -101,13 +109,13 @@ export interface ReadingState {
   /** Those that could not be: damaged, locked, of pictures no one could make out. */
   unread: number;
   /** Why nothing is being read though something waits. */
-  paused: "budget" | "tomorrow" | "consent" | "credits" | null;
+  paused: "budget" | "tomorrow" | "consent" | "credits" | "spending" | null;
   provider: string | null;
 }
 export function readingState(memberId: string): ReadingState {
   const to = provider(), on = readingOn(memberId), waiting = on ? waitingOf(memberId).length : 0;
   const { n, un } = db.query(`SELECT COALESCE(sum(r.status = 'read'), 0) AS n, COALESCE(sum(r.status != 'read'), 0) AS un FROM file_readings r JOIN files f ON f.id = r.file_id WHERE f.user_id = ? AND f.trashed_at IS NULL`).get(memberId) as { n: number; un: number };
-  const paused = !waiting ? null : !mayRead(memberId) ? "consent" : !verdict(to, ancillaryModel(INVOCATION), 0, memberId).ok ? "budget" : refused ? "credits" : readToday(memberId) >= aDay() ? "tomorrow" : null;
+  const paused = !waiting ? null : !mayRead(memberId) ? "consent" : !verdict(to, ancillaryModel(INVOCATION), 0, memberId).ok ? "budget" : suspended(INVOCATION) ? "spending" : refused ? "credits" : readToday(memberId) >= aDay() ? "tomorrow" : null;
   return { on, read: n, waiting, unread: un, paused, provider: to && providerInfo(to).name };
 }
 
@@ -137,13 +145,16 @@ export async function askReader(ownerId: string, r: Omit<AncillaryRequest, "invo
   let a: AncillaryResult;
   try { a = await complete({ ...r, invocation: INVOCATION, memberId: ownerId, temperature: 0 }); } catch (e) {
     if (!(e instanceof AncillaryError && e.kind)) throw e;
-    refused = true;
+    refused = e.kind !== "overspending";
     throw new Stop(e.message);
   }
   refused = false;
   recordSpend(a.usage, ownerId, null, "files");
+  if (a.stop === "max_tokens") throw new Runaway("the answer had no end");
   return a.text;
 }
+/** The model wrote until it was stopped: what it wrote is worth nothing. */
+class Runaway extends Error {}
 /** The budget is spent, or the provider wants to be paid: not this document's failure. */
 class Stop extends Error {}
 /** Whether the provider refused the last request on billing grounds. What waits
@@ -167,7 +178,7 @@ export function parseCard(answer: string, locale = "en"): Card | null {
 async function transcribe(ownerId: string, pictures: string[], from: number): Promise<string> {
   const parts = await Promise.all(pictures.map(async (data, i) => {
     if (!data) return "";
-    const t = (await askReader(ownerId, { prompt: TRANSCRIBE, maxTokens: 4000, images: [{ mediaType: "image/jpeg", data }], reasoning: "none" })).trim();
+    const t = (await askReader(ownerId, { prompt: TRANSCRIBE, maxTokens: 4000, images: [{ mediaType: "image/jpeg", data }], reasoning: "none" }).catch((e) => { if (e instanceof Runaway) return UNREADABLE; throw e; })).trim();
     return !t || t === NO_TEXT ? "" : `## Page ${from + i + 1}\n\n${t}`;
   }));
   return parts.filter(Boolean).join("\n\n");
@@ -232,7 +243,7 @@ async function pass(): Promise<void> {
   // What has become private since is forgotten.
   for (const { member_id: owner } of db.query(`SELECT member_id FROM library_reading`).all() as { member_id: string }[]) {
     forgetClosed(owner);
-    if (!mayRead(owner)) continue;
+    if (!mayRead(owner) || suspended(INVOCATION)) continue;
     const list = waitingOf(owner).slice(0, Math.max(0, aDay() - readToday(owner)));
     let next = 0, stop = false, read = 0;
     await Promise.all(Array.from({ length: refused ? 1 : AT_ONCE }, async () => {

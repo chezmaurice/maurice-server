@@ -9,7 +9,7 @@ import { attachmentFolder, attachmentsView, isAttachment, noteAttachment } from 
 import { chooseCopy, copiesOf, refreshLabels, trashCopies } from "../services/copies";
 import { lookNow, ownersSeenBy, upToDate } from "../services/libraryWatch";
 import { drawWaiting, invoicesOf, setAccounting } from "../services/documents/invoices";
-import { forgetClosed, readingState, readWaiting, setReading } from "../services/documents/reading";
+import { forgetClosed, goOn, readingState, readWaiting, setReading } from "../services/documents/reading";
 import { fileResponse } from "../services/fileResponse";
 import { getUser, guestCanReach } from "../services/users";
 
@@ -86,6 +86,12 @@ files.put("/reading", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { on?: unknown };
   if (typeof body.on !== "boolean") return c.json({ error: "on: true or false" }, 400);
   if (setReading(c.get("userId"), body.on) === "consent") return c.json({ error: "The member has not agreed to this provider", code: "consent_needed" }, 409);
+  return c.json(readingState(c.get("userId")));
+});
+
+files.post("/reading/go-on", (c) => {
+  if (getUser(c.get("userId"))?.role !== "admin") return c.json({ error: "Only an admin can" }, 403);
+  goOn();
   return c.json(readingState(c.get("userId")));
 });
 

@@ -34,7 +34,7 @@ beforeEach(() => {
 afterAll(() => { R.setReadingModel(null); wipe(); });
 const b = (s: string) => Buffer.from(s);
 const passes = async () => { await R.readWaiting(); await R.readWaiting(); await I.drawWaiting(); await I.drawWaiting(); };
-const problems = (change: object, k = "invoice", text = TEXT) => I.problemsOf(I.parseFigures(JSON.stringify({ ...BILL, ...change }))!, text, k);
+const problems = (change: object, k = "invoice", text = TEXT) => I.problemsOf(I.parseFigures(JSON.stringify({ ...BILL, ...change }))![0]!, text, k);
 
 describe("what the program makes sure of", () => {
   test("a sound invoice has no problem", () => expect(problems({})).toEqual([]));
@@ -48,6 +48,35 @@ describe("what the program makes sure of", () => {
     expect(problems({ number: "", net: null, vat: null, vat_lines: [] }, "receipt")).toEqual([]);
     expect(problems({ date: "2026-02-31" })).toEqual(["missing:date"]);
     expect(problems({ total: "about 1500" })).toEqual(["missing:total"]);
+  });
+  test("taxes beside the net and the VAT are counted apart", () => {
+    const flight = TEXT.replace("1.500,40", "1.550,40") + "\nAutres taxes 50,00";
+    expect(problems({ total: "1550.40", other: "50.00" }, "invoice", flight)).toEqual([]);
+    expect(problems({ total: "1550.40" }, "invoice", flight)).toEqual(["sum:total"]);
+  });
+  test("a tax that is no VAT, and a date read the wrong way round", () => {
+    expect(problems({ net: "1000.00", vat: "500.40", vat_lines: [] }, "invoice", TEXT + " 1000,00 500,40")).toEqual(["vat_too_high"]);
+    const us = "Nord Info SRL 2026/0142 1.240,00 260,40 1.500,40 BE68 5390 0754 7034\nDate 03/01/26, 01/23/26";
+    expect(problems({ date: "2026-01-03" }, "invoice", us)).toEqual(["date_order"]);
+    expect(problems({ date: "2026-03-01" }, "invoice", us)).toEqual([]);
+    expect(problems({ date: "2026-01-03" }, "invoice", us.replace(", 01/23/26", ""))).toEqual([]);
+  });
+  test("invoices of one file whose dates do not follow their numbers", () => {
+    const of = (number: string, date: string) => I.parseFigures(JSON.stringify({ ...BILL, number, date }))![0]!;
+    const text = "Nord Info SRL 1.240,00 260,40 1.500,40 201707 05/03/17 201706 28 April 2017 201705 02/04/17";
+    expect(I.allProblems([of("201707", "2017-03-05"), of("201706", "2017-04-28")], text, "invoice").map((p) => p!.includes("date_order"))).toEqual([true, false]);
+    expect(I.allProblems([of("201707", "2017-05-03"), of("201706", "2017-04-28")], text, "invoice").map((p) => p!.includes("date_order"))).toEqual([false, false]);
+  });
+  test("a PDF is set out as on its page", async () => {
+    const { PDFDocument } = await import("pdf-lib");
+    const { laidOut } = await import("../src/services/documents/extract");
+    const pdf = await PDFDocument.create(), page = pdf.addPage([300, 300]), size = 10;
+    // Written as some programs do: the labels, then the amounts out of order.
+    [["Total HT", 20, 200], ["Total TVA", 20, 180], ["Autres taxes", 20, 160], ["566.00", 200, 200], ["329.95", 200, 160], ["0.00", 200, 180]]
+      .forEach(([s, x, y]) => page.drawText(s as string, { x: x as number, y: y as number, size }));
+    const at = path.join(mkdtempSync(path.join(tmpdir(), "maurice-laid-")), "a.pdf");
+    fs.writeFileSync(at, await pdf.save());
+    expect(await laidOut(at, "a.pdf")).toBe("Total HT  |  566.00\nTotal TVA  |  0.00\nAutres taxes  |  329.95");
   });
   test("an account number that is wrong or not on the document", () => {
     expect(problems({ iban: "BE68 5390 0754 7035" })).toEqual(["iban"]);
@@ -110,11 +139,31 @@ describe("in the folders accounts are kept in", () => {
     expect(kept()).toBe(0);
   });
 
+  test("a file that holds several invoices gives them all, each with its own problems", async () => {
+    const box = lib.createFolder(ADA, null, "Compta")!.id;
+    lib.saveFile(ADA, box, "a.txt", b(TEXT));
+    bill = { invoices: [BILL, { ...BILL, number: "2026/0143", total: "99.00" }] };
+    R.setReading(ADA, true); I.setAccounting(ADA, box, true); await passes();
+    expect(I.invoicesOf(ADA, box)!.invoices.map((i) => [i.number, i.place, i.among, i.problems])).toEqual([
+      ["2026/0142", 1, 2, []], ["2026/0143", 2, 2, ["sum:total", "not_in_text:total", "not_in_text:number"]]]);
+  });
+
+  test("a supplier that is suddenly paid on another account", async () => {
+    const box = lib.createFolder(ADA, null, "Compta")!.id;
+    lib.saveFile(ADA, box, "a.txt", b(TEXT));
+    bill = { invoices: [1, 2, 3, 4].map((n) => ({ ...BILL, number: `N${n}`, iban: n === 4 ? "GB82 WEST 1234 5698 7654 32" : BILL.iban })) };
+    R.setReading(ADA, true); I.setAccounting(ADA, box, true); await passes();
+    expect(I.invoicesOf(ADA, box)!.invoices.map((i) => i.problems.includes("other_account"))).toEqual([false, false, false, true]);
+  });
+
   test("the same invoice twice is told, and an answer that is no figures is not made up", async () => {
     const box = lib.createFolder(ADA, null, "Compta")!.id;
     lib.saveFile(ADA, box, "a.txt", b(TEXT)); lib.saveFile(ADA, box, "b.txt", b(TEXT + " "));
     R.setReading(ADA, true); I.setAccounting(ADA, box, true); await passes();
     expect(I.invoicesOf(ADA, box)!.invoices.map((i) => i.problems)).toEqual([["duplicate"], ["duplicate"]]);
+    bill = { invoices: [] };
+    lib.saveFile(ADA, lib.createFolder(ADA, box, "Ter")!.id, "d.txt", b(TEXT + "  ")); await passes();
+    expect(I.invoicesOf(ADA, box)!.invoices.filter((i) => i.problems.includes("no_figures"))).toHaveLength(1);
     bill = () => "sorry";
     const other = lib.createFolder(ADA, box, "Bis")!.id;
     lib.saveFile(ADA, other, "c.txt", b(TEXT)); await passes();

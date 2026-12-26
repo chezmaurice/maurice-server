@@ -24,7 +24,7 @@ export type OpenAITurnEvent =
    *  text itself stays private; the event only says the model is still at work,
    *  so the route can keep the client's connection alive and show an activity. */
   | { type: "thinking" }
-  | { type: "turn_end"; content: string; toolCalls: OpenAIToolCall[]; usage: OpenAIUsage | null }
+  | { type: "turn_end"; content: string; toolCalls: OpenAIToolCall[]; usage: OpenAIUsage | null; /** Stopped by the limit on its length. */ cut?: boolean }
   /** `kind` names the billing failures a household can actually act on, so the
    *  chat can answer in plain language instead of showing a raw status line. */
   | { type: "error"; message: string; kind?: BillingErrorKind };
@@ -202,6 +202,7 @@ export async function* openaiTurn(
   const decoder = new TextDecoder();
   let buffer = "";
   let content = "";
+  let cut = false;
   let usage: OpenAIUsage | null = null;
   const toolAcc: Record<number, { id: string; name: string; args: string }> = {};
 
@@ -227,7 +228,7 @@ export async function* openaiTurn(
       if (!t.startsWith("data:")) continue;
       const payload = t.slice(5).trim();
       if (payload === "[DONE]") {
-        yield { type: "turn_end", content, toolCalls: collect(toolAcc), usage };
+        yield { type: "turn_end", content, toolCalls: collect(toolAcc), usage, cut };
         return;
       }
       let chunk: any;
@@ -240,6 +241,7 @@ export async function* openaiTurn(
           cached: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
         };
       }
+      if (chunk.choices?.[0]?.finish_reason === "length") cut = true;
       const delta = chunk.choices?.[0]?.delta;
       if (!delta) continue;
       // Thinking models stream their reasoning before any `content` — as
@@ -261,7 +263,7 @@ export async function* openaiTurn(
       }
     }
   }
-  yield { type: "turn_end", content, toolCalls: collect(toolAcc), usage };
+  yield { type: "turn_end", content, toolCalls: collect(toolAcc), usage, cut };
   } finally {
     cleanup();
   }
