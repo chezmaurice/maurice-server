@@ -14,7 +14,7 @@
  */
 import db from "../../db";
 import { aiAllowed, providerInfo } from "../aiConsent";
-import { ancillaryCompleteRetrying, ancillaryModel, type AncillaryRequest, type AncillaryResult } from "../ancillary";
+import { AncillaryError, ancillaryCompleteRetrying, ancillaryModel, type AncillaryRequest, type AncillaryResult } from "../ancillary";
 import { recordSpend, verdict } from "../budget";
 import { closedFolders, LibraryUnavailable, openFile } from "../files";
 import { userLocale } from "../i18n";
@@ -101,13 +101,13 @@ export interface ReadingState {
   /** Those that could not be: damaged, locked, of pictures no one could make out. */
   unread: number;
   /** Why nothing is being read though something waits. */
-  paused: "budget" | "tomorrow" | "consent" | null;
+  paused: "budget" | "tomorrow" | "consent" | "credits" | null;
   provider: string | null;
 }
 export function readingState(memberId: string): ReadingState {
   const to = provider(), on = readingOn(memberId), waiting = on ? waitingOf(memberId).length : 0;
   const { n, un } = db.query(`SELECT COALESCE(sum(r.status = 'read'), 0) AS n, COALESCE(sum(r.status != 'read'), 0) AS un FROM file_readings r JOIN files f ON f.id = r.file_id WHERE f.user_id = ? AND f.trashed_at IS NULL`).get(memberId) as { n: number; un: number };
-  const paused = !waiting ? null : !mayRead(memberId) ? "consent" : !verdict(to, ancillaryModel(INVOCATION), 0, memberId).ok ? "budget" : readToday(memberId) >= aDay() ? "tomorrow" : null;
+  const paused = !waiting ? null : !mayRead(memberId) ? "consent" : !verdict(to, ancillaryModel(INVOCATION), 0, memberId).ok ? "budget" : refused ? "credits" : readToday(memberId) >= aDay() ? "tomorrow" : null;
   return { on, read: n, waiting, unread: un, paused, provider: to && providerInfo(to).name };
 }
 
@@ -134,12 +134,21 @@ const cardPrompt = (locale: string) =>
 export async function askReader(ownerId: string, r: Omit<AncillaryRequest, "invocation" | "memberId">): Promise<string> {
   const model = ancillaryModel(INVOCATION), v = verdict(getModel(model)?.provider ?? null, model, 0, ownerId);
   if (!v.ok) throw new Stop();
-  const a = await complete({ ...r, invocation: INVOCATION, memberId: ownerId, temperature: 0 });
+  let a: AncillaryResult;
+  try { a = await complete({ ...r, invocation: INVOCATION, memberId: ownerId, temperature: 0 }); } catch (e) {
+    if (!(e instanceof AncillaryError && e.kind)) throw e;
+    refused = true;
+    throw new Stop(e.message);
+  }
+  refused = false;
   recordSpend(a.usage, ownerId, null, "files");
   return a.text;
 }
-/** The budget is spent: not this document's failure. */
+/** The budget is spent, or the provider wants to be paid: not this document's failure. */
 class Stop extends Error {}
+/** Whether the provider refused the last request on billing grounds. What waits
+ *  goes on waiting; each pass asks again, once. */
+let refused = false;
 export const readerStopped = (e: unknown): boolean => e instanceof Stop;
 
 const PERIOD = /^\d{4}(-(0[1-9]|1[0-2]|Q[1-4])|-\d\d-\d\d\/\d{4}-\d\d-\d\d)?$/;
@@ -226,7 +235,7 @@ async function pass(): Promise<void> {
     if (!mayRead(owner)) continue;
     const list = waitingOf(owner).slice(0, Math.max(0, aDay() - readToday(owner)));
     let next = 0, stop = false, read = 0;
-    await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    await Promise.all(Array.from({ length: refused ? 1 : AT_ONCE }, async () => {
       while (!stop && next < list.length) {
         const f = list[next++]!;
         try { await readOne(f); read++; } catch (e) {

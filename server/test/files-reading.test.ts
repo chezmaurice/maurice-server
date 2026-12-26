@@ -18,7 +18,7 @@ const { extract } = await import("../src/services/documents/extract");
 const R = await import("../src/services/documents/reading");
 const { runFileTool } = await import("../src/services/fileTools");
 const { setConsent } = await import("../src/services/aiConsent");
-const { ancillaryModel } = await import("../src/services/ancillary");
+const { AncillaryError, ancillaryModel } = await import("../src/services/ancillary");
 const { getModel } = await import("../src/services/models");
 
 const ADA = "fr-ada", BEN = "fr-ben";
@@ -285,5 +285,18 @@ describe("reading the library", () => {
     says(STATUTES, "[no text]");
     await R.readWaiting();
     expect(R.readingOf(f.id)!.title).toBe("Statuts de Duval SRL");
+  });
+
+  test("a provider that wants to be paid is no document's failure: the reading waits, says so, and goes on by itself", async () => {
+    for (const n of [1, 2, 3, 4, 5]) lib.saveFile(ADA, null, `${n}.txt`, b(`INVOICE ${n}, forty characters of text at the very least`));
+    let asked = 0;
+    R.setReadingModel(async () => { asked++; throw new AncillaryError("The model provider says the household's credits have run out.", 402, "out_of_credits"); });
+    await on();
+    expect(asked).toBeLessThanOrEqual(4);
+    expect(db.query(`SELECT count(*) AS n FROM file_readings`).get()).toEqual({ n: 0 });
+    expect(R.readingState(ADA)).toMatchObject({ waiting: 5, unread: 0, paused: "credits" });
+    says(STATUTES);
+    await R.readWaiting();
+    expect(R.readingState(ADA)).toMatchObject({ read: 5, waiting: 0, paused: null });
   });
 });

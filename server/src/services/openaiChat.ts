@@ -55,7 +55,9 @@ export function billingErrorKind(detail: string): BillingErrorKind | undefined {
   if (/per minute|rate.?limit|slow down/i.test(detail)) return undefined;
   if (/payment[ _]fail/i.test(detail)) return "payment_failed";
   if (/no resource package|insufficient balance or/i.test(detail)) return "plan_or_credits";
-  if (/insufficient[ _]balance|insufficient_quota|exceeded your current quota|budget_exceeded|budget has been exceeded/i.test(detail)) return "out_of_credits";
+  // Lyceum's 402 `payment_required_error` (met 26 December 2026): "This
+  // organization is suspended due to a negative balance."
+  if (/insufficient[ _]balance|negative balance|payment_required|insufficient_quota|exceeded your current quota/i.test(detail)) return "out_of_credits";
   return undefined;
 }
 
@@ -98,6 +100,10 @@ export interface OpenAITurnOptions {
   /** The member's ⏹ Stop, or the request tearing down: aborts the provider
    *  call instead of letting it run on unseen. */
   signal?: AbortSignal;
+  /** The most the round may write, reasoning included. Without it a model that
+   *  falls into a loop writes to the end of its context, a million tokens on
+   *  some (met 26 December 2026: 25 such answers cost 31 euros in a day). */
+  maxTokens?: number;
   /** Stable per-conversation key, sent as `prompt_cache_key` where read. */
   cacheKey?: string;
   /** Override of IDLE_TIMEOUT_MS (tests). */
@@ -127,8 +133,9 @@ export async function* openaiTurn(
   if (temperature !== undefined) body.temperature = temperature;
   if (opts.cacheKey) body.prompt_cache_key = opts.cacheKey;
   if (opts.extraBody) Object.assign(body, opts.extraBody);
-  // Note: max-tokens param is omitted — OpenAI's o-series wants
-  // max_completion_tokens while others want max_tokens; the defaults are ample.
+  // OpenAI's own models want max_completion_tokens, the others max_tokens.
+  const cap = /(^|\.)openai\.com$/.test(new URL(baseUrl).hostname) ? "max_completion_tokens" : "max_tokens";
+  if (opts.maxTokens) body[cap] = opts.maxTokens;
 
   // One controller for the whole round: the caller's signal (Stop) and the idle
   // watchdog both abort through it, and the watchdog is re-armed on every byte.

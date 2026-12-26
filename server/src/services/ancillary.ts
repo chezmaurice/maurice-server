@@ -29,6 +29,7 @@ import db from "../db";
 import { getModel, ancillaryProviders, householdDefaultModel } from "./models";
 import { everyonesModel } from "./modelAccess";
 import { getHouseholdConfig, isOpenAIStyle, openaiStyleBaseUrl, openaiStyleKey } from "./claude";
+import { tellAdmins } from "./providerAlert";
 import { openaiTurn, PROMPT_CACHE_KEY_PROVIDERS, type BillingErrorKind } from "./openaiChat";
 import { ollamaTurn } from "./ollama";
 import { newUsage, priceUsage, type TurnUsage } from "./pricing";
@@ -672,6 +673,8 @@ export async function ancillaryCompleteRetrying(
   }
 }
 
+const RUNAWAY_MARGIN = 8_000;
+
 export class AncillaryError extends Error {
   constructor(
     message: string,
@@ -799,6 +802,9 @@ export async function ancillaryComplete(req: AncillaryRequest): Promise<Ancillar
     }
     const reasoning = images.length && !READS_PICTURES_DIRECTLY.has(`${provider}:${modelId}`) ? undefined : req.reasoning;
     const opts = {
+      // A stop to a runaway answer, not a measure of a good one: these models
+      // may reason first, which counts too.
+      maxTokens: req.maxTokens + RUNAWAY_MARGIN,
       ...(req.cacheSystem && PROMPT_CACHE_KEY_PROVIDERS.has(provider) ? { cacheKey: `ancillary:${req.invocation}` } : {}),
       ...(reasoningBody(provider, modelId, reasoning) ? { extraBody: reasoningBody(provider, modelId, reasoning) } : {}),
     };
@@ -811,6 +817,7 @@ export async function ancillaryComplete(req: AncillaryRequest): Promise<Ancillar
       else if (ev.type === "error") {
         if (ev.kind) {
           console.warn(`[ancillary] ${req.invocation}: ${provider} error: ${ev.message.slice(0, 300)}`);
+          tellAdmins(provider);
           throw new AncillaryError(billingMessage(provider, ev.kind), 402, ev.kind);
         }
         throw new AncillaryError(`${provider} error: ${ev.message}`);

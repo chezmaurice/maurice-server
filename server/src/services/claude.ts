@@ -18,6 +18,7 @@ import { attachPeople, fichesForExchanges } from "./personContext";
 import { resolveBookItem } from "./composer/weights";
 import { type FileAttachment } from "./composer/files";
 import { getConversationMaurice, resolveMauriceContext, resolveMauriceAttachments } from "./maurices";
+import { tellAdmins } from "./providerAlert";
 import { projectForTurn, projectPromptSection, resolveProjectAttachments, resolveProjectContext } from "./projects";
 import { briefsForPrompt, memberLocale } from "./domainBriefs";
 import { domainBriefTool, isDomainBriefTool, runDomainBriefTool } from "./domainTools";
@@ -1343,6 +1344,7 @@ async function* runOpenAIAgentic(
         // is an errand for the admin. `out_of_credits` reuses the Anthropic
         // path's wording; the ambiguous one says both things it might mean.
         if (ev.kind) {
+          tellAdmins(provider);
           yield { type: "text_delta", text: t(lang, `chat.${ev.kind}`) };
           yield { type: "done", message_id: crypto.randomUUID() };
           return;
