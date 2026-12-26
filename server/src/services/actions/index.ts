@@ -1,4 +1,4 @@
-// The actions of a project (27 December 2026): what the member, or someone
+// The actions of a project (26 December 2026): what the member, or someone
 // who works on the project with them, teaches Maurice to do there. Not part of
 // Maurice: files in the project's own folder, read each time they are used.
 //
