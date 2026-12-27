@@ -100,7 +100,8 @@ other process, timers or `Intl`. 30 seconds (`MAURICE_ACTION_SECONDS`), 40
 million characters read, 400 000 answered. The program has 512 MB, SQLite 256,
 one query's answer 64 million characters, and the process as a whole 1 GB: it
 is ended when it goes over. It asks the server at most 500 things in a run, one
-at a time, and 20 000 files in one `project_read`.
+at a time; a `project_read` of more than 1 000 files counts as one for each
+thousand.
 
 In a conversation of the project held alone with Maurice, each action is a
 tool, `action__<name>`. It runs with the member's rights; what another member
@@ -113,7 +114,9 @@ An [MCP App](https://modelcontextprotocol.io/extensions/apps/overview)
 kept with the answer, as its data is: changing it later changes nothing in the
 answers already given. In the message it is the `view` of a `tool_data` block
 `{ card: "app", title, result, resourceUri, view }`. The app shows it in a
-sandboxed frame that reaches no address. Maurice's components are put at its
+sandboxed frame that reaches no address, and opens for it a PDF, a picture or a
+text, a web page or a drawing being shown as text; other kinds open from the
+library. Maurice's components are put at its
 head (`server/src/services/actions/components.js`, where each is
 described):
 

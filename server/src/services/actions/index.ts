@@ -37,7 +37,7 @@ import type { FromRunner, Job, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
 const PREFIX = "action__";
-const MOST = 60, IDS = 20_000, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
+const MOST = 60, IDS = 1_000, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
 const TIME = () => Number(process.env.MAURICE_ACTION_SECONDS) * 1000 || 30_000;
 
 export interface Action { slug: string; title: string; description: string;

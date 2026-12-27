@@ -25,7 +25,14 @@ const send = (m: FromRunner) => process.send!(m);
 
 const MAIN = `import action from "./action.js";
 const { today, locale, input } = JSON.parse(__context);
-const callTool = async (name, args = {}) => JSON.parse(await __call(String(name), JSON.stringify(args) ?? "{}"));
+const ask = async (name, args) => JSON.parse(await __call(String(name), JSON.stringify(args) ?? "{}"));
+// Many files are asked for a thousand at a time: the server waits on none of them for long.
+const callTool = async (name, args = {}) => {
+  if (name !== "project_read" || !(args?.ids?.length > 1000)) return ask(name, args);
+  const files = [];
+  for (let i = 0; i < args.ids.length; i += 1000) files.push(...(await ask(name, { ids: args.ids.slice(i, i + 1000) })).files);
+  return { files };
+};
 const sql = (one, text, params = []) => { const r = JSON.parse(__sql(one, String(text), JSON.stringify(params) ?? "[]")); if (r.error) throw new Error("db: " + r.error); return r.ok; };
 const db = { query: (text, params) => sql(false, text, params), run: (text, params) => sql(true, text, params) };
 if (typeof action !== "function") throw new Error("action.js must export a function by default");

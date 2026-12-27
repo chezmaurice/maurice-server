@@ -282,7 +282,8 @@ test("a program cannot take the memory of the machine, nor the server's time", a
   expect(peak).toBeLessThan(1_600);
   const many = await run(action("Many", says(`for (let i = 0; i < 100000; i++) callTool("project_files").catch(() => {}); return await callTool("project_files")`)));
   expect(many.text).toContain("more than 500 calls");
-  expect((await run(action("Long", says(`return callTool("project_read", { ids: new Array(3e6).fill("a") })`)))).text).toContain("more than 20000 files");
+  expect((await run(action("Long", says(`return callTool("project_read", { ids: new Array(3e6).fill("a") })`)))).text).toContain("more than 500 calls");
+  expect((await run(action("Parts", says(`return (await callTool("project_read", { ids: new Array(2500).fill("a") })).files.length`)))).text).toContain("\n2500\n");
   expect((await run(action("Huge", `export default () => ({ content: [{ type: "text", text: "x".repeat(1e8) }] })`))).text).toContain("too large");
 }, 60_000);
 
