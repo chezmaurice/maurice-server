@@ -25,7 +25,8 @@ to share.
 - **[Ollama](https://ollama.com)** (optional) — for local, no-cloud models.
 
 At least one model is required: either Ollama running locally, or an API key for
-Anthropic / OpenAI / Mistral (entered in the admin UI — never committed).
+Anthropic, OpenAI, Mistral, Z.ai, Scaleway, Lyceum or the Inference Cooperative
+(entered in the admin UI — never committed).
 
 ---
 
@@ -62,8 +63,9 @@ On first launch it has no users. Open **http://localhost:3001/admin** in a brows
 Then, from `/admin`, configure a model:
 
 - **Local:** with Ollama running, your installed models are auto-detected.
-- **Cloud:** paste an Anthropic / OpenAI / Mistral API key. Keys live in the local
-  database only; they are never written to the repo.
+- **Cloud:** paste your provider's API key, then choose one of its models as the
+  default model. Keys live in the local database only; they are never written to
+  the repo.
 
 That's enough to chat. To reach the server from phones/other machines, see
 **Remote access** below.

@@ -730,7 +730,7 @@ web.get("/dashboard", async (c) => {
     </div></div>`);
 
   const modelOptions = models.map((m) =>
-    `<option value="${escape(m.id)}" ${m.id === household.default_model ? "selected" : ""}>${escape(m.name)}${m.tier === "local" ? " · " + escape(t(lang, "settings.on_device")) : ""}</option>`).join("");
+    `<option value="${escape(m.id)}" ${m.id === household.default_model ? "selected" : ""}>${escape(m.name)} · ${escape(m.tier === "local" ? t(lang, "settings.on_device") : providerTitle(m.provider))}</option>`).join("");
 
   // One card per cloud provider (skipped if it has neither models nor a key).
   const CLOUD_PROVIDERS: Array<[string, string, boolean, string]> = [
