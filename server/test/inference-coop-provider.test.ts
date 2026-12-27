@@ -56,8 +56,9 @@ test("a household that thinks there keeps its background work there, with anothe
   expect(docsModel()).toBe("greenpt/deepseek-v4.1-flash");
 });
 
-test("reasoning is switched off only for a recorded 'answer directly', where it is documented", () => {
+test("reasoning is switched off only for a recorded 'answer directly', where the model takes it", () => {
   expect(thinkingBody("inference-coop", false, "greenpt/deepseek-v4.1-flash")).toEqual({ reasoning_effort: "none" });
+  expect(thinkingBody("inference-coop", false, "greenpt/kimi-k3.1-pro")).toEqual({ reasoning_effort: "none" });
   expect(thinkingBody("inference-coop", true, "greenpt/deepseek-v4.1-flash")).toBeUndefined();
   expect(thinkingBody("inference-coop", false, "greenpt/glm-5.3")).toBeUndefined();
   expect(reasoningBody("inference-coop", "greenpt/deepseek-v4.1-flash", "none")).toEqual({ reasoning_effort: "none" });

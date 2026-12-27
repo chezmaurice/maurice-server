@@ -2109,7 +2109,7 @@ try {
     const COOP: Array<[string, string, string, number, string, string, number]> = [
       ["greenpt/deepseek-v4.1-flash",  "DeepSeek V4.1 Flash", "DeepSeek", 1, "optional", "Fast reasoning, reads images, a cached-input price.", 70],
       ["greenpt/glm-5.3",              "GLM 5.3",             "Z.ai",     0, "always",   "Z.ai's flagship. Text only.",                         71],
-      ["greenpt/kimi-k3.1-pro",        "Kimi K3.1 Pro",       "Moonshot", 1, "always",   "Large reasoning model, reads images. The dearest.",   72],
+      ["greenpt/kimi-k3.1-pro",        "Kimi K3.1 Pro",       "Moonshot", 1, "optional", "Large reasoning model, reads images. The dearest.",   72],
       ["regolo/mistral-small-4-119b",  "Mistral Small 4",     "Mistral",  1, "none",     "Economical, reads images. Served from Italy.",        73],
       ["regolo/gemma4-31b",            "Gemma 4 31B",         "Google",   1, "none",     "Mid-size, reads images. Served from Italy.",          74],
     ];

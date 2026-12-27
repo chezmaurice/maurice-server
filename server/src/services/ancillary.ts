@@ -542,8 +542,9 @@ const REASONING_SWITCH: Record<string, Record<string, unknown>> = {
   // models: told not to reason, they reason in the answer.
   "lyceum:deepseek/deepseek-v4.1-flash": { reasoning_effort: "none" },
   "lyceum:qwen/qwen3.8-27b": { reasoning_effort: "none" },
-  // Documented by the cooperative.
+  // The Inference Cooperative, tried on 27 December 2026: no reasoning, same answer.
   "inference-coop:greenpt/deepseek-v4.1-flash": { reasoning_effort: "none" },
+  "inference-coop:greenpt/kimi-k3.1-pro": { reasoning_effort: "none" },
 };
 
 /** The models that read a picture as well without reasoning. Not the small

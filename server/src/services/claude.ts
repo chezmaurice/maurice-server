@@ -1189,8 +1189,7 @@ export function thinkingBody(provider: string, thinking: boolean | undefined, mo
   if (provider === "zai") return { reasoning_effort: thinking ? "high" : "low" };
   if (provider === "scaleway" && thinking === false && model && REASONING_OFF[model]) return REASONING_OFF[model];
   if (provider === "lyceum" && thinking === false && model && LYCEUM_REASONING_OFF.has(model)) return { reasoning_effort: "none" };
-  // The cooperative documents `none` for this model (its models page).
-  if (provider === "inference-coop" && thinking === false && model === "greenpt/deepseek-v4.1-flash") return { reasoning_effort: "none" };
+  if (provider === "inference-coop" && thinking === false && model && COOP_REASONING_OFF.has(model)) return { reasoning_effort: "none" };
   return undefined;
 }
 
@@ -1203,6 +1202,10 @@ export function thinkingBody(provider: string, thinking: boolean | undefined, mo
  *  rows say `always`, and nothing is sent. As for Scaleway, the field goes
  *  only with a recorded "answer directly". */
 const LYCEUM_REASONING_OFF = new Set(["deepseek/deepseek-v4.1-flash", "qwen/qwen3.8-27b"]);
+
+/** The Inference Cooperative's, tried on 27 December 2026: no reasoning, same
+ *  answer. Its GLM 5.3 reasons a little whatever it is told. */
+const COOP_REASONING_OFF = new Set(["greenpt/deepseek-v4.1-flash", "greenpt/kimi-k3.1-pro"]);
 
 /** Scaleway's models with a way to answer without reasoning, and the field. */
 const REASONING_OFF: Record<string, Record<string, unknown>> = {
