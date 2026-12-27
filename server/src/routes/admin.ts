@@ -14,7 +14,8 @@ import { getUser, getUserByUsername, listUsers } from "../services/users";
 import { availableModels, configuredProviders, getModel, householdDefaultModel } from "../services/models";
 import { grantMatrix, offeredModelIds, setAccess, setOfferedModels } from "../services/modelAccess";
 import { RECOMMENDED_DEFAULT } from "../services/recommendedModel";
-import { HOSTED_PROVIDERS, chosenProvider, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange } from "../services/providerChange";
+import { HOSTED_PROVIDERS, chosenProvider, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange, useOwnKey } from "../services/providerChange";
+import { OWN_KEY_PROVIDERS, isOwnKeyProvider } from "../services/host";
 import { mailReadingStatus, startMailReading } from "../services/mailReading";
 import { forgetMailbox } from "../services/mailForget";
 import { memberLocale } from "../services/domainBriefs";
@@ -204,6 +205,9 @@ function providerForAdmin() {
     pending: pendingProvider(),
     can_change: hostedProviderChange() !== null,
     providers: [...HOSTED_PROVIDERS],
+    // Apart from the list above, which every app shows as a plain choice:
+    // these need a key from the admin, and an app that has the field for it.
+    own_key_providers: [...OWN_KEY_PROVIDERS],
   };
 }
 
@@ -212,9 +216,25 @@ admin.get("/provider", (c) => c.json(providerForAdmin()));
 // ── POST /api/admin/provider ────────────────────────────────────
 // { provider } asks the host for another provider. 202 while the host is at
 // it: the app reads GET /api/admin/provider until `pending` is null.
+// { provider, key } for one of `own_key_providers`: the key is tried, then
+// kept; 200 at once, and the same call replaces a key. The key is never
+// answered back nor logged. Never a 401 for a key the provider refuses: the
+// app would read it as its own session's end.
 
 admin.post("/provider", async (c) => {
   const body = await c.req.json().catch(() => null);
+  if (isOwnKeyProvider(body?.provider)) {
+    const own = await useOwnKey(body.provider, body.key);
+    if (own.status === "done") return c.json(providerForAdmin());
+    const error = {
+      not_hosted: "This household sets its keys itself, in its console",
+      busy: "Another change is under way",
+      key_missing: "A key is needed",
+      key_refused: "The provider does not accept this key",
+      key_unchecked: "The provider did not answer; the key was not saved",
+    }[own.code];
+    return c.json({ error, code: own.code }, own.http as 409);
+  }
   if (!isHostedProvider(body?.provider)) return c.json({ error: "unknown provider" }, 400);
   const r = await requestProviderChange(body.provider);
   if (r.status === "refused") {

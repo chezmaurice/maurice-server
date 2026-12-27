@@ -7,8 +7,11 @@
 // MAURICE_PROVIDER_PLUGINS, registers itself at boot (see
 // providerPluginLoader.ts). Nothing is registered unless that variable is set.
 //
-// This file is the registry alone and imports nothing, so pricing, budget and
-// the model roster can consult it without an import cycle.
+// This file is the registry alone and imports only host.ts, which imports
+// nothing, so pricing, budget and the model roster can consult it without an
+// import cycle.
+
+import { paidOnOwnKey } from "./host";
 
 /** A tool the turn may call, in the shape every provider path starts from. */
 export interface ProviderTool {
@@ -86,9 +89,10 @@ export function configuredPluginProviders(): string[] {
   return [...plugins.values()].filter((p) => p.configured()).map((p) => p.provider);
 }
 
-/** Nobody is billed per token for this provider: Ollama, or a plugin that says so. */
+/** Nothing to count per token for this provider: Ollama, a plugin that says so,
+ *  or a hosted household thinking on its admin's own key (host.ts). */
 export function isUnmetered(provider: string | null | undefined): boolean {
-  if (provider === "ollama") return true;
+  if (provider === "ollama" || paidOnOwnKey(provider)) return true;
   return !!provider && plugins.get(provider)?.metered === false;
 }
 

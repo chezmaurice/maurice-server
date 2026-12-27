@@ -12,7 +12,16 @@
 //
 // A household that runs on its own machine has no host to ask: it sets its
 // keys in its console, and `hostedProviderChange()` is null.
+//
+// One kind of provider does not go through the host: those the admin brings
+// their own key for (host.ts, OWN_KEY_PROVIDERS). The app gives the key to this
+// household and to nobody else; it is tried, then written here, and what it
+// pays for stays out of the host's allowance. The host is not told: it still
+// has the household on the provider it had, whose key stays in place, and
+// coming back to that one is done here too.
 
+import db from "../db";
+import { hostedProviderChange, type OwnKeyProvider } from "./host";
 import { configuredProviders, getModel, householdDefaultModel } from "./models";
 import { refreshAutoPins } from "./ancillary";
 
@@ -24,13 +33,7 @@ export function isHostedProvider(v: unknown): v is HostedProvider {
   return typeof v === "string" && (HOSTED_PROVIDERS as readonly string[]).includes(v);
 }
 
-/** Where to ask, or null when this household has no host. */
-export function hostedProviderChange(): { url: string; token: string } | null {
-  const base = (process.env.MAURICE_STORE_URL ?? "").trim().replace(/\/+$/, "");
-  const token = (process.env.MAURICE_METADATA_RELAY_TOKEN ?? "").trim();
-  if (!/^https:\/\//.test(base) || !token) return null;
-  return { url: `${base}/api/household/provider`, token };
-}
+export { hostedProviderChange };
 
 /** The provider of the household's default model. */
 export function currentProvider(): string | null {
@@ -75,6 +78,7 @@ function settle(): void {
     clearInterval(pending.timer);
     const provider = pending.provider;
     pending = null;
+    forgetOwnKeys();
     const moved = refreshAutoPins();
     console.log(`[provider] this household now thinks with ${provider}` + (moved.length ? `; pins moved: ${moved.join(", ")}` : ""));
   } else if (Date.now() - pending.since > WATCH_FOR_MS) {
@@ -95,6 +99,7 @@ export async function requestProviderChange(provider: HostedProvider): Promise<P
   settle();
   if (pending) return pending.provider === provider ? { status: "pending", provider } : { status: "refused", code: "busy", http: 409 };
   if (chosenProvider() === provider) return { status: "unchanged", provider };
+  if (backFromOwnKey(provider)) return { status: "unchanged", provider };
 
   let res: Response;
   try {
@@ -119,6 +124,90 @@ export async function requestProviderChange(provider: HostedProvider): Promise<P
   (timer as any).unref?.();
   pending = { provider, since: Date.now(), timer };
   return { status: "pending", provider };
+}
+
+// ── On the admin's own key ──────────────────────────────────────────────────
+
+const OWN_KEY_SETUP: Record<OwnKeyProvider, { column: string; model: string; small: string; models: string }> = {
+  "inference-coop": {
+    column: "inference_coop_api_key",
+    model: "greenpt/deepseek-v4.1-flash",
+    small: "greenpt/deepseek-v4.1-flash",
+    models: "https://gateway.inference.coop/v1/models",
+  },
+};
+
+export type OwnKeyResult =
+  | { status: "done"; provider: OwnKeyProvider }
+  | { status: "refused"; code: "not_hosted" | "busy" | "key_missing" | "key_refused" | "key_unchecked"; http: number };
+
+/** Does the provider accept this key, and serve the model we would think with? */
+async function tryKey(provider: OwnKeyProvider, key: string): Promise<"ok" | "key_refused" | "key_unchecked"> {
+  const setup = OWN_KEY_SETUP[provider];
+  try {
+    const res = await fetch(setup.models, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
+    if (res.status === 401 || res.status === 403) return "key_refused";
+    if (!res.ok) return "key_unchecked";
+    const body = (await res.json()) as { data?: Array<{ id?: unknown }> };
+    if (!Array.isArray(body?.data)) return "key_unchecked";
+    if (body.data.some((m) => m?.id === setup.model)) return "ok";
+    console.warn(`[provider] a key for ${provider} does not open ${setup.model}`);
+    return "key_refused";
+  } catch {
+    return "key_unchecked";
+  }
+}
+
+/** Think with a provider on the admin's own key, or replace that key. */
+export async function useOwnKey(provider: OwnKeyProvider, given: unknown): Promise<OwnKeyResult> {
+  if (!hostedProviderChange()) return { status: "refused", code: "not_hosted", http: 409 };
+  settle();
+  if (pending) return { status: "refused", code: "busy", http: 409 };
+  const key = typeof given === "string" ? given.trim() : "";
+  if (!key) return { status: "refused", code: "key_missing", http: 400 };
+  // Anything a header cannot carry is no key.
+  if (!/^[\x21-\x7e]{8,400}$/.test(key)) return { status: "refused", code: "key_refused", http: 422 };
+  const tried = await tryKey(provider, key);
+  if (tried !== "ok") return { status: "refused", code: tried, http: tried === "key_refused" ? 422 : 502 };
+  // The host may have been asked for another provider while the key was tried.
+  if (pending) return { status: "refused", code: "busy", http: 409 };
+
+  const setup = OWN_KEY_SETUP[provider];
+  const from = chosenProvider();
+  if (from === provider) {
+    db.run(`UPDATE households SET ${setup.column} = ? WHERE id = 'default'`, [key]);
+    return { status: "done", provider };
+  }
+  const was = db.query(`SELECT default_model, ancillary_model FROM households WHERE id = 'default'`).get() as
+    { default_model: string | null; ancillary_model: string | null };
+  db.run(
+    `UPDATE households SET ${setup.column} = ?, default_model = ?, ancillary_model = ?, provider_before_own_key = ? WHERE id = 'default'`,
+    [key, setup.model, setup.small, isHostedProvider(from) ? JSON.stringify({ provider: from, ...was }) : null],
+  );
+  const moved = refreshAutoPins();
+  console.log(`[provider] this household now thinks with ${provider}, on its own key` + (moved.length ? `; pins moved: ${moved.join(", ")}` : ""));
+  return { status: "done", provider };
+}
+
+/** Back to the provider the host still has this household on, whose key never
+ *  left: the models it had, and the admin's own key taken away. */
+function backFromOwnKey(to: HostedProvider): boolean {
+  const row = db.query(`SELECT provider_before_own_key AS was FROM households WHERE id = 'default'`).get() as { was: string | null } | null;
+  if (!row?.was || !configuredProviders().has(to)) return false;
+  let was: { provider?: string; default_model?: string; ancillary_model?: string | null };
+  try { was = JSON.parse(row.was); } catch { return false; }
+  if (was.provider !== to || !was.default_model || getModel(was.default_model)?.provider !== to) return false;
+  db.run(`UPDATE households SET default_model = ?, ancillary_model = ? WHERE id = 'default'`, [was.default_model, was.ancillary_model ?? null]);
+  forgetOwnKeys();
+  const moved = refreshAutoPins();
+  console.log(`[provider] this household is back with ${to}` + (moved.length ? `; pins moved: ${moved.join(", ")}` : ""));
+  return true;
+}
+
+/** A provider left behind keeps no key here, the admin's no more than the host's. */
+function forgetOwnKeys(): void {
+  const sets = Object.values(OWN_KEY_SETUP).map((s) => `${s.column} = NULL`).join(", ");
+  db.run(`UPDATE households SET ${sets}, provider_before_own_key = NULL WHERE id = 'default'`);
 }
 
 /** For tests: forget a watch in progress. */

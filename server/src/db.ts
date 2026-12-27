@@ -972,6 +972,9 @@ try { db.run(`ALTER TABLE households ADD COLUMN lyceum_api_key TEXT`); } catch {
 try { db.run(`ALTER TABLE households ADD COLUMN lyceum_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 // The Inference Cooperative (27 December 2026): its members bring their own key.
 try { db.run(`ALTER TABLE households ADD COLUMN inference_coop_api_key TEXT`); } catch {}
+// What a hosted household thought with before its admin brought their own key
+// ({ provider, default_model, ancillary_model }), to come back to it (providerChange.ts).
+try { db.run(`ALTER TABLE households ADD COLUMN provider_before_own_key TEXT`); } catch {}
 try { db.run(`ALTER TABLE households ADD COLUMN inference_coop_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 try { db.run(`ALTER TABLE households ADD COLUMN providers_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 // The household's own daily spending cap (USD, rolling 24 hours, summed over

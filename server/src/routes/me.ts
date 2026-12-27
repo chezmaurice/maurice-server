@@ -2,6 +2,7 @@
 // other route carries. (Their profile is /api/users/me.)
 import { userLocale } from "../services/i18n";
 import { HOSTED_PROVIDERS, providerToChoose } from "../services/providerChange";
+import { OWN_KEY_PROVIDERS } from "../services/host";
 import { Hono } from "hono";
 import { requestOrigin } from "../../lib/requestOrigin";
 import type { Context } from "hono";
@@ -367,6 +368,8 @@ function consentView(userId: string) {
     // about the one in place.
     provider_to_choose: providerToChoose(),
     offered: providerToChoose() ? [...HOSTED_PROVIDERS] : [],
+    // Those that ask the owner for a key of their own (routes/admin.ts).
+    offered_own_key: providerToChoose() ? [...OWN_KEY_PROVIDERS] : [],
     uncovered: record?.status === "accepted" ? missing : [],
   };
 }
