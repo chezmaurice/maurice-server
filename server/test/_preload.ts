@@ -26,6 +26,9 @@ process.env.MAURICE_DATA_DIR = tmp;
 process.env.MAURICE_TEST_DATA_DIR = tmp;
 // No suite holds the APNs key; without this a push would go to the real relay.
 process.env.MAURICE_PUSH_RELAY_URL = "off";
+// Nor may one reach the machine's own gateway: an erasure tested here would be
+// asked of the real corpus. Nothing answers on port 1.
+process.env.MAURICE_PORT_MCP_GATEWAY = "1";
 
 process.on("exit", () => {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}

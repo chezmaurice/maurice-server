@@ -21,7 +21,7 @@
 // coming back to that one is done here too.
 
 import db from "../db";
-import { hostedProviderChange, type OwnKeyProvider } from "./host";
+import { hostedProviderChange, isOwnKeyProvider, type OwnKeyProvider } from "./host";
 import { configuredProviders, getModel, householdDefaultModel } from "./models";
 import { refreshAutoPins } from "./ancillary";
 
@@ -68,6 +68,7 @@ const WATCH_FOR_MS = 3 * 60_000;
 /** The provider being moved to, while the host has not finished. */
 export function pendingProvider(): HostedProvider | null {
   settle();
+  dropOwnKeyLeftBehind();
   return pending?.provider ?? null;
 }
 
@@ -97,6 +98,7 @@ export async function requestProviderChange(provider: HostedProvider): Promise<P
   const host = hostedProviderChange();
   if (!host) return { status: "refused", code: "not_hosted", http: 409 };
   settle();
+  dropOwnKeyLeftBehind();
   if (pending) return pending.provider === provider ? { status: "pending", provider } : { status: "refused", code: "busy", http: 409 };
   if (chosenProvider() === provider) return { status: "unchanged", provider };
   if (backFromOwnKey(provider)) return { status: "unchanged", provider };
@@ -208,6 +210,31 @@ function backFromOwnKey(to: HostedProvider): boolean {
 function forgetOwnKeys(): void {
   const sets = Object.values(OWN_KEY_SETUP).map((s) => `${s.column} = NULL`).join(", ");
   db.run(`UPDATE households SET ${sets}, provider_before_own_key = NULL WHERE id = 'default'`);
+}
+
+/**
+ * The admin's own key goes when the household no longer thinks with it, however
+ * it came to that: another default model chosen in the settings, or the host's
+ * change arriving while this server was down and nobody watched. Asked at
+ * start, every minute, and after the settings are changed. A household on its
+ * own machine keeps the keys its console holds.
+ */
+export function dropOwnKeyLeftBehind(): boolean {
+  if (!hostedProviderChange()) return false;
+  const row = db.query(`SELECT * FROM households WHERE id = 'default'`).get() as Record<string, string | null> | null;
+  const now = currentProvider();
+  if (!row || !now || isOwnKeyProvider(now)) return false;
+  if (!row.provider_before_own_key && !Object.values(OWN_KEY_SETUP).some((s) => row[s.column])) return false;
+  // The small model may still be the one the key paid for.
+  if (row.ancillary_model && isOwnKeyProvider(getModel(row.ancillary_model)?.provider)) {
+    let was: { provider?: string; ancillary_model?: string | null } = {};
+    try { was = JSON.parse(row.provider_before_own_key ?? "{}") ?? {}; } catch {}
+    db.run(`UPDATE households SET ancillary_model = ? WHERE id = 'default'`, [was.provider === now && was.ancillary_model ? was.ancillary_model : row.default_model ?? null]);
+  }
+  forgetOwnKeys();
+  const moved = refreshAutoPins();
+  console.log(`[provider] the admin's own key is gone: this household thinks with ${now}` + (moved.length ? `; pins moved: ${moved.join(", ")}` : ""));
+  return true;
 }
 
 /** For tests: forget a watch in progress. */

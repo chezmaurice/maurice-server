@@ -56,7 +56,7 @@ import { getAppDir } from "../../lib/appDir";
 import { getDataDir } from "../../data-api/lib/config";
 import db from "../db";
 import { gardensRoot } from "./gardensRoot";
-import { forgetRoot, libraryOf, PRIVATE } from "./libraryDisk";
+import { forgetRoot, libraryOf, PRIVATE, versionPath } from "./libraryDisk";
 import { sweepLiveSockets } from "./roomBus";
 import { corpusCall } from "./mcpClient";
 
@@ -143,6 +143,8 @@ export interface MauricePurge {
   /** The removed library files: their id, or the name their bytes had while
    *  they were kept under opaque ones; then their former contents. */
   files: string[];
+  /** Former contents another member still holds of files that go. */
+  held: { storage: string; holder: string }[];
   /** Documents of rooms that stay in which the member wrote by hand and
    *  which are still there afterwards: their text may hold words of theirs
    *  that someone else, or Maurice, wrote over or around. */
@@ -155,7 +157,7 @@ export interface MauricePurge {
  * do part of the work.
  */
 export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope): MauricePurge {
-  const out: MauricePurge = { conversations: 0, handed_over: 0, messages: 0, rows: 0, images: [], files: [], documents_kept: 0 };
+  const out: MauricePurge = { conversations: 0, handed_over: 0, messages: 0, rows: 0, images: [], files: [], held: [], documents_kept: 0 };
   const tables = new Set(tablesOf(d));
   const run = (sql: string, params: any[] = []) => { d.run(sql, params); };
   // Counted before, not read from `changes`: that also counts what the
@@ -179,6 +181,12 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
       out.files = (d.query(`SELECT COALESCE(NULLIF(storage, ''), id) AS storage FROM files WHERE user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage);
       if (tables.has("file_versions")) {
         out.files.push(...(d.query(`SELECT v.storage FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.user_id = ?`).all(memberId) as { storage: string }[]).map((r) => r.storage));
+        if (has(d, "file_versions", "held_by")) {
+          // Former contents of theirs, of files that went to someone else; and
+          // those of someone else, of files that go with them now.
+          out.held = d.query(`SELECT v.storage, v.held_by AS holder FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.user_id = ?1 AND v.held_by != ?1`).all(memberId) as { storage: string; holder: string }[];
+          del("file_versions", "held_by = ?", [memberId]);
+        }
       }
     }
     if (tables.has("messages") && tables.has("conversations")) {
@@ -724,6 +732,7 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
     const p = join(filesDir, storage);
     if (within(p, filesDir) && existsSync(p)) rm(p);
   }
+  for (const h of purge.held) try { rm(versionPath(h.holder, h.storage)); } catch {} // its disk may be unplugged
   // Their folder, whole. On a place of their own disk it is their documents,
   // which were there without Maurice: he takes back only what is his.
   if (library) rm(library.placed ? join(library.root, PRIVATE) : library.root);

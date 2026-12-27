@@ -2,7 +2,7 @@ import db from "../../db";
 import { isParticipant } from "../conversations";
 import { resolveSubtree, readNoteBody, estimateTokens } from "./notes";
 import { readChapters, listChapters } from "./calibre";
-import { resolveFileItem, resolveFolderItem, fileText, fileBinary, type FileAttachment } from "./files";
+import { resolveFileItem, resolveFolderItem, fileText, fileBinary, withheldNote, type FileAttachment } from "./files";
 import { ficheText, resolveFicheItem } from "./fiches";
 import { conversationContext, type SummaryStatus } from "./conversationSummary";
 import { getHighlight } from "../../../data-api/services/highlights";
@@ -378,12 +378,13 @@ export function resolveSpecToText(
     }
     if (it.type === "file") {
       // binaries carry no text (they ride along via resolveSpecAttachments)
-      const text = it.snapshot?.na ? "" : fileText(memberId, String(it.id));
+      const text = (it.snapshot?.na ? "" : fileText(memberId, String(it.id), may)) || withheldNote(memberId, [String(it.id)], may);
       return { type: "file", id: it.id, text, weight: estimateTokens(text) };
     }
     if (it.type === "folder") {
       const ids = it.snapshot?.textIds ?? [];
-      const text = ids.map((fid) => fileText(memberId, fid)).filter(Boolean).join("\n\n---\n\n");
+      const text = [...ids.map((fid) => fileText(memberId, fid, may)), withheldNote(memberId, [...ids, ...(it.snapshot?.binaryIds ?? [])], may)]
+        .filter(Boolean).join("\n\n---\n\n");
       return { type: "folder", id: it.id, text, weight: estimateTokens(text) };
     }
     // conversation: summary when long (fresh, or stale + the tail since), the
@@ -404,7 +405,7 @@ export function resolveSpecToText(
 // Files are the only context type that can carry binaries. Text rides in the
 // system prompt (resolveSpecToText); images/PDFs become real content blocks on
 // the user turn (claude.ts). Deduped by file id across the whole spec.
-export function resolveSpecAttachments(memberId: string, spec: ContextSpec): FileAttachment[] {
+export function resolveSpecAttachments(memberId: string, spec: ContextSpec, may?: (authorId: string) => boolean): FileAttachment[] {
   const seen = new Set<string>();
   const out: FileAttachment[] = [];
   for (const it of spec.items) {
@@ -412,7 +413,7 @@ export function resolveSpecAttachments(memberId: string, spec: ContextSpec): Fil
     for (const fid of it.snapshot?.binaryIds ?? []) {
       if (seen.has(fid)) continue;
       seen.add(fid);
-      const att = fileBinary(memberId, fid);
+      const att = fileBinary(memberId, fid, may);
       if (att) out.push(att);
     }
   }
@@ -420,6 +421,6 @@ export function resolveSpecAttachments(memberId: string, spec: ContextSpec): Fil
 }
 
 /** Binary attachments for a conversation's stored spec. */
-export function resolveAttachments(memberId: string, conversationId: string): FileAttachment[] {
-  return resolveSpecAttachments(memberId, getSpec(memberId, conversationId));
+export function resolveAttachments(memberId: string, conversationId: string, may?: (authorId: string) => boolean): FileAttachment[] {
+  return resolveSpecAttachments(memberId, getSpec(memberId, conversationId), may);
 }

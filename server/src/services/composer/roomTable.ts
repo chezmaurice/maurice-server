@@ -242,7 +242,7 @@ export function resolveTableAttachments(conversationId: string, may?: (adderId: 
   const out: FileAttachment[] = [];
   for (const e of listTable(conversationId)) {
     if (may && !may(e.added_by.id)) continue;
-    out.push(...resolveSpecAttachments(e.added_by.id, { items: [e.item], resolved_at: e.added_at }));
+    out.push(...resolveSpecAttachments(e.added_by.id, { items: [e.item], resolved_at: e.added_at }, may));
   }
   return out;
 }

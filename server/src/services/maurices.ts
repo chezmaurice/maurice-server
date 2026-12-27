@@ -403,6 +403,6 @@ export function resolveMauriceContext(memberId: string, m: Maurice, may?: (autho
 }
 
 /** Binary (img/pdf) attachments baked into a Maurice's context bundle. */
-export function resolveMauriceAttachments(memberId: string, m: Maurice) {
-  return resolveSpecAttachments(memberId, { items: m.context, resolved_at: "" });
+export function resolveMauriceAttachments(memberId: string, m: Maurice, may?: (authorId: string) => boolean) {
+  return resolveSpecAttachments(memberId, { items: m.context, resolved_at: "" }, may);
 }

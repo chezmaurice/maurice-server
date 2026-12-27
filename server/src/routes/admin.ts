@@ -14,7 +14,7 @@ import { getUser, getUserByUsername, listUsers } from "../services/users";
 import { availableModels, configuredProviders, getModel, householdDefaultModel } from "../services/models";
 import { grantMatrix, offeredModelIds, setAccess, setOfferedModels } from "../services/modelAccess";
 import { RECOMMENDED_DEFAULT } from "../services/recommendedModel";
-import { HOSTED_PROVIDERS, chosenProvider, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange, useOwnKey } from "../services/providerChange";
+import { HOSTED_PROVIDERS, chosenProvider, dropOwnKeyLeftBehind, hostedProviderChange, isHostedProvider, pendingProvider, requestProviderChange, useOwnKey } from "../services/providerChange";
 import { OWN_KEY_PROVIDERS, isOwnKeyProvider } from "../services/host";
 import { mailReadingStatus, startMailReading } from "../services/mailReading";
 import { forgetMailbox } from "../services/mailForget";
@@ -150,6 +150,7 @@ admin.patch("/settings", async (c) => {
       `UPDATE households SET ${sets.join(", ")} WHERE id = 'default'`,
       params
     );
+    dropOwnKeyLeftBehind();
   }
 
   const updated = db

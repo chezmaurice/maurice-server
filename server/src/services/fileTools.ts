@@ -15,7 +15,7 @@
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
 import {
-  audience, clearEmpty, closedFolders, createFolder, hashOf, itemNow, libraryView, openFile, updateFile, updateFolder,
+  audience, clearEmpty, closedFolders, createFolder, hashOf, isClosed, itemNow, libraryView, openFile, updateFile, updateFolder, writerOf,
   DiskRefused, LibraryUnavailable, QuotaExceeded,
   type FileRow, type FolderRow,
 } from "./files";
@@ -46,11 +46,11 @@ type Item = { kind: "folder" | "file"; id: string; name: string; up: string | nu
 /** What the member sees, by id, less what may not go to this provider. */
 function visible(memberId: string, provider: string): { items: Map<string, Item>; withheld: number } {
   const v = libraryView(memberId);
-  const all: (Item & { added_by: string | null })[] = [
-    ...v.folders.map((f) => ({ kind: "folder" as const, id: f.id, name: f.name, up: f.parent_id, owner: memberId, row: f, added_by: null })),
-    ...v.files.map((f) => ({ kind: "file" as const, id: f.id, name: f.name, up: f.folder_id, owner: memberId, row: f, added_by: null })),
-    ...v.shared.folders.map((f) => ({ kind: "folder" as const, id: f.id, name: f.name, up: f.parent_id, owner: f.owner_id, row: f, added_by: f.added_by })),
-    ...v.shared.files.map((f) => ({ kind: "file" as const, id: f.id, name: f.name, up: f.folder_id, owner: f.owner_id, row: f, added_by: f.added_by })),
+  const all: Item[] = [
+    ...v.folders.map((f) => ({ kind: "folder" as const, id: f.id, name: f.name, up: f.parent_id, owner: memberId, row: f })),
+    ...v.files.map((f) => ({ kind: "file" as const, id: f.id, name: f.name, up: f.folder_id, owner: memberId, row: f })),
+    ...v.shared.folders.map((f) => ({ kind: "folder" as const, id: f.id, name: f.name, up: f.parent_id, owner: f.owner_id, row: f })),
+    ...v.shared.files.map((f) => ({ kind: "file" as const, id: f.id, name: f.name, up: f.folder_id, owner: f.owner_id, row: f })),
   ];
   const yes = new Map<string, boolean>([[memberId, true]]);
   const may = (who: string | null) => {
@@ -58,14 +58,14 @@ function visible(memberId: string, provider: string): { items: Map<string, Item>
     if (!yes.has(who)) yes.set(who, aiAllowed(who, provider));
     return yes.get(who)!;
   };
-  // In one's own folders, what someone else added is theirs to say yes for too.
-  const adders = new Map(v.files.length || v.folders.length ? addersIn(memberId) : []);
-  const kept = all.filter((x) => may(x.owner) && may(x.added_by ?? adders.get(x.id) ?? null));
-  return { items: new Map(kept.map(({ added_by, ...x }) => [x.id, x])), withheld: all.length - kept.length };
+  // Whoever wrote last says yes for their words, in whosever folder they are.
+  const writers = new Map([...new Set(all.map((x) => x.owner))].flatMap(writersIn));
+  const kept = all.filter((x) => may(x.owner) && may(writers.get(x.id) ?? null));
+  return { items: new Map(kept.map((x) => [x.id, x])), withheld: all.length - kept.length };
 }
 
 /** Who last wrote each item of an owner's library, where it is known. */
-function addersIn(ownerId: string): [string, string][] {
+function writersIn(ownerId: string): [string, string][] {
   return (db.query(
     `SELECT id, COALESCE(content_by, added_by) AS who FROM files WHERE user_id = ?1 AND COALESCE(content_by, added_by) IS NOT NULL
      UNION ALL SELECT id, added_by AS who FROM folders WHERE user_id = ?1 AND added_by IS NOT NULL`,
@@ -216,10 +216,10 @@ function browse(memberId: string, provider: string, input: any): FileToolOutcome
   };
   if (words.length) {
     const inside = (x: Item) => !within || pathIds(items, x).includes(within);
-    const card = (x: Item, r = readingOf(x.id)) => (r && !closed.has(x.up ?? "") ? `\n    ${[r.type, r.title, r.date].filter(Boolean).join(" · ")}${r.about ? ` — ${r.about}` : ""}` : "");
+    const card = (x: Item, r = readingOf(x.id)) => (r && !isClosed(x.id, closed) ? `\n    ${[r.type, r.title, r.date].filter(Boolean).join(" · ")}${r.about ? ` — ${r.about}` : ""}` : "");
     const found = [...items.values()].filter((i) => inside(i) && words.every((w) => fold(i.name).includes(w))).sort(order);
     const seen = new Set(found.map((x) => x.id));
-    const readable = new Set([...items.values()].filter((x) => x.kind === "file" && !seen.has(x.id) && inside(x) && !closed.has(x.up ?? "")).map((x) => x.id));
+    const readable = new Set([...items.values()].filter((x) => x.kind === "file" && !seen.has(x.id) && inside(x) && !isClosed(x.id, closed)).map((x) => x.id));
     for (const r of findByContent(String(input.query), readable)) found.push(items.get(r.file_id)!);
     for (const [n, x] of found.entries()) {
       const where = pathOf(items, x);
@@ -317,7 +317,7 @@ async function read(memberId: string, provider: string, input: any): Promise<Fil
   const item = visible(memberId, provider).items.get(id);
   const f = item?.kind === "file" ? openFile(memberId, id) : null;
   if (!item || !f) return { text: "No file with that id is visible here. Use browse_files for the ids.", isError: true };
-  if (item.up && closedFolders().has(item.up)) return { text: `"${f.name}" is in a folder the member marked private: you know its name, not what it holds. Say so if it matters.`, isError: false };
+  if (isClosed(id)) return { text: `"${f.name}" is in a folder the member marked private: you know its name, not what it holds. Say so if it matters.`, isError: false };
   if (!canExtract(f.name)) return { text: `"${f.name}" is not a kind of file you can read. Say so; do not guess what it holds.`, isError: false };
   let text: string, note = "";
   const kept = readingOf(id);
@@ -327,7 +327,7 @@ async function read(memberId: string, provider: string, input: any): Promise<Fil
   else if (!plain && !isPicture(f.name) && !kept) return { text: `"${f.name}" could not be read: it may be damaged, locked with a password, or too large.`, isError: true };
   else {
     // The pages go to the provider that reads pictures, which may not be the turn's.
-    if ([f.owner_id, f.added_by].some((who) => who && who !== memberId && !mayRead(who))) return { text: `"${f.name}" is a scan or a picture, and the member who shares it has not agreed to the provider that reads them.`, isError: false };
+    if ([f.owner_id, writerOf(id)].some((who) => who && who !== memberId && !mayRead(who))) return { text: `"${f.name}" is a scan or a picture, and the member who shares it has not agreed to the provider that reads them.`, isError: false };
     try {
       const scan = await scanText(id, f.path, f.name, memberId);
       text = scan.text;

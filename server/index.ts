@@ -84,7 +84,7 @@ import toolFamilies from "./src/routes/toolFamilies";
 import { adminExists, getUser, getUserByUsername, householdName, householdInfo } from "./src/services/users";
 import { householdPublicKey, proveHousehold, NONCE_RE } from "./src/services/householdKey";
 import { household as entryHousehold } from "./src/services/entryByMail";
-import { chosenProvider } from "./src/services/providerChange";
+import { chosenProvider, dropOwnKeyLeftBehind } from "./src/services/providerChange";
 import { pinNewInvocations, refreshAutoPins, seedAncillaryPinsOnce } from "./src/services/ancillary";
 import ancillaryRoute from "./src/routes/ancillary";
 import db, { dataDir } from "./src/db";
@@ -1150,6 +1150,9 @@ const seededPins = seedAncillaryPinsOnce();
 if (seededPins.length) {
   console.log(`[ancillary] pinned ${seededPins.length} function(s) to a model their size`);
 }
+// An admin's own key the household no longer thinks with does not stay.
+dropOwnKeyLeftBehind();
+setInterval(dropOwnKeyLeftBehind, 60_000).unref?.();
 // And the ones this codebase chose on an earlier start follow its current
 // advice — what the admin chose by hand never moves.
 const movedPins = refreshAutoPins();

@@ -3,6 +3,7 @@ import { PASSWORD_MIN, passwordProblem, pinProblem } from "../services/credentia
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { sessionCookie } from "../middleware/transport";
 import { eraseMember } from "../services/memberErase";
+import { dropOwnKeyLeftBehind } from "../services/providerChange";
 import {
   adminExists,
   createUser,
@@ -1201,6 +1202,7 @@ web.post("/settings", async (c) => {
     if (v === "" || v === "0" || v === "1") put("everyday_thinking", v === "" ? null : Number(v));
   }
   if (sets.length) db.run(`UPDATE households SET ${sets.join(", ")} WHERE id = 'default'`, params);
+  dropOwnKeyLeftBehind();
   // A number input always posts: "" clears the household's own cap.
   if (form.spend_cap_daily_usd !== undefined) {
     const cap = parseCapUsd(form.spend_cap_daily_usd, householdDailyCap());

@@ -8,7 +8,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
 const db = (await import("../src/db")).default;
-const { chosenProvider, providerToChoose, currentProvider, hostedProviderChange, pendingProvider, requestProviderChange, resetProviderChange, useOwnKey } = await import("../src/services/providerChange");
+const { chosenProvider, providerToChoose, currentProvider, hostedProviderChange, pendingProvider, requestProviderChange, resetProviderChange, dropOwnKeyLeftBehind, useOwnKey } = await import("../src/services/providerChange");
 const { pinnedModel, setPinnedModel } = await import("../src/services/ancillary");
 
 const { verdict } = await import("../src/services/budget");
@@ -194,6 +194,30 @@ test("from its own key to a provider it never had, the host is asked and the key
   expect(pendingProvider()).toBeNull();
   expect(chosenProvider()).toBe("mistral");
   expect(row().own).toBeNull();
+});
+
+test("the admin's key goes however the household comes to think with another provider", async () => {
+  hostedOnLyceum();
+  gateway(200);
+  await useOwnKey("inference-coop", "sk-good-key");
+  expect(dropOwnKeyLeftBehind()).toBe(false); // in use
+  // Another default model, chosen in the settings.
+  db.run(`UPDATE households SET default_model = 'deepseek/deepseek-v4.1-flash' WHERE id = 'default'`);
+  expect(dropOwnKeyLeftBehind()).toBe(true);
+  expect(row()).toEqual({ default_model: "deepseek/deepseek-v4.1-flash", ancillary_model: "deepseek/deepseek-v4.1-flash", own: null, lyceum: "k" });
+  expect(dropOwnKeyLeftBehind()).toBe(false);
+  // The host's change arrives while the server is down.
+  await useOwnKey("inference-coop", "sk-good-key");
+  await requestProviderChange("mistral");
+  resetProviderChange();
+  db.run(`UPDATE households SET mistral_api_key = 'k', lyceum_api_key = NULL, default_model = 'mistral-large-latest' WHERE id = 'default'`);
+  expect(await requestProviderChange("mistral")).toEqual({ status: "unchanged", provider: "mistral" });
+  expect(row()).toEqual({ default_model: "mistral-large-latest", ancillary_model: "mistral-large-latest", own: null, lyceum: null });
+  // On its own machine the console's keys stay, used or not.
+  db.run(`UPDATE households SET inference_coop_api_key = 'sk-mine' WHERE id = 'default'`);
+  delete process.env.MAURICE_STORE_URL;
+  expect(dropOwnKeyLeftBehind()).toBe(false);
+  expect(row().own).toBe("sk-mine");
 });
 
 test("a household that had chosen nothing may start on its own key", async () => {

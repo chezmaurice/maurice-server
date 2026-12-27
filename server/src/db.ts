@@ -389,6 +389,9 @@ db.run(`
     PRIMARY KEY (file_id, version)
   )
 `);
+// Whose a former content still is, once its file went to another member: it
+// stays on its former owner's disk, and only they see it. Null: the file's owner's.
+try { db.run(`ALTER TABLE file_versions ADD COLUMN held_by TEXT REFERENCES users(id) ON DELETE CASCADE`); } catch {}
 // Who else sees a folder (and all it holds) or a file. The owner has no row.
 db.run(`
   CREATE TABLE IF NOT EXISTS library_shares (

@@ -1,6 +1,6 @@
 ---
 title: The files library
-date: '2026-12-22'
+date: '2026-12-27'
 flags: []
 locale: en
 description: Per-member folders and files, real folders on the disk — shared with
@@ -34,7 +34,7 @@ Each member has a **5 GB quota**, applied (`413 quota_exceeded`); former content
 
 An owner shares a folder — with all it holds, now and later — or one file with members of the household. With a **guest**, only when the two may reach each other ([[maurice-households-rooms]]): the guest sees what is shared and nothing else of the library, and when the contact ends, or the guest is removed, the shares between the two end for good. The app's sharing sheet marks a guest as one. Whoever it is shared with reads, adds, replaces, renames and moves inside it. What is put in a shared folder belongs to the folder's owner from then on, counts in their quota, and stays when its author leaves. The owner deletes anything; another member, a file they added. A share ends when either side ends it. **Shares do not cross households**: two people who each have their own Maurice share files in a household where both have an account, as a member or as a guest.
 
-Replacing a file keeps the former content as a version, restorable for thirty days. Deleting sends to the trash, for thirty days.
+Replacing a file keeps the former content as a version, restorable for thirty days. Deleting sends to the trash, for thirty days. A folder moved into another member's becomes theirs as it stands: what was in its trash, and what its files held before, stay with whoever moved it (`file_versions.held_by`).
 
 ## Maurice's hands in it
 
@@ -46,7 +46,7 @@ A turn that works in the files has fourteen tool rounds instead of six, and what
 
 **Off until the member turns it on** (the library's screen, *Maurice reads your documents*; `library_reading`). Each document is then read once by a light model — `file_reading`, Gemma 4 26B on Scaleway — which writes its card: type, title, a line about it, parties, date, words to look for it by (`services/documents/reading.ts`, table `file_readings` with a full-text index). `browse_files` answers from the names and from those cards and texts, so "give me the articles of association" finds `scan0042.pdf`. New and changed documents follow within a minute or so; a moved one is not read again. A scan gives its first three pages to the card and the rest when it is opened, up to forty. At most 500 documents a day per member, under their caps. Turning it off forgets everything kept.
 
-**A folder closed to Maurice** (`folders.private`, its owner's choice): he knows the names in it, at any depth, and reads nothing there, asked or not; what was kept is forgotten, and he does not move anything out of it. The rule holds for everyone the folder is shared with.
+**A folder closed to Maurice** (`folders.private`, its owner's choice): he knows the names in it, at any depth, and reads nothing there, asked or not; what was kept is forgotten, and he does not move anything out of it. The rule holds for everyone the folder is shared with, for a file shared by itself out of it, and for what is attached to a chat: a closed folder is not offered there, attaching the folder above does not open it, and one closed after being attached is left out from the next turn, Maurice being told how many files are withheld. In the same way, what a member wrote in someone's file goes to a provider only if they agreed to it, whoever asks.
 
 Files are parsed in a process of their own (`services/documents/extract.ts`), with limits on size and time. What another member added is read only if they agreed to the provider too.
 

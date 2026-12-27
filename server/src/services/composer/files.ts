@@ -1,4 +1,4 @@
-import { listLibrary, readFile, type FolderRow, type FileRow } from "../files";
+import { closedFolders, isClosed, listLibrary, readFile, writerOf, type FolderRow, type FileRow } from "../files";
 import { estimateTokens } from "./notes";
 
 // The composer's view of a member's file library (services/files.ts owns storage
@@ -18,7 +18,11 @@ interface LibIndex {
 }
 
 function indexLibrary(userId: string): LibIndex {
-  const { folders, files } = listLibrary(userId);
+  // A folder its owner closed to Maurice is not there to be attached, nor is
+  // anything in it: attaching the folder above it does not open it.
+  const closed = closedFolders(userId), all = listLibrary(userId);
+  const folders = all.folders.filter((f) => !closed.has(f.id));
+  const files = all.files.filter((f) => !f.folder_id || !closed.has(f.folder_id));
   const idx: LibIndex = {
     folders: new Map(),
     files: new Map(),
@@ -224,9 +228,31 @@ export function resolveFolderItem(
 
 // ── Content for context-building ─────────────────────────────────────────────
 
+/** Whose words may go to the turn's provider. */
+export type May = (authorId: string) => boolean;
+
+/** Asked again at each turn, not only when the file was attached: its folder
+ *  may have been closed since, or someone else may have written in it. */
+function open(userId: string, fileId: string, may?: May): ReturnType<typeof readFile> {
+  if (isClosed(fileId)) return null;
+  const who = writerOf(fileId);
+  if (may && who && who !== userId && !may(who)) return null;
+  return readFile(userId, fileId);
+}
+
+/** What to tell Maurice of attached files he is not given: how many, not which. */
+export function withheldNote(userId: string, fileIds: string[], may?: May): string {
+  const closed = closedFolders(userId);
+  const n = fileIds.filter((id) => {
+    const who = writerOf(id);
+    return isClosed(id, closed) || (!!may && !!who && who !== userId && !may(who));
+  }).length;
+  return n ? `(${n} attached file(s) are withheld from you: in a folder closed to you, or written by a member who has not agreed to this model's provider. If asked, say so.)` : "";
+}
+
 /** A text file's content, framed for the loaded-context block. "" if missing/binary. */
-export function fileText(userId: string, fileId: string): string {
-  const r = readFile(userId, fileId);
+export function fileText(userId: string, fileId: string, may?: May): string {
+  const r = open(userId, fileId, may);
   if (!r || r.kind !== "text") return "";
   return `# ${r.name}\n\n${r.buffer.toString("utf8")}`;
 }
@@ -248,8 +274,8 @@ const mediaTypeFor = (name: string, kind: string): string => {
 };
 
 /** A binary file (img/pdf) as a base64 attachment for the model. null otherwise. */
-export function fileBinary(userId: string, fileId: string): FileAttachment | null {
-  const r = readFile(userId, fileId);
+export function fileBinary(userId: string, fileId: string, may?: May): FileAttachment | null {
+  const r = open(userId, fileId, may);
   if (!r || (r.kind !== "img" && r.kind !== "pdf")) return null;
   return { kind: r.kind, name: r.name, mediaType: mediaTypeFor(r.name, r.kind), base64: r.buffer.toString("base64") };
 }

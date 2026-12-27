@@ -22,6 +22,9 @@ const { purgeMauriceDb } = await import("../src/services/memberErase");
 const routes = (await import("../src/routes/files")).default;
 const composer = (await import("../src/routes/composer")).default;
 const { putOnTable } = await import("../src/services/composer/roomTable");
+const { freezeItems, resolveSpecAttachments, resolveSpecToText } = await import("../src/services/composer/specs");
+type ContextSpec = import("../src/services/composer/specs").ContextSpec;
+const { aiAllowed, setConsent } = await import("../src/services/aiConsent");
 
 const ADA = "fs-ada", BEN = "fs-ben", CLEO = "fs-cleo", GUS = "fs-gus";
 const ALL = [ADA, BEN, CLEO, GUS];
@@ -32,6 +35,70 @@ beforeEach(() => {
   for (const id of ALL) db.run(`INSERT INTO users (id, username, display_name, role) VALUES (?, ?, ?, ?)`, [id, id, id, id === GUS ? "guest" : "standard"]);
 });
 afterAll(() => { delete process.env.MAURICE_FILES_QUOTA_BYTES; wipe(); });
+
+describe("what goes to a provider", () => {
+  const P = "scaleway";
+  const read = async (who: string, id: string) => (await runFileTool("read_file", { file_id: id }, turn(who))).text;
+  const turn = (who: string) => ({ memberId: who, provider: P, alone: true });
+  const attached = (who: string, item: unknown, may?: (id: string) => boolean) => {
+    const { spec } = freezeItems(who, [item] as never) as { spec: ContextSpec };
+    return { spec, text: () => resolveSpecToText(who, spec, may).items.map((i) => i.text).join("\n"), binaries: () => resolveSpecAttachments(who, spec, may).map((a) => a.name) };
+  };
+  const agreed = (id: string) => aiAllowed(id, P);
+
+  test("a file shared out of a closed folder stays closed", async () => {
+    const f = lib.createFolder(ADA, null, "Health")!, s = lib.saveFile(ADA, f.id, "results.txt", b("SECRET"))!;
+    for (const id of ALL) setConsent(id, "accepted", [P]);
+    lib.shareItem(ADA, s.id, BEN);
+    expect(await read(BEN, s.id)).toContain("SECRET");
+    lib.setPrivate(ADA, f.id, true);
+    expect(await read(BEN, s.id)).not.toContain("SECRET");
+    expect(text(BEN, s.id)).toBe("SECRET"); // closed to Maurice, not to Ben
+  });
+
+  test("the words of whoever refused do not go, whoever's file they are in", async () => {
+    const f = lib.createFolder(ADA, null, "House")!, s = lib.saveFile(ADA, f.id, "list.txt", b("ada's"))!;
+    lib.shareItem(ADA, f.id, BEN); lib.shareItem(ADA, f.id, CLEO);
+    for (const id of ALL) setConsent(id, "accepted", [P]);
+    setConsent(BEN, "declined", []);
+    expect(await read(CLEO, s.id)).toContain("ada's");
+    lib.replaceContent(BEN, s.id, b("BENS-WORDS"));
+    const n = lib.saveFile(BEN, f.id, "new.txt", b("BENS-NEW"))!, pic = lib.saveFile(BEN, f.id, "pic.png", b("BENS-PIC"))!;
+    for (const who of [ADA, CLEO]) for (const x of [s, n]) expect(await read(who, x.id)).not.toContain("BENS");
+    for (const item of [{ type: "folder", id: f.id }, { type: "file", id: n.id }, { type: "file", id: pic.id }]) {
+      const a = attached(ADA, item, agreed);
+      expect(a.text()).not.toContain("BENS");
+      expect(a.text()).toContain("withheld");
+      expect(a.binaries()).toEqual([]);
+    }
+    // Put back by someone else, they are still Ben's.
+    lib.replaceContent(ADA, s.id, b("ada again"));
+    expect(await read(CLEO, s.id)).toContain("ada again");
+    lib.restoreVersion(ADA, s.id, 2);
+    expect(text(ADA, s.id)).toBe("BENS-WORDS");
+    expect(await read(CLEO, s.id)).not.toContain("BENS");
+    setConsent(BEN, "accepted", [P]);
+    expect(attached(ADA, { type: "folder", id: f.id }, agreed).text()).toContain("BENS-NEW");
+  });
+
+  test("attaching a folder does not open what is closed in it, then or since", () => {
+    const f = lib.createFolder(ADA, null, "Papers")!, sub = lib.createFolder(ADA, f.id, "Closed")!, deep = lib.createFolder(ADA, sub.id, "Deep")!;
+    lib.saveFile(ADA, f.id, "open.txt", b("OPEN"));
+    const s = lib.saveFile(ADA, deep.id, "s.txt", b("SECRET"))!;
+    lib.saveFile(ADA, deep.id, "scan.png", b("SCAN"));
+    const before = attached(ADA, { type: "folder", id: f.id }), alone = attached(ADA, { type: "file", id: s.id });
+    expect(before.text()).toContain("SECRET"); expect(before.binaries()).toEqual(["scan.png"]);
+    lib.setPrivate(ADA, sub.id, true);
+    expect(before.text()).toContain("OPEN"); expect(before.text()).not.toContain("SECRET"); expect(before.text()).toContain("2 attached file(s) are withheld");
+    expect(before.binaries()).toEqual([]);
+    expect(alone.text()).not.toContain("SECRET");
+    const now = attached(ADA, { type: "folder", id: f.id });
+    expect(now.text()).toBe("# open.txt\n\nOPEN");
+    expect(JSON.stringify(now.spec)).not.toContain(s.id);
+    lib.setPrivate(ADA, sub.id, false);
+    expect(before.text()).toContain("SECRET");
+  });
+});
 
 const b = (s: string) => Buffer.from(s);
 const text = (u: string, id: string, v?: number) => { const f = lib.openFile(u, id, v); return f && fs.readFileSync(f.path, "utf8"); };
@@ -423,16 +490,56 @@ describe("the library on the disk", () => {
     expect(fs.existsSync(at("Work", "code", ".git"))).toBe(true);
   });
 
-  test("a folder handed over goes to its new owner's disk, past included", () => {
+  test("a folder handed over goes to its new owner's disk, without its past", () => {
     const { shared } = accounts();
     const trips = lib.createFolder(BEN, null, "Trips")!;
     const f = lib.saveFile(BEN, trips.id, "train.txt", b("55"))!, old = lib.saveFile(BEN, trips.id, "old.txt", b("old"))!;
     lib.replaceContent(BEN, f.id, b("60")); lib.deleteFile(BEN, old.id);
+    const sub = lib.createFolder(BEN, trips.id, "Drafts")!, draft = lib.saveFile(BEN, sub.id, "draft.txt", b("draft"))!;
+    lib.deleteFile(BEN, draft.id); lib.deleteFolder(BEN, sub.id);
+    lib.shareItem(ADA, shared.id, CLEO);
     lib.updateFolder(BEN, trips.id, { parent_id: shared.id });
+    // Neither what was thrown away nor what the file held before is given.
+    expect(lib.listTrash(ADA)).toEqual([]);
+    for (const who of [ADA, CLEO]) {
+      expect([text(who, f.id), text(who, f.id, 1), text(who, old.id), text(who, draft.id)]).toEqual(["60", null, null, null]);
+      expect(lib.listVersions(who, f.id)).toEqual([]);
+      expect(lib.restoreVersion(who, f.id, 1).ok).toBe(false);
+    }
+    expect(lib.restoreItem(ADA, old.id)).toBe(false);
+    // Its former owner still has them, and the bytes never left their disk.
+    expect(lib.listTrash(BEN).map((t) => t.name).sort()).toEqual(["Drafts", "old.txt"]);
+    expect(text(BEN, f.id, 1)).toBe("55");
+    expect(paths(BEN).filter((p) => p.includes("versions")).length).toBe(1);
+    expect(lib.restoreItem(BEN, old.id)).toBe(true);
+    expect(paths(BEN)).toContain("old.txt");
+    // What is written from then on has a past everyone there sees.
+    lib.replaceContent(ADA, f.id, b("65"));
+    expect(lib.listVersions(CLEO, f.id)!.map((v) => v.version)).toEqual([2]);
+    expect(lib.restoreVersion(BEN, f.id, 1).ok).toBe(true);
+    expect(text(ADA, f.id)).toBe("55");
+    // Gone for good with the file.
+    lib.deleteFile(ADA, f.id); lib.emptyTrash(ADA);
+    expect(paths(BEN).filter((p) => p.includes("versions"))).toEqual([]);
+  });
+
+  test("former contents held by one go when either leaves", async () => {
+    const { shared } = accounts();
+    const { eraseMember } = await import("../src/services/memberErase");
+    const moved = () => {
+      const f = lib.saveFile(BEN, null, "n.txt", b("first"))!;
+      lib.replaceContent(BEN, f.id, b("second")); lib.updateFile(BEN, f.id, { folder_id: shared.id });
+      return f.id;
+    };
+    const one = moved();
+    await eraseMember(BEN, "data");
+    expect(db.query(`SELECT 1 FROM file_versions WHERE file_id = ?`).get(one)).toBeNull();
+    expect(text(ADA, one)).toBe("second");
+    lib.shareItem(ADA, shared.id, BEN);
+    moved();
+    expect(paths(BEN).length).toBe(1);
+    await eraseMember(ADA, "data");
     expect(paths(BEN)).toEqual([]);
-    expect(text(ADA, f.id, 1)).toBe("55");
-    expect(lib.restoreItem(ADA, old.id)).toBe(true);
-    expect(paths(ADA)).toContain("Private/Accounts/Trips/old.txt");
   });
 
   test("files kept under opaque names find their place, once", () => {

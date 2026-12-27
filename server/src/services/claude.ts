@@ -2013,9 +2013,9 @@ function trackedBooks(
           attachments.push(a);
         }
       };
-      if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice));
+      if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice, mayShare));
       pushAtt(resolveTableAttachments(conversationId, mayShare));
-      pushAtt(resolveAttachments(memberId, conversationId));
+      pushAtt(resolveAttachments(memberId, conversationId, mayShare));
       attachBinaries(messages, attachments);
     } catch (err) {
       console.error("[claude] composer context failed:", (err as Error)?.message);
