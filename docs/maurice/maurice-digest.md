@@ -1,6 +1,6 @@
 ---
 title: Maurice — the digest
-date: '2026-12-22'
+date: '2026-12-27'
 flags: []
 locale: en
 description: 'The system documentation condensed to what a user needs: everything
@@ -20,14 +20,14 @@ covers:
   maurice-carnet: '2026-12-21'
   maurice-chat: '2026-12-21'
   maurice-composer: '2026-12-17'
-  maurice-data-model: '2026-12-22'
+  maurice-data-model: '2026-12-27'
   maurice-docs: '2026-11-27'
   maurice-domains: '2026-11-27'
   maurice-files: '2026-12-22'
   maurice-households-rooms: '2026-12-22'
   maurice-knowledge: '2026-12-17'
   maurice-personas-hats: '2026-09-19'
-  maurice-server: '2026-12-23'
+  maurice-server: '2026-12-27'
   maurice-shared-gardens: '2026-11-29'
   maurice-tools: '2026-12-14'
   maurice-web-garden: '2026-12-23'
@@ -135,20 +135,20 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 
 ## 7. Models and providers
 
-- **Providers:** Anthropic (Claude Opus 5.5, Sonnet 5.5 and Haiku 4.5); OpenAI, Mistral (Large 4 and Small 4), Z.ai, **Scaleway** (Generative APIs, Paris) and **Lyceum** (European Union; DeepSeek V4.1 Flash, Qwen 3.8 27B, GLM 5.3) through an OpenAI-style path; **Ollama** for local models (free, unmetered); an echo mode when no key is set.
+- **Providers:** Anthropic (Claude Opus 5.5, Sonnet 5.5 and Haiku 4.5); OpenAI, Mistral (Large 4 and Small 4), Z.ai, **Scaleway** (Generative APIs, Paris) and **Lyceum** (European Union; DeepSeek V4.1 Flash, Qwen 3.8 27B, GLM 5.3) through an OpenAI-style path; on a household you run yourself, **the Inference Cooperative** too, with a member's own key from the cooperative (through its gateway in Switzerland to models run in the European Union: DeepSeek V4.1 Flash, GLM 5.3, Kimi K3.1 Pro, Mistral Small 4, Gemma 4 31B); **Ollama** for local models (free, unmetered); an echo mode when no key is set.
 - **A hosted household chooses one provider** — Lyceum, Mistral or Scaleway — in the sign-up form, which lists them alphabetically, says where each company is and recommends none. Its admin can change it later in Settings → Models → *AI provider*: the change takes about a minute, conversations and notes stay where they are, and each member is asked to agree to the new provider. Whatever the choice, the search of notes goes to Scaleway; dictation stays with Mistral for a household that thinks with Mistral and goes to Scaleway for the others (Lyceum transcribes nothing); the consent screen says, under each provider, what it receives.
 - **A key is what makes a model exist**: the apps and the admin console only list models whose provider has a key.
 - **One model for everyone.** Every member, the admin included, uses the household's default model — or, if the household has no key for that model's provider but has another's, a model it can call. The admin may **offer others** beside it, to the whole household or to some members only, in Settings → Models (the Apple apps; on Android since Maurice 0.5.21 on Obtainium) or the console. A household that offers nothing shows no choice of model anywhere: no model pill in a conversation, no model section in a domain.
 - **Which model answers:** the conversation's domain (if it names one), else the member's own choice, else the household default — each only among the models the member may use; a choice that is no longer offered falls back to the default. Where there is a choice, the model pill in the composer switches model, grouped by provider; the apps re-read the list when they come back to the foreground, and say so when a choice is refused. There is **no automatic failover** between providers.
 - **The household default follows Maurice's recommendation** unless the admin chose another model: a household on the recommended model moves to the next one with the update that changes it, and so does a member or a domain that had picked it. On Scaleway the recommendation is **DeepSeek V4.1 Flash** as everyone's model and the small **Qwen 3.6** for light work.
-- **Background work** (summaries, briefs, mail reading, the documentation tool…) runs through named *ancillary invocations*. Each resolves to an admin's pin, else its own default, else the household's ancillary model, else the chat default. Chapter summaries and the full mail reading use the household's default model; summaries and other prose, and the night's domain work, prefer DeepSeek V4 Flash; light sorting jobs prefer the small Qwen. Those are Scaleway's models; a household whose default model runs on Lyceum or Mistral gets the equivalent from its own provider (DeepSeek V4.1 Flash and GLM 5.3 on Lyceum, Small 4 and Large 4 on Mistral).
+- **Background work** (summaries, briefs, mail reading, the documentation tool…) runs through named *ancillary invocations*. Each resolves to an admin's pin, else its own default, else the household's ancillary model, else the chat default. Chapter summaries and the full mail reading use the household's default model; summaries and other prose, and the night's domain work, prefer DeepSeek V4 Flash; light sorting jobs prefer the small Qwen. Those are Scaleway's models; a household whose default model runs on Lyceum or Mistral gets the equivalent from its own provider (DeepSeek V4.1 Flash and GLM 5.3 on Lyceum, Small 4 and Large 4 on Mistral, DeepSeek V4.1 Flash and GLM 5.3 on the Inference Cooperative).
 - **Reasoning:** a household setting for the everyday Maurice ("answer directly" by default) and a per-domain choice; some models always reason, DeepSeek V4 Flash can be told not to, and on Claude Opus 5.5 "answer directly" means the least reasoning it allows. A domain's creativity setting is ignored by the current Claude models, which accept none.
-- **Prompt caching** lowers the cost of repeated prefixes: explicitly on Anthropic, automatically on Z.ai, Mistral and Lyceum and, among Scaleway's models, reported only by DeepSeek V4 Flash. The cost meter shows what it saved.
+- **Prompt caching** lowers the cost of repeated prefixes: explicitly on Anthropic, automatically on Z.ai, Mistral, Lyceum and the Inference Cooperative's DeepSeek and GLM and, among Scaleway's models, reported only by DeepSeek V4 Flash. The cost meter shows what it saved.
 - **Context window:** when a conversation outgrows the model's window, the oldest turns are dropped, the cut is remembered so later turns stay consistent, and the model is told the beginning is missing.
 - **Provider plugins** can add a provider from outside the repository; none ships.
 - **When a provider refuses on billing grounds** — credits run out, a model outside the account's package, a failed payment to settle — Maurice says so in a sentence, in the chat and under a background job such as chapter summaries, and asks you to tell the household admin. Such a refusal is not tried again.
 
-*Gaps:* the choice of provider, at sign-up and in the settings, came to Android with Maurice 0.5.32 (18 December 2026, Obtainium; the Play build and the Windows and Linux installers follow), where the providers show as squares of colour, not logos — a household created from an earlier Android or desktop app gets the host's default provider; embeddings go to Scaleway whichever provider a household thinks on, and so does a Lyceum household's dictation; the choice of a way to dictate and live dictation are in the Apple apps since 1.0.5 and in Maurice 0.5.32 on Android, and were tried against the server at home only, not on a hosted household; on Lyceum, GLM 5.3 always reasons before answering; no provider failover; the context size is estimated from characters, not counted tokens; caching is invisible on most Scaleway models; Scaleway retires GLM 5.2 on 16 November 2026 (GLM 5.3, on Scaleway too, replaces it).
+*Gaps:* the choice of provider, at sign-up and in the settings, came to Android with Maurice 0.5.32 (18 December 2026, Obtainium; the Play build and the Windows and Linux installers follow), where the providers show as squares of colour, not logos — a household created from an earlier Android or desktop app gets the host's default provider; embeddings go to Scaleway whichever provider a household thinks on, and so does a Lyceum household's dictation; the choice of a way to dictate and live dictation are in the Apple apps since 1.0.5 and in Maurice 0.5.32 on Android, and were tried against the server at home only, not on a hosted household; on Lyceum, GLM 5.3 always reasons before answering; a hosted household cannot bring its own provider key; the Inference Cooperative's terms forbid sharing one's credentials and sending it sensitive personal data (health, religion, opinions…) without a written agreement, and whether one key may serve a whole household is not settled; it transcribes nothing and Maurice does not index notes with it; no provider failover; the context size is estimated from characters, not counted tokens; caching is invisible on most Scaleway models; Scaleway retires GLM 5.2 on 16 November 2026 (GLM 5.3, on Scaleway too, replaces it).
 
 *Detail:* `server`, `chat`.
 
