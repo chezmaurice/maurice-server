@@ -146,8 +146,18 @@ export interface ModelInput {
   thinking?: Thinking;
 }
 
+/** Whether a model may stand under a provider. The Inference Cooperative's
+ *  gateway also serves hosts outside the European Union, and consent is given
+ *  per provider: a model from anywhere but the two hosts the consent screen
+ *  speaks of would make it untrue. Its aliases are refused as well: they name
+ *  no host, and the cooperative re-points them. */
+export function modelAllowed(provider: string, id: string): boolean {
+  return provider !== "inference-coop" || /^(greenpt|regolo)\/./.test(id);
+}
+
 export function addModel(input: ModelInput): Model {
   const provider = input.provider ?? (input.tier === "local" ? "ollama" : "anthropic");
+  if (!modelAllowed(provider, input.id)) throw new Error(`${input.id} is not served where ${provider}'s consent text says`);
   db.run(
     `INSERT INTO models (id, name, tier, vendor, provider, ctx, ram, discovered, descr, vision, thinking, sort)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 100)

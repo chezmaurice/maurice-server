@@ -17,6 +17,7 @@
  * that never asks gets no outside provider for its member until one does.
  */
 import db from "../db";
+import { t } from "./i18n";
 
 export type ConsentStatus = "accepted" | "declined";
 
@@ -43,9 +44,10 @@ const KNOWN: Record<string, Omit<ProviderInfo, "id">> = {
   mistral: { name: "Mistral AI", region: "FR", city: "Paris" },
   // Lyceum Technology (Berlin): serverless models run in Paris and in Finland.
   lyceum: { name: "Lyceum Technology", region: "EU", city: null },
-  // The gateway is in Switzerland; the seeded models run in the European Union
-  // (db.ts). The region says where the data is processed.
-  "inference-coop": { name: "The Inference Cooperative (GreenPT, Regolo)", region: "EU", city: null },
+  // The region is where the models run: models.ts takes none that runs outside
+  // the European Union. The gateway on the way is in Switzerland, which the
+  // consent screen says too (consentInfo).
+  "inference-coop": { name: "The Inference Cooperative", region: "EU", city: null },
   anthropic: { name: "Anthropic", region: "US", city: null },
   openai: { name: "OpenAI", region: "US", city: null },
   gemini: { name: "Google Gemini", region: "US", city: null },
@@ -63,6 +65,14 @@ export function isLocalProvider(provider: string | null | undefined): boolean {
 
 export function providerInfo(id: string): ProviderInfo {
   return { id, ...(KNOWN[id] ?? { name: id, region: null, city: null }) };
+}
+
+/** A provider as the consent screen names it. The apps show a name and one
+ *  place; a provider whose data also passes through another country says so in
+ *  its name, in the member's language, and apps already installed show it. */
+export function consentInfo(id: string, lang: string): ProviderInfo {
+  const info = providerInfo(id);
+  return id === "inference-coop" ? { ...info, name: t(lang, "consent.inference_coop") } : info;
 }
 
 /** The provider the corpus embeds with, read from the container's settings.

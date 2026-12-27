@@ -40,7 +40,7 @@ import {
   removeLibrary,
   validateLibraryRoot,
 } from "../services/calibreLibraries";
-import { listModels, getModel, addModel, removeModel, setModelCtx, setModelThinking, configuredProviders, householdDefaultModel, THINKING_VALUES, type Model } from "../services/models";
+import { listModels, getModel, addModel, modelAllowed, removeModel, setModelCtx, setModelThinking, configuredProviders, householdDefaultModel, THINKING_VALUES, type Model } from "../services/models";
 import {
   ancillaryTable, applyRecommendedPins, hasRecommendations, householdAncillaryModel,
   presentInvocations, recommendedModel, setHouseholdAncillaryModel, setPinnedModel,
@@ -1341,6 +1341,7 @@ web.post("/models/new", async (c) => {
   const id = (form.id as string)?.trim();
   const name = (form.name as string)?.trim();
   if (!id || !name) return c.redirect(`/admin/models/new?provider=${provider}&error=err_id_name_required`);
+  if (!modelAllowed(provider, id)) return c.redirect(`/admin/models/new?provider=${provider}&error=err_host_outside_eu`);
   if (provider === "ollama") {
     addModel({ id, name, tier: "local", vendor: "Ollama", provider: "ollama", ctx: 8, ram: parseInt(form.ram as string) || 0, discovered: false, descr: "Added manually." });
   } else {

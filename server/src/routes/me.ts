@@ -1,5 +1,6 @@
 // /api/me — what the signed-in member may know about themselves that no
 // other route carries. (Their profile is /api/users/me.)
+import { userLocale } from "../services/i18n";
 import { HOSTED_PROVIDERS, providerToChoose } from "../services/providerChange";
 import { Hono } from "hono";
 import { requestOrigin } from "../../lib/requestOrigin";
@@ -25,7 +26,7 @@ import {
 } from "../services/invites";
 import { ancillaryTable } from "../services/ancillary";
 import {
-  embeddingProvider, getConsent, isLocalProvider, providerInfo, setConsent, uncovered,
+  embeddingProvider, getConsent, isLocalProvider, consentInfo, setConsent, uncovered,
 } from "../services/aiConsent";
 import { dictationEngine, liveDictationOffered } from "../services/dictation";
 import { getHouseholdConfig } from "../services/claude";
@@ -359,7 +360,7 @@ function consentView(userId: string) {
   const missing = uncovered(userId, inUse);
   return {
     record,
-    providers: inUse.map((p) => ({ ...providerInfo(p), uses: uses.get(p) ?? [] })),
+    providers: inUse.map((p) => ({ ...consentInfo(p, userLocale(userId)), uses: uses.get(p) ?? [] })),
     needs_answer: !record || (record.status === "accepted" && missing.length > 0),
     // Before anything else: the owner picks the provider Maurice thinks with
     // (POST /api/admin/provider); everyone else waits for that, then answers

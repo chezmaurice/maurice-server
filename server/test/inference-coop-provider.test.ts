@@ -9,11 +9,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 const db = (await import("../src/db")).default;
-const { configuredProviders, getModel } = await import("../src/services/models");
+const { addModel, configuredProviders, getModel, modelAllowed } = await import("../src/services/models");
 const { priceFor, newUsage, priceUsage } = await import("../src/services/pricing");
 const { OPENAI_STYLE_BASE_URL, getHouseholdConfig, openaiStyleKey, thinkingBody } = await import("../src/services/claude");
 const { reasoningBody, recommendedModel } = await import("../src/services/ancillary");
-const { providerInfo } = await import("../src/services/aiConsent");
+const { consentInfo, providerInfo } = await import("../src/services/aiConsent");
 const { billingErrorKind } = await import("../src/services/openaiChat");
 const { docsModel } = await import("../src/services/mauriceDocs");
 
@@ -65,4 +65,21 @@ test("reasoning is switched off only for a recorded 'answer directly', where it 
 
 test("a spent allowance is told as one, not as a status code", () => {
   expect(billingErrorKind(`{"error":{"message":"Budget has been exceeded! Current cost: 15.01, Max budget: 15.0","type":"budget_exceeded"}}`)).toBe("out_of_credits");
+});
+
+test("the consent screen also says the gateway is in Switzerland, in the member's language", () => {
+  expect(consentInfo("inference-coop", "en").name).toContain("Switzerland");
+  expect(consentInfo("inference-coop", "fr").name).toContain("Suisse");
+  expect(consentInfo("inference-coop", "fr").region).toBe("EU");
+  expect(consentInfo("lyceum", "fr")).toEqual(providerInfo("lyceum"));
+});
+
+test("a model served outside the European Union, or by an alias that names no host, cannot be added", () => {
+  for (const id of ["tinfoil/glm-5.3", "deepseek-flash-tee", "deepseek-flash-green", "greenpt/"]) {
+    expect(modelAllowed("inference-coop", id)).toBe(false);
+    expect(() => addModel({ id, name: "x", tier: "cloud", provider: "inference-coop" })).toThrow();
+    expect(getModel(id)).toBeNull();
+  }
+  expect(modelAllowed("inference-coop", "regolo/qwen3.5-122b")).toBe(true);
+  expect(modelAllowed("scaleway", "glm-5.3")).toBe(true);
 });
