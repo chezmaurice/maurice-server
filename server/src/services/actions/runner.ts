@@ -5,7 +5,8 @@
 // date. All it can reach is `callTool`, answered by the server over this
 // process's channel, and `db`, the project's database (database.ts): SQLite in
 // WebAssembly too, over a copy in memory. The process apart is for what an interpreter cannot
-// promise — a program that never yields is killed with it.
+// promise — a program that never yields is killed with it, and so is one that
+// takes more memory than the whole process is allowed (guard.ts).
 import { readFileSync, writeFileSync } from "node:fs";
 import { getQuickJS, type QuickJSHandle } from "quickjs-emscripten";
 // @ts-ignore no types are published with it
@@ -16,6 +17,10 @@ export type FromRunner = { ready: true } | { call: number; name: string; args: s
 export type ToRunner = { job: Job } | { answer: number; value?: string; error?: string };
 
 const MEMORY = 512 << 20, STACK = 1 << 20, DATABASE = 50 << 20, ROWS = 100_000;
+/** What SQLite may take, what one query may answer, and the process in all. */
+const SQLITE = 256 << 20, ANSWERED = 64_000_000, PROCESS = 1 << 30;
+/** What a program may ask of the server in one run, a call at a time. */
+const CALLS = 500, ASKED = 32_000_000, RESULT = 400_000;
 const send = (m: FromRunner) => process.send!(m);
 
 const MAIN = `import action from "./action.js";
@@ -35,6 +40,7 @@ async function database(at: Job["database"]) {
     if (d) return d;
     d = new SQL.Database(was ?? undefined);
     d.run(`PRAGMA foreign_keys = ON`);
+    d.run(`PRAGMA hard_heap_limit = ${SQLITE}`); // cannot be raised again
     d.run(`PRAGMA max_page_count = ${DATABASE / 4096}`);
     tables = schema(d);
     return d;
@@ -50,9 +56,15 @@ async function database(at: Job["database"]) {
       else if (change) base.run(text, given);
       else {
         const s = base.prepare(text), rows: unknown[] = [];
+        let size = 0;
         try {
           s.bind(given);
-          while (s.step()) { if (rows.push(s.getAsObject()) > ROWS) throw new Error(`more than ${ROWS} rows; ask for fewer`); }
+          while (s.step()) {
+            const r = s.getAsObject();
+            if (rows.push(r) > ROWS) throw new Error(`more than ${ROWS} rows; ask for fewer`);
+            for (const v of Object.values(r) as any[]) size += v?.length ?? 8;
+            if (size > ANSWERED) throw new Error("too much in one answer; ask for less");
+          }
         } finally { s.free(); }
         return rows;
       }
@@ -86,16 +98,24 @@ async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer
     return e && typeof e === "object" && "message" in e ? `${e.name ?? "Error"}: ${e.message}${e.stack ? `\n${String(e.stack).trim()}` : ""}` : String(e);
   };
   vm.newString(JSON.stringify(job.context)).consume((h) => vm.setProp(vm.global, "__context", h));
-  let n = 0;
+  let n = 0, asked = 0, busy = false;
+  // One at a time: the server answers its members between two of them.
+  const waiting: { call: number; name: string; args: string }[] = [];
+  const next = () => { const m = waiting.shift(); busy = !!m; if (m) send(m); };
   vm.newFunction("__call", (name, args) => {
+    if (n >= CALLS) return { error: vm.newError(`more than ${CALLS} calls in one run`) };
+    const given = vm.getString(args);
+    if ((asked += given.length) > ASKED) return { error: vm.newError("too much was asked in one run") };
     const id = ++n, p = vm.newPromise();
     answers.set(id, (m) => {
       answers.delete(id);
       if (m.error !== undefined) vm.newError(m.error).consume((h) => p.reject(h));
       else vm.newString(m.value ?? "null").consume((h) => p.resolve(h));
+      next();
       rt.executePendingJobs();
     });
-    send({ call: id, name: vm.getString(name), args: vm.getString(args) });
+    waiting.push({ call: id, name: vm.getString(name).slice(0, 100), args: given });
+    if (!busy) next();
     return p.handle;
   }).consume((h) => vm.setProp(vm.global, "__call", h));
   vm.newFunction("__sql", (change, text, params) => {
@@ -117,6 +137,7 @@ async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer
   const r = await settled;
   if (r.error) throw new Error(say(r.error));
   const done = vm.getString(r.value);
+  if (done.length > RESULT) throw new Error(`its result is too large (${done.length} characters; ${RESULT} at most)`);
   // What it says went wrong is not kept, any more than what stopped it.
   const left = JSON.parse(done)?.isError === true ? null : base.leave();
   return { done, ...(left ? { database: left } : {}) };
@@ -128,5 +149,9 @@ if (typeof process.send === "function") {
     if ("answer" in m) return answers.get(m.answer)?.(m);
     run(m.job, answers).then(send, (e) => send({ failed: String(e?.message ?? e).slice(0, 4_000) }));
   });
-  send({ ready: true });
+  const guard = new Worker(new URL("./guard.ts", import.meta.url).href);
+  guard.onmessage = () => send({ ready: true });
+  guard.onerror = () => process.exit(1); // unwatched, it does not run
+  // A little after the server's own limit, whose words are better.
+  guard.postMessage({ memory: PROCESS, ms: (Number(process.argv[2]) || 30_000) + 2_000 });
 }

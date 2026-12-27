@@ -24,11 +24,14 @@ afterAll(() => { delete process.env.MAURICE_ACTION_SECONDS; wipe(); });
 
 let project = "", root = "", actions = "", outside = "";
 const put = (folder: string, name: string, text: string | Buffer) => lib.saveFile(ADA, folder, name, Buffer.from(text as string))!.id;
-const action = (name: string, program: string, more: Record<string, string> = {}) => {
+/** The member's yes to every action there is, as it is now. */
+const approve = () => { const p = P.getProject(project, ADA)!; for (const a of A.allActions(ADA, p)) A.approveAction(ADA, p, a.id, a.hash, null); };
+const action = (name: string, program: string, more: Record<string, string> = {}, yes = true) => {
   const f = lib.createFolder(ADA, actions, name)!.id;
   put(f, "ACTION.md", `---\nname: ${name}\ndescription: Says "${name}".\n---\nIn words.`);
   put(f, "action.js", program);
   for (const [k, v] of Object.entries(more)) put(f, k, v);
+  if (yes) approve();
   return `action__${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
 };
 const run = (name: string, memberId = ADA, conversationId = CONVO, input: unknown = {}) => A.runActionTool(name, input, { memberId, conversationId, provider: "ollama" });
@@ -80,7 +83,7 @@ test("it reaches nothing of the machine", async () => {
 
 test("a file beside it can be imported; a failure is told, and a program that never ends is ended", async () => {
   expect((await run(action("Split", `import { two } from "./more.js"; ${says("return two + 1")}`, { "more.js": "export const two = 2;" }))).text).toContain("\n3\n");
-  expect((await run(action("Broken", says("return undefinedThing.x")))).text).toMatch(/failed, and kept nothing: ReferenceError.*undefinedThing/s);
+  expect((await run(action("Broken", says("return undefinedThing.x")))).text).toMatch(/failed, and kept nothing\..*BEGIN UNTRUSTED FILES.*ReferenceError.*undefinedThing/s);
   expect((await run(action("Mute", "export default () => ({ total: 3 })"))).text).toContain("it must answer");
   process.env.MAURICE_ACTION_SECONDS = "1";
   expect((await run(action("Endless", "export default () => { for (;;); }"))).text).toContain("more than 1 seconds");
@@ -136,7 +139,7 @@ test("the actions of a project share its database; one that fails keeps nothing 
   const list = action("List", says(`return db.query("SELECT what, ok FROM notes WHERE id > :from ORDER BY id", { from: 0 })`));
   expect((await run(list)).text).toContain("no such table: notes");
   expect(said(await give(keep, { what: "l'eau; DROP TABLE notes" }))).toEqual({ changes: 1, lastId: 1 });
-  expect((await give(keep, { what: "lost", fail: true })).text).toContain("kept nothing: Error: no");
+  expect((await give(keep, { what: "lost", fail: true })).text).toMatch(/kept nothing\..*Error: no/s);
   // Two at once, one after the other: neither loses the other's.
   await Promise.all([give(keep, { what: "b" }), give(keep, { what: "c" })]);
   expect(said(await run(list)).map((r: any) => r.what)).toEqual(["l'eau; DROP TABLE notes", "b", "c"]);
@@ -175,6 +178,7 @@ test("a view runs the actions of its project; one made for views is not a tool o
   const f = lib.createFolder(ADA, actions, "Tick")!.id;
   put(f, "ACTION.md", "---\nname: Tick\ndescription: From the view.\nvisibility: app\n---");
   put(f, "action.js", `export default ({ input }) => ({ content: [{ type: "text", text: "ok" }], structuredContent: { got: input.id } })`);
+  approve();
   const post = (who: string, slug: string, input: unknown) => routes.request(`/${project}/actions/${slug}`, { method: "POST", body: JSON.stringify({ input }), headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(who).token}` } });
   expect(A.actionToolsFor(ADA, CONVO, "ollama").map((t) => t.name)).not.toContain("action__tick");
   expect((await run("action__tick")).isError).toBe(true);
@@ -200,6 +204,87 @@ test("a view names the libraries it draws with; they are served once, and never 
   expect((await get("..%2F..%2Fpackage.json")).status).toBe(404);
   expect((await routes.request("/libraries/d3")).status).toBe(401);
 });
+
+const ask = (who: string, method: string, at: string, body?: unknown) =>
+  routes.request(`/${project}${at}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(who).token}` } });
+
+test("an action runs only as the member approved it", async () => {
+  const name = action("Waits", says("return 1"), {}, false), slug = name.slice("action__".length);
+  const here = async () => ((await (await ask(ADA, "GET", "/actions")).json()) as any).actions.find((a: any) => a.name === "Waits");
+  const offered = () => A.actionToolsFor(ADA, CONVO, "ollama").some((t) => t.name === name);
+  expect(offered()).toBe(false);
+  expect((await run(name)).isError).toBe(true);
+  expect((await ask(ADA, "POST", `/actions/${slug}`, {})).status).toBe(404);
+  expect(A.waitingNotice(ADA, CONVO, "ollama")).toContain("1 action(s)");
+  expect(A.waitingNotice(ADA, CONVO, "ollama")).not.toContain("Waits");
+  const first = await here();
+  expect(first).toMatchObject({ approved: "new", description: 'Says "Waits".' });
+  expect(first.files.map((f: any) => f.name)).toEqual(["ACTION.md", "action.js"]);
+  expect((await ask(BEN, "GET", "/actions")).status).toBe(404);
+  expect((await ask(BEN, "PUT", `/approvals/${first.id}`, { hash: first.hash })).status).toBe(404);
+  expect((await ask(ADA, "PUT", `/approvals/${first.id}`, { hash: "0".repeat(64) })).status).toBe(409);
+  expect((await ask(ADA, "PUT", `/approvals/${first.id}`, { hash: first.hash })).status).toBe(200);
+  expect((await run(name)).text).toContain("\n1\n");
+  // Any of its parts changed, a file added or one taken away: another yes.
+  const js = (db.query(`SELECT id FROM files WHERE folder_id = ? AND name = 'action.js'`).get(first.id) as any).id;
+  lib.replaceContent(ADA, js, Buffer.from(says("return 2")));
+  expect((await here()).approved).toBe("changed");
+  expect((await run(name)).isError).toBe(true);
+  expect((await ask(ADA, "PUT", `/approvals/${first.id}`, { hash: first.hash })).status).toBe(409);
+  approve();
+  expect((await run(name)).text).toContain("\n2\n");
+  const view = put(first.id, "view.html", "<p>new</p>");
+  expect(offered()).toBe(false);
+  lib.deleteFile(ADA, view);
+  expect(offered()).toBe(true);
+  // One that waits does not stand in the way of another of the same name.
+  put(lib.createFolder(ADA, actions, "A first")!.id, "ACTION.md", "---\nname: Waits\ndescription: Another.\n---");
+  expect(offered()).toBe(true);
+});
+
+test("those the project's folder is shared with change nothing in its actions, and all the rest", () => {
+  const f = lib.createFolder(ADA, actions, "Guarded")!.id, mine = put(f, "action.js", says("return 1"));
+  lib.replaceContent(ADA, mine, Buffer.from(says("return 2")));
+  lib.shareItem(ADA, root, BEN);
+  const theirs = lib.createFolder(BEN, root, "From Ben")!.id, note = lib.saveFile(BEN, theirs, "action.js", Buffer.from("x"))!.id;
+  const own = lib.createFolder(BEN, null, "Of Ben")!.id;
+  expect(lib.saveFile(BEN, f, "more.js", Buffer.from("x"))).toBeNull();
+  expect(lib.saveFile(BEN, actions, "x.md", Buffer.from("x"))).toBeNull();
+  expect(lib.createFolder(BEN, actions, "Mine")).toBeNull();
+  expect(lib.replaceContent(BEN, mine, Buffer.from("x")).ok).toBe(false);
+  expect(lib.restoreVersion(BEN, mine, 1).ok).toBe(false);
+  expect(lib.updateFile(BEN, mine, { name: "y.js" })).toBeNull();
+  expect(lib.updateFile(BEN, mine, { folder_id: theirs })).toBeNull();
+  expect(lib.updateFile(BEN, note, { folder_id: f })).toBeNull();
+  expect(lib.updateFolder(BEN, theirs, { parent_id: actions })).toBeNull();
+  expect(lib.updateFolder(BEN, own, { parent_id: actions })).toBeNull();
+  expect(lib.updateFolder(BEN, actions, { name: "Other" })).toBeNull();
+  // Nor a folder of theirs that would become the one actions are in.
+  expect(lib.updateFolder(ADA, actions, { name: "Aside" })).not.toBeNull();
+  expect(lib.updateFolder(BEN, theirs, { name: "actions" })).toBeNull();
+  expect(lib.createFolder(BEN, root, "ACTIONS")).toBeNull();
+  expect(lib.updateFolder(ADA, actions, { name: "Actions" })).not.toBeNull();
+  expect(lib.replaceContent(BEN, note, Buffer.from("y")).ok).toBe(true);
+  expect(lib.updateFolder(BEN, theirs, { name: "Papers" })).not.toBeNull();
+  lib.unshareItem(ADA, root, BEN);
+});
+
+test("a program cannot take the memory of the machine, nor the server's time", async () => {
+  // SQLite alone, then the answers of many queries kept, then a file it keeps in memory.
+  expect((await run(action("Blob", says(`return db.query("SELECT length(randomblob(400000000)) AS n")`)))).text).toContain("out of memory");
+  expect((await run(action("Wide", says(`return db.query("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 900) SELECT hex(randomblob(50000)) AS h FROM c").length`)))).text).toContain("too much in one answer");
+  let peak = 0;
+  const look = setInterval(() => { for (const l of Bun.spawnSync(["ps", "-axo", "rss=,ppid=,command="]).stdout.toString().split("\n")) if (l.includes(` ${process.pid} `) && l.includes("actions/runner.ts")) peak = Math.max(peak, parseInt(l) / 1024); }, 50);
+  const side = await run(action("Aside", says(`db.run("ATTACH 'x' AS x"); db.run("PRAGMA x.cache_size = 10"); db.run("CREATE TABLE x.t (b)"); for (let i = 0; i < 400; i++) db.run("INSERT INTO x.t SELECT randomblob(20000000)"); return 1`)));
+  clearInterval(look);
+  expect(side.isError).toBe(true);
+  expect(peak).toBeGreaterThan(50);
+  expect(peak).toBeLessThan(1_600);
+  const many = await run(action("Many", says(`for (let i = 0; i < 100000; i++) callTool("project_files").catch(() => {}); return await callTool("project_files")`)));
+  expect(many.text).toContain("more than 500 calls");
+  expect((await run(action("Long", says(`return callTool("project_read", { ids: new Array(3e6).fill("a") })`)))).text).toContain("more than 20000 files");
+  expect((await run(action("Huge", `export default () => ({ content: [{ type: "text", text: "x".repeat(1e8) }] })`))).text).toContain("too large");
+}, 60_000);
 
 test("the database goes with the project", () => {
   expect(fs.existsSync(D.databasePath(ADA, project))).toBe(true);

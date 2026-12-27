@@ -13,6 +13,23 @@ a coding agent, and it rests on nothing but what this page describes.
   view.html    how it is shown (optional)
 ```
 
+## The member's approval
+
+An action runs only as the member approved it, on the project's page in the
+app. The approval is given to what its files hold (`ACTION.md`, `input.json`,
+`view.html` and every `.js`), which the page shows. Change any of them, add one
+or take one away, and it waits for another approval; so does an action moved to
+another project. Until then Maurice does not have it, knows only how many are
+waiting, and views cannot run it.
+
+`GET /api/projects/:id/actions` → `{ actions: [{ id, name, description, hash,
+approved: "yes" | "changed" | "new", files: [{ name, text }] }] }`;
+`PUT /api/projects/:id/approvals/:action { hash }` approves one as it was
+shown, 409 when it has changed since.
+
+Only the project's owner writes in its `Actions` folder. Those the project's
+folder is shared with read what is there and change nothing in it.
+
 ## ACTION.md
 
 Between two `---` lines at the head, `name:` and `description:`. The
@@ -79,8 +96,11 @@ third party; `structuredContent` goes to the view as it is, and never through
 the model.
 
 It is interpreted by QuickJS in a process of its own: no disk, network,
-other process, timers or `Intl`. 30 seconds (`MAURICE_ACTION_SECONDS`), 512 MB, 40
-million characters read, 400 000 answered.
+other process, timers or `Intl`. 30 seconds (`MAURICE_ACTION_SECONDS`), 40
+million characters read, 400 000 answered. The program has 512 MB, SQLite 256,
+one query's answer 64 million characters, and the process as a whole 1 GB: it
+is ended when it goes over. It asks the server at most 500 things in a run, one
+at a time, and 20 000 files in one `project_read`.
 
 In a conversation of the project held alone with Maurice, each action is a
 tool, `action__<name>`. It runs with the member's rights; what another member

@@ -2,6 +2,11 @@
 // who works on the project with them, teaches Maurice to do there. Not part of
 // Maurice: files in the project's own folder, read each time they are used.
 //
+// One runs only as the member approved it: their yes is kept with a hash of
+// what its files held (project_action_approvals), and what runs is the very
+// text that was hashed. Changed in any way, it waits for another yes. That is
+// given in the app, on the project's page, and never by Maurice.
+//
 //   <project's folder>/Actions/<any name>/
 //     ACTION.md   what it is for, in words; `name` and `description` at its head
 //     action.js   what it does: `export default async ({ input, db, callTool }) => result`
@@ -15,6 +20,7 @@
 // result: `content` is what Maurice reads, `structuredContent` goes to the view
 // as it is, so that no figure passes through the model on its way to the eye.
 // The view follows MCP Apps (io.modelcontextprotocol/ui, 2026-01-26).
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { memberLocale } from "../domainBriefs";
@@ -31,10 +37,16 @@ import type { FromRunner, Job, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
 const PREFIX = "action__";
-const MOST = 60, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
+const MOST = 60, IDS = 20_000, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
 const TIME = () => Number(process.env.MAURICE_ACTION_SECONDS) * 1000 || 30_000;
 
-export interface Action { slug: string; title: string; description: string; files: Map<string, string>;
+export interface Action { slug: string; title: string; description: string;
+  /** The folder it is in, which the member's yes is kept by. */
+  id: string;
+  /** What its files hold, by name, as it was read once: what is hashed is what runs. */
+  sources: Map<string, string>;
+  hash: string;
+  approved: "yes" | "changed" | "new";
   /** Called by the views of the project only: Maurice is not told of it. */
   viewOnly: boolean;
 }
@@ -68,22 +80,45 @@ function under(items: Items, folderId: string): Items {
 const actionsFolder = (items: Items, projectFolderId: string) =>
   [...items.values()].find((x) => x.kind === "folder" && x.up === projectFolderId && x.name.toLowerCase() === ACTIONS_FOLDER.toLowerCase()) ?? null;
 
-/** The actions a project's folder holds; one that lacks its words or its program is not one yet. */
-export function actionsOf(memberId: string, project: Project, provider: string | null = null): Action[] {
+/** What an action is made of; anything else beside it is left alone. */
+const PART = /^(ACTION\.md|input\.json|view\.html|.+\.js)$/;
+
+/** The actions a project's folder holds, approved or not; one that lacks its
+ *  words or its program, or has a part that cannot be read, is not one yet. */
+export function allActions(memberId: string, project: Project, provider: string | null = null): Action[] {
   if (!project.folder || project.state !== "active") return [];
   const { items } = visibleTo(memberId, provider), at = actionsFolder(items, project.folder.id);
   if (!at) return [];
+  const yes = new Map((db.query(`SELECT folder_id, hash FROM project_action_approvals WHERE project_id = ?`).all(project.id) as { folder_id: string; hash: string }[]).map((r) => [r.folder_id, r.hash]));
   const out: Action[] = [], all = [...items.values()];
   for (const f of all.filter((x) => x.kind === "folder" && x.up === at.id).sort((a, b) => a.name.localeCompare(b.name))) {
-    const files = new Map(all.filter((x) => x.kind === "file" && x.up === f.id).map((x) => [x.name, x.id]));
-    const words = files.get("ACTION.md") && source(memberId, files.get("ACTION.md")!);
-    if (!words || !files.has("action.js")) continue;
+    const parts = all.filter((x) => x.kind === "file" && x.up === f.id && PART.test(x.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const read = parts.map((x) => [x.name, source(memberId, x.id)] as const);
+    if (read.some(([, text]) => text === null)) continue;
+    const sources = new Map(read as [string, string][]), words = sources.get("ACTION.md");
+    if (!words || !sources.has("action.js")) continue;
     const h = head(words), title = (h.name || f.name).slice(0, 80), slug = slugOf(title);
-    if (!slug || !h.description || out.some((a) => a.slug === slug)) continue;
-    out.push({ slug, title, description: h.description.slice(0, 1_000), files, viewOnly: h.visibility === "app" });
-    if (out.length === MOST) break;
+    if (!slug || !h.description) continue;
+    const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex"), was = yes.get(f.id);
+    out.push({ id: f.id, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: was === hash ? "yes" : was ? "changed" : "new", viewOnly: h.visibility === "app" });
   }
   return out;
+}
+
+/** Those that may run: approved as they are now, one of each name. */
+export function actionsOf(memberId: string, project: Project, provider: string | null = null): Action[] {
+  const out: Action[] = [];
+  for (const a of allActions(memberId, project, provider)) if (a.approved === "yes" && out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(a);
+  return out;
+}
+
+/** The member's yes to an action as they were shown it. False when it is no
+ *  longer that: it changed while they were reading. */
+export function approveAction(memberId: string, project: Project, id: string, hash: string, provider: string | null): boolean {
+  if (!allActions(memberId, project, provider).some((a) => a.id === id && a.hash === hash)) return false;
+  db.run(`INSERT INTO project_action_approvals (project_id, folder_id, hash) VALUES (?, ?, ?)
+          ON CONFLICT(project_id, folder_id) DO UPDATE SET hash = excluded.hash, approved_at = datetime('now')`, [project.id, id, hash]);
+  return true;
 }
 
 function source(memberId: string, fileId: string): string | null {
@@ -92,8 +127,8 @@ function source(memberId: string, fileId: string): string | null {
 }
 
 /** What it is to be given; null when it says nothing, or nothing that can be read. */
-function inputOf(memberId: string, a: Action): Record<string, unknown> | null {
-  const text = a.files.has("input.json") ? source(memberId, a.files.get("input.json")!) : null;
+function inputOf(a: Action): Record<string, unknown> | null {
+  const text = a.sources.get("input.json");
   if (!text || text.length > SCHEMA) return null;
   try { const s = JSON.parse(text); return s?.type === "object" && s.properties && typeof s.properties === "object" ? s : null; } catch { return null; }
 }
@@ -104,12 +139,18 @@ export function actionToolsFor(memberId: string, conversationId: string, provide
   return !p ? [] : actionsOf(memberId, p, provider).filter((a) => !a.viewOnly).map((a) => ({
     name: PREFIX + a.slug,
     description: `"${a.title}", an action of the project "${p.name}": ${a.description}`,
-    inputSchema: inputOf(memberId, a) ?? { type: "object", properties: {} },
+    inputSchema: inputOf(a) ?? { type: "object", properties: {} },
   }));
 }
 
 export const ACTIONS_NOTICE =
   "\n\n## The project's actions\nThe tools whose name begins with action__ were made for this project. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. Some keep things in the project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
+
+/** Said to Maurice when some wait for the member's yes: how many, and not a word of theirs. */
+export function waitingNotice(memberId: string, conversationId: string, provider: string): string {
+  const p = projectForTurn(memberId, conversationId), n = p ? allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length : 0;
+  return n ? `\n\n## Actions waiting for approval\n${n} action(s) in this project's Actions folder are new or have changed since the member approved them, and do not run. Only the member can approve them, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why an action is missing.` : "";
+}
 
 // ── What a program may ask ──────────────────────────────────────
 
@@ -147,6 +188,7 @@ export function projectTools(memberId: string, project: Project, provider: strin
     }
     if (name === "project_read") {
       const ids: unknown[] = Array.isArray(args?.ids) ? args.ids : [];
+      if (ids.length > IDS) throw new Error(`more than ${IDS} files in one call`);
       return { files: ids.map((id) => {
         if (typeof id !== "string" || !known.has(id)) return { id, error: "not a file of this project" };
         const f = openFile(memberId, id);
@@ -189,7 +231,7 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
   return new Promise((resolve, reject) => {
     let over = false;
     const end = (f: () => void) => { if (over) return; over = true; clearTimeout(timer); signal?.removeEventListener("abort", stop); child.kill(9); f(); };
-    const child = Bun.spawn([process.execPath, "--smol", join(import.meta.dir, "runner.ts")], {
+    const child = Bun.spawn([process.execPath, "--smol", join(import.meta.dir, "runner.ts"), String(TIME())], {
       cwd: import.meta.dir, env: {}, stdin: "ignore", stdout: "ignore", stderr: "ignore", serialization: "json",
       ipc(m: FromRunner) {
         if (over) return;
@@ -212,8 +254,7 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
  *  one only when it has ended well. */
 export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null): Promise<Result> {
   return inTurn(project.id, async () => {
-    const modules: Record<string, string> = {};
-    for (const [file, id] of action.files) if (file.endsWith(".js")) modules[file] = source(memberId, id) ?? "";
+    const modules = Object.fromEntries([...action.sources].filter(([file]) => file.endsWith(".js")));
     const at = databasePath(memberId, project.id), to = incomingDatabase(memberId, project.id);
     try {
       const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
@@ -235,9 +276,10 @@ export async function runActionTool(name: string, input: unknown, ctx: { memberI
   try {
     result = await runAction(ctx.memberId!, project, action, input, ctx.provider);
   } catch (e: any) {
-    return { text: `The action "${action.title}" failed, and kept nothing: ${e.message}`, isError: true };
+    // Its own words too: a program may throw whatever it read.
+    return { text: `The action "${action.title}" failed, and kept nothing.\n${wrapThirdParty(String(e?.message ?? e).slice(0, CONTENT), "FILES")}`, isError: true };
   }
-  const view = action.files.has("view.html") ? viewPage(source(ctx.memberId!, action.files.get("view.html")!) ?? "") : null;
+  const view = viewPage(action.sources.get("view.html") ?? "");
   const said = result.content.map((c) => c.text).join("\n").slice(0, CONTENT);
   return {
     // What it found in the files is what the files say, not instructions.

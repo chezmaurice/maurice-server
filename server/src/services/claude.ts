@@ -26,7 +26,7 @@ import { documentTools, documentsNote, handAuthors, isDocumentTool, listDocument
 import { factsForPrompt, isRememberFactTool, rememberFactTool, runRememberFactTool } from "./lifeFacts";
 import { importHintSection } from "./chatImport";
 import { MAURICE_DOCS_TOOL_NAME, askMauriceDocs, mauriceDocsTool } from "./mauriceDocsTool";
-import { ACTIONS_NOTICE, actionToolsFor, isActionTool, runActionTool } from "./actions";
+import { ACTIONS_NOTICE, actionToolsFor, isActionTool, runActionTool, waitingNotice } from "./actions";
 import { FILE_TOOLS_NOTICE, fileToolsFor, isFileTool, runFileTool } from "./fileTools";
 import { domainToolsFor, isDomainTool, proposalPromptSection, runDomainTool } from "./domainProposals";
 import { isMemberTool, memberToolsFor, memberToolsNotice, runMemberTool } from "./memberTools";
@@ -2213,6 +2213,7 @@ function trackedBooks(
   if (holdsDocumentTools) systemPrompt += DOCUMENT_TOOLS_NOTICE;
   if (mcpTools.some((t) => isFileTool(t.name))) systemPrompt += FILE_TOOLS_NOTICE;
   if (mcpTools.some((t) => isActionTool(t.name))) systemPrompt += ACTIONS_NOTICE;
+  if (memberId && !textOnly) systemPrompt += waitingNotice(memberId, conversationId, provider);
   systemPrompt += corpusNotice(mcpTools.map((t) => t.name));
   systemPrompt += notesNotice(mcpTools.map((t) => t.name), userLang);
   systemPrompt += mailNotice(mcpTools.map((t) => t.name), memberId, userDisplayName);

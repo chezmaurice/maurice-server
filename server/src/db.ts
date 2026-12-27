@@ -1817,6 +1817,17 @@ try { db.run(`ALTER TABLE projects ADD COLUMN folder_id TEXT REFERENCES folders(
 try { db.run(`ALTER TABLE projects ADD COLUMN gather_json TEXT`); } catch {}
 // Where its actions put the files they make (services/actions).
 try { db.run(`ALTER TABLE projects ADD COLUMN produced_id TEXT REFERENCES folders(id) ON DELETE SET NULL`); } catch {}
+// The actions the member said yes to (services/actions), each by the folder it
+// is in and what its files held then: anything else does not run.
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_action_approvals (
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    folder_id   TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    hash        TEXT NOT NULL,
+    approved_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (project_id, folder_id)
+  )
+`);
 db.run(`
   CREATE TABLE IF NOT EXISTS project_conversations (
     project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

@@ -6,7 +6,7 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
-import { actionsOf, runAction, viewLibrary } from "../services/actions";
+import { actionsOf, allActions, approveAction, runAction, viewLibrary } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { provider } from "../services/documents/reading";
 import { upToDate } from "../services/libraryWatch";
@@ -109,6 +109,23 @@ projects.onError((e, c) => {
 projects.get("/libraries/:name", (c) => {
   const js = viewLibrary(c.req.param("name"));
   return js ? c.body(js, 200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "private, max-age=31536000, immutable" }) : c.json({ error: "Not found" }, 404);
+});
+
+// The actions in its folder, those that wait for the member's yes included, and
+// that yes: to one action, as it was when it was shown (its hash).
+projects.get("/:id/actions", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  await upToDate([me]);
+  return c.json({ actions: allActions(me, p, provider() ?? "").map((a) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, files: [...a.sources].map(([name, text]) => ({ name, text })) })) });
+});
+projects.put("/:id/approvals/:action", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  const hash = ((await c.req.json().catch(() => null)) ?? {}).hash;
+  if (typeof hash !== "string") return c.json({ error: "hash required" }, 400);
+  await upToDate([me]);
+  return approveAction(me, p, c.req.param("action"), hash, provider() ?? "") ? c.json({ ok: true }) : c.json({ error: "changed" }, 409);
 });
 
 // A view of the project's runs one of its actions (services/actions): the

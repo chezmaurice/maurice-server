@@ -202,6 +202,19 @@ export function audience(kind: Kind, id: string): string[] {
   return row ? [...new Set(chain(kind, row).flatMap((x) => directShares(x.id)))] : [];
 }
 
+/** Whether a place is where a project keeps its actions: programs, which run
+ *  with the rights of whoever the project is (services/actions). They write
+ *  them, and nobody they share the folder with. */
+function taught(up: string | null, name: string): boolean {
+  for (let hops = 0; up && hops < 1000; hops++) {
+    if (name.toLowerCase() === "actions" && db.query(`SELECT 1 FROM projects WHERE folder_id = ?`).get(up)) return true;
+    const f = folderRow(up);
+    if (!f) return false;
+    ({ name, up } = f);
+  }
+  return false;
+}
+
 /** The folder one may put something in, and whose it is. `null` is one's own root. */
 function destination(memberId: string, folderId: string | null): { owner: string } | null {
   if (folderId === null) return { owner: memberId };
@@ -306,7 +319,7 @@ function insideItself(folderId: string, parentId: string | null): boolean {
 export function createFolder(userId: string, parentId: string | null, name: string): FolderRow | null {
   const dest = destination(userId, parentId);
   const clean = cleanName(name);
-  if (!dest || !clean) return null;
+  if (!dest || !clean || (dest.owner !== userId && taught(parentId, clean))) return null;
   settle(dest.owner);
   const dir = dirOf(dest.owner, parentId);
   const free = freeName(dir, clean), path = join(dir, free);
@@ -351,6 +364,8 @@ export function change(userId: string, kind: Kind, id: string, patch: { name?: s
     }
     owner = dest.owner;
   }
+  if (!a.owner && taught(a.row.up, a.row.name)) return false;
+  if (owner !== userId && taught(moves ? patch.to! : a.row.up, name ?? a.row.name)) return false;
   const handedOver = owner !== a.row.user_id;
   const binned = handedOver ? binnedIn(kind, id) : [];
   if (handedOver) {
@@ -457,7 +472,7 @@ const drop = (ownerId: string, storage: string) => { try { rmSync(versionAt(owne
 export function saveFile(userId: string, folderId: string | null, name: string, buffer: Buffer): FileRow | null {
   const dest = destination(userId, folderId);
   const clean = cleanName(name) || "file";
-  if (!dest) return null;
+  if (!dest || (dest.owner !== userId && taught(folderId, clean))) return null;
   checkRoom(dest.owner, usedBytes(dest.owner), buffer.length);
   settle(dest.owner);
   const id = crypto.randomUUID();
@@ -489,7 +504,7 @@ export type Replaced = { ok: true; file: FileRow } | { ok: false; error: "not_fo
  */
 export function replaceContent(userId: string, id: string, buffer: Buffer, base?: number, author = userId): Replaced {
   const a = live(userId, "file", id);
-  if (!a) return { ok: false, error: "not_found" };
+  if (!a || (!a.owner && taught(a.row.up, a.row.name))) return { ok: false, error: "not_found" };
   settle(a.row.user_id);
   // Edited in place a moment ago, by a program on the machine itself: that is
   // the present content, and what the writer had in hand is not.
@@ -593,7 +608,7 @@ export function readFile(userId: string, id: string): { name: string; kind: stri
  *  member a file they added themselves. */
 function trashItem(userId: string, kind: Kind, id: string): boolean {
   const a = live(userId, kind, id);
-  if (!a || (!a.owner && (kind === "folder" || a.root || a.row.added_by !== userId))) return false;
+  if (!a || (!a.owner && (kind === "folder" || a.root || a.row.added_by !== userId || taught(a.row.up, a.row.name)))) return false;
   settle(a.row.user_id);
   const row = rowOf(kind, id)!, from = pathOf(row);
   changes++;
