@@ -215,7 +215,7 @@ test("background work adds nothing to what it is given: each provider gets the p
     for (const s of away) {
       // Its own key, in a header or — for the provider that takes it so — in the address; nothing else of the household's.
       // (The household's Anthropic key is the column named `api_key`; the others carry their provider's name.)
-      const own = provider === "anthropic" ? new RegExp(`${SECRET}-api_key(?![a-z_])`, "g") : new RegExp(`${SECRET}-[a-z_]*${provider}[a-z_]*`, "g");
+      const own = provider === "anthropic" ? new RegExp(`${SECRET}-api_key(?![a-z_])`, "g") : new RegExp(`${SECRET}-[a-z_]*${provider.replaceAll("-", "_")}[a-z_]*`, "g");
       for (const part of [s.body, s.headers.replace(own, ""), s.url.replace(own, "")]) {
         expect(part).not.toContain(SECRET);
         expect(part).not.toContain(OTHER);
@@ -225,7 +225,7 @@ test("background work adds nothing to what it is given: each provider gets the p
     }
   }
   // The control: the sweep did reach several providers.
-  expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai"]));
+  expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai", "inference-coop"]));
 });
 
 test("a turn on each built-in provider carries the member's turn and no more: its own key, to its own host", async () => {
@@ -267,7 +267,7 @@ test("a turn on each built-in provider carries the member's turn and no more: it
     // The control: her words and her kept fact left, to one host.
     expect(turn[0]!.body).toContain(OWN);
     expect(new Set(away.map((s) => s.host)).size).toBe(1);
-    const own = provider === "anthropic" ? new RegExp(`${SECRET}-api_key(?![a-z_])`, "g") : new RegExp(`${SECRET}-[a-z_]*${provider}[a-z_]*`, "g");
+    const own = provider === "anthropic" ? new RegExp(`${SECRET}-api_key(?![a-z_])`, "g") : new RegExp(`${SECRET}-[a-z_]*${provider.replaceAll("-", "_")}[a-z_]*`, "g");
     for (const s of away) {
       for (const part of [s.body, s.headers.replace(own, ""), s.url.replace(own, "")]) {
         expect(part).not.toContain(SECRET);
@@ -278,5 +278,5 @@ test("a turn on each built-in provider carries the member's turn and no more: it
     }
   }
   // The control: the sweep reached every built-in provider that serves a turn.
-  expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai"]));
+  expect(swept).toEqual(expect.arrayContaining(["anthropic", "scaleway", "mistral", "openai", "zai", "inference-coop"]));
 });

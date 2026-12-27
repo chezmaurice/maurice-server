@@ -970,6 +970,9 @@ try { db.run(`ALTER TABLE households ADD COLUMN scaleway_project_id TEXT`); } ca
 // Lyceum (9 December 2026): a second European host for open models.
 try { db.run(`ALTER TABLE households ADD COLUMN lyceum_api_key TEXT`); } catch {}
 try { db.run(`ALTER TABLE households ADD COLUMN lyceum_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
+// The Inference Cooperative (27 December 2026): its members bring their own key.
+try { db.run(`ALTER TABLE households ADD COLUMN inference_coop_api_key TEXT`); } catch {}
+try { db.run(`ALTER TABLE households ADD COLUMN inference_coop_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 try { db.run(`ALTER TABLE households ADD COLUMN providers_seeded INTEGER NOT NULL DEFAULT 0`); } catch {}
 // The household's own daily spending cap (USD, rolling 24 hours, summed over
 // every member); null = none. The operator's env caps stay above it — budget.ts.
@@ -2091,6 +2094,38 @@ try {
   }
 } catch (e) {
   console.error("[db] Lyceum roster seed failed:", e);
+}
+
+// The Inference Cooperative's roster (27 December 2026). Its gateway, in
+// Switzerland, passes a request on to the host its model id opens with. Only
+// the hosts in the European Union are seeded (GreenPT: France and Finland;
+// Regolo: Italy), so that what the consent screen says of the provider holds
+// for every one of these rows; Tinfoil's, in the United States, are not. The
+// windows are held at 256k for the reason given for Lyceum's.
+try {
+  const hh = db.query(`SELECT inference_coop_seeded FROM households WHERE id = 'default'`).get() as { inference_coop_seeded: number } | undefined;
+  if (!hh?.inference_coop_seeded) {
+    // id, name, vendor, vision, thinking, descr, sort.
+    const COOP: Array<[string, string, string, number, string, string, number]> = [
+      ["greenpt/deepseek-v4.1-flash",  "DeepSeek V4.1 Flash", "DeepSeek", 1, "optional", "Fast reasoning, reads images, a cached-input price.", 70],
+      ["greenpt/glm-5.3",              "GLM 5.3",             "Z.ai",     0, "always",   "Z.ai's flagship. Text only.",                         71],
+      ["greenpt/kimi-k3.1-pro",        "Kimi K3.1 Pro",       "Moonshot", 1, "always",   "Large reasoning model, reads images. The dearest.",   72],
+      ["regolo/mistral-small-4-119b",  "Mistral Small 4",     "Mistral",  1, "none",     "Economical, reads images. Served from Italy.",        73],
+      ["regolo/gemma4-31b",            "Gemma 4 31B",         "Google",   1, "none",     "Mid-size, reads images. Served from Italy.",          74],
+    ];
+    db.transaction(() => {
+      for (const [id, name, vendor, vision, thinking, descr, sort] of COOP) {
+        db.run(
+          `INSERT OR IGNORE INTO models (id, name, tier, vendor, ctx, discovered, descr, sort, provider, vision, thinking)
+           VALUES (?, ?, 'cloud', ?, 256, 0, ?, ?, 'inference-coop', ?, ?)`,
+          [id, name, vendor, descr, sort, vision, thinking],
+        );
+      }
+      db.run(`UPDATE households SET inference_coop_seeded = 1 WHERE id = 'default'`);
+    })();
+  }
+} catch (e) {
+  console.error("[db] Inference Cooperative roster seed failed:", e);
 }
 
 // One model for everyone (22 November 2026). A member — admin or not — uses

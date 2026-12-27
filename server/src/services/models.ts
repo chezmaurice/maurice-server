@@ -99,7 +99,7 @@ export function toModelInfo(m: Model): ModelInfo {
  *  apps' model lists. */
 export function configuredProviders(): Set<string> {
   const row = db
-    .query(`SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, lyceum_api_key FROM households WHERE id = 'default'`)
+    .query(`SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, lyceum_api_key, inference_coop_api_key FROM households WHERE id = 'default'`)
     .get() as any;
   const s = new Set<string>(["ollama"]);
   if (row?.api_key) s.add("anthropic");
@@ -108,6 +108,7 @@ export function configuredProviders(): Set<string> {
   if (row?.zai_api_key) s.add("zai");
   if (row?.scaleway_api_key) s.add("scaleway");
   if (row?.lyceum_api_key) s.add("lyceum");
+  if (row?.inference_coop_api_key) s.add("inference-coop");
   for (const p of configuredPluginProviders()) s.add(p);
   return s;
 }

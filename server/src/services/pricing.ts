@@ -75,6 +75,15 @@ const PRICES: Record<string, ModelPrice> = {
   "qwen/qwen3.8-27b":             { input: 0.36 * EUR_USD, output: 2.20 * EUR_USD, cacheWrite: 1, cacheRead: 0.09 / 0.36 },
   "z-ai/glm-5.3":                 { input: 1.30 * EUR_USD, output: 3.80 * EUR_USD, cacheWrite: 1, cacheRead: 0.20 / 1.30 },
 
+  // The Inference Cooperative — https://docs.inference.coop/guides/models/,
+  // read 27 December 2026: euro prices, which its members' allowance is
+  // charged at. Regolo lists no cached price.
+  "greenpt/deepseek-v4.1-flash": { input: 0.36 * EUR_USD, output: 1.45 * EUR_USD, cacheWrite: 1, cacheRead: 0.04 / 0.36 },
+  "greenpt/glm-5.3":             { input: 1.10 * EUR_USD, output: 4.40 * EUR_USD, cacheWrite: 1, cacheRead: 0.275 / 1.10 },
+  "greenpt/kimi-k3.1-pro":       { input: 2.16 * EUR_USD, output: 10.80 * EUR_USD, cacheWrite: 1, cacheRead: 0.24 / 2.16 },
+  "regolo/mistral-small-4-119b": { input: 0.20 * EUR_USD, output: 0.70 * EUR_USD, cacheWrite: 1, cacheRead: 1 },
+  "regolo/gemma4-31b":           { input: 0.40 * EUR_USD, output: 0.60 * EUR_USD, cacheWrite: 1, cacheRead: 1 },
+
   // Z.ai — https://docs.z.ai/guides/overview/pricing, read 2026-09-05. Caching
   // is implicit (no write, no storage fee), so a write is ordinary input; a
   // cached read is the sheet's "Cached Input" column over its "Input" one.

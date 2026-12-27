@@ -216,6 +216,7 @@ const DOCS_MODEL_CANDIDATES: Record<string, string[]> = {
   scaleway: ["mistral-medium-3.5-128b", "qwen3.5-397b-a17b", "glm-5.3", "glm-5.2", "gpt-oss-120b"],
   mistral: ["mistral-large-latest"],
   lyceum: ["deepseek/deepseek-v4.1-flash", "z-ai/glm-5.3"],
+  "inference-coop": ["greenpt/deepseek-v4.1-flash", "greenpt/glm-5.3"],
   openai: ["gpt-4o"],
   zai: ["glm-5.3-flash"], // GLM 5.3 itself runs on Scaleway since 25 October 2026
 };

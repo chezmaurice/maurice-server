@@ -43,6 +43,9 @@ const KNOWN: Record<string, Omit<ProviderInfo, "id">> = {
   mistral: { name: "Mistral AI", region: "FR", city: "Paris" },
   // Lyceum Technology (Berlin): serverless models run in Paris and in Finland.
   lyceum: { name: "Lyceum Technology", region: "EU", city: null },
+  // The gateway is in Switzerland; the seeded models run in the European Union
+  // (db.ts). The region says where the data is processed.
+  "inference-coop": { name: "The Inference Cooperative (GreenPT, Regolo)", region: "EU", city: null },
   anthropic: { name: "Anthropic", region: "US", city: null },
   openai: { name: "OpenAI", region: "US", city: null },
   gemini: { name: "Google Gemini", region: "US", city: null },
@@ -74,6 +77,7 @@ export function embeddingProvider(): string | null {
   if (host.endsWith("openai.com")) return "openai";
   if (host.endsWith("mistral.ai")) return "mistral";
   if (host.endsWith("lyceum.technology")) return "lyceum";
+  if (host.endsWith("inference.coop")) return "inference-coop";
   return host;
 }
 

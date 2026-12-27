@@ -55,7 +55,7 @@ export function billingErrorKind(detail: string): BillingErrorKind | undefined {
   if (/per minute|rate.?limit|slow down/i.test(detail)) return undefined;
   if (/payment[ _]fail/i.test(detail)) return "payment_failed";
   if (/no resource package|insufficient balance or/i.test(detail)) return "plan_or_credits";
-  if (/insufficient[ _]balance|insufficient_quota|exceeded your current quota/i.test(detail)) return "out_of_credits";
+  if (/insufficient[ _]balance|insufficient_quota|exceeded your current quota|budget_exceeded|budget has been exceeded/i.test(detail)) return "out_of_credits";
   return undefined;
 }
 

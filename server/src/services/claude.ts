@@ -90,6 +90,7 @@ function getHouseholdConfig(): {
   scalewayApiKey: string | null;
   scalewayProjectId: string | null;
   lyceumApiKey: string | null;
+  inferenceCoopApiKey: string | null;
   falApiKey: string | null;
   defaultModel: string;
   maxTokens: number;
@@ -98,7 +99,7 @@ function getHouseholdConfig(): {
 } {
   const row = db
     .query(
-      `SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, scaleway_project_id, lyceum_api_key, fal_api_key, default_model, max_tokens, everyday_thinking FROM households WHERE id = 'default'`
+      `SELECT api_key, openai_api_key, mistral_api_key, zai_api_key, scaleway_api_key, scaleway_project_id, lyceum_api_key, inference_coop_api_key, fal_api_key, default_model, max_tokens, everyday_thinking FROM households WHERE id = 'default'`
     )
     .get() as any;
 
@@ -110,6 +111,7 @@ function getHouseholdConfig(): {
     scalewayApiKey: row.scaleway_api_key,
     scalewayProjectId: row.scaleway_project_id,
     lyceumApiKey: row.lyceum_api_key,
+    inferenceCoopApiKey: row.inference_coop_api_key,
     // fal.ai is switched off (9 November 2026): no image goes to it, whatever
     // key a household still holds. Image generation, its tool and its consent
     // row all follow from this being null.
@@ -1101,6 +1103,9 @@ export const OPENAI_STYLE_BASE_URL: Record<string, string> = {
   // Its model ids carry their maker (`deepseek/deepseek-v4.1-flash`), so they
   // never collide with another provider's row for the same weights.
   lyceum: "https://api.lyceum.technology/openai/v1",
+  // The Inference Cooperative's gateway (LiteLLM, in Switzerland). A model id
+  // opens with the host that runs it (`greenpt/…`, `regolo/…`).
+  "inference-coop": "https://gateway.inference.coop/v1",
 };
 const OPENAI_STYLE_LABEL: Record<string, string> = {
   openai: "OpenAI",
@@ -1108,6 +1113,7 @@ const OPENAI_STYLE_LABEL: Record<string, string> = {
   zai: "Z.ai",
   scaleway: "Scaleway",
   lyceum: "Lyceum",
+  "inference-coop": "Inference Cooperative",
 };
 
 /** Whether a provider speaks Chat Completions — as opposed to Anthropic's
@@ -1145,6 +1151,7 @@ export function openaiStyleKey(
     case "zai": return config.zaiApiKey;
     case "scaleway": return config.scalewayApiKey;
     case "lyceum": return config.lyceumApiKey;
+    case "inference-coop": return config.inferenceCoopApiKey;
     default: return null;
   }
 }
@@ -1182,6 +1189,8 @@ export function thinkingBody(provider: string, thinking: boolean | undefined, mo
   if (provider === "zai") return { reasoning_effort: thinking ? "high" : "low" };
   if (provider === "scaleway" && thinking === false && model && REASONING_OFF[model]) return REASONING_OFF[model];
   if (provider === "lyceum" && thinking === false && model && LYCEUM_REASONING_OFF.has(model)) return { reasoning_effort: "none" };
+  // The cooperative documents `none` for this model (its models page).
+  if (provider === "inference-coop" && thinking === false && model === "greenpt/deepseek-v4.1-flash") return { reasoning_effort: "none" };
   return undefined;
 }
 
@@ -1254,7 +1263,7 @@ async function* runOpenAIAgentic(
   // the whole answer was held and arrived in one block). What this lets
   // through is a note longer than that, shown above the answer as it was
   // before any holding. A turn that reasons is streamed from the first word.
-  const holdText = !!turnOpts.extraBody && (provider === "scaleway" || provider === "lyceum") && thinking === false;
+  const holdText = !!turnOpts.extraBody && (provider === "scaleway" || provider === "lyceum" || provider === "inference-coop") && thinking === false;
   let lastHeldSign = -Infinity;
   // Whether a round of this turn has already been asked again for opening
   // with a trail of its own (see stripCounterfeitTrail).

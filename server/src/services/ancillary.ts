@@ -103,6 +103,7 @@ const NIGHT_MODELS = [
   "deepseek-v4.1-flash",                 // scaleway — the brief that reads like one
   "qwen3.6-35b-a3b",                     // scaleway — the small Qwen
   "deepseek/deepseek-v4.1-flash",        // lyceum — the same weights
+  "greenpt/deepseek-v4.1-flash",         // inference-coop — the same again
   "mistral-large-latest",                // mistral
 ];
 
@@ -282,6 +283,7 @@ export const PREFERRED: Record<AncillaryTier, string[]> = {
   light: [
     "qwen3.6-35b-a3b",                     // scaleway — the small Qwen, reads images too
     "deepseek/deepseek-v4.1-flash",        // lyceum — quick once told not to reason; its GLM Flash cannot be
+    "greenpt/deepseek-v4.1-flash",         // inference-coop
     "mistral-small-latest",                // mistral
   ],
   // Prose someone reads: summaries and syntheses. Ordered by the
@@ -293,12 +295,14 @@ export const PREFERRED: Record<AncillaryTier, string[]> = {
     "deepseek-v4.1-flash",                 // scaleway — the household's chat default
     "gpt-oss-120b",                        // scaleway — OpenAI's weights, Paris
     "deepseek/deepseek-v4.1-flash",        // lyceum
+    "greenpt/deepseek-v4.1-flash",         // inference-coop
     "mistral-large-latest",                // mistral
   ],
   // The few that genuinely reason — flashcards today, and nothing else.
   heavy: [
     "qwen3.5-397b-a17b",                   // scaleway
     "z-ai/glm-5.3",                        // lyceum
+    "greenpt/glm-5.3",                     // inference-coop
     "mistral-large-latest",                // mistral
   ],
 };
@@ -538,6 +542,8 @@ const REASONING_SWITCH: Record<string, Record<string, unknown>> = {
   // models: told not to reason, they reason in the answer.
   "lyceum:deepseek/deepseek-v4.1-flash": { reasoning_effort: "none" },
   "lyceum:qwen/qwen3.8-27b": { reasoning_effort: "none" },
+  // Documented by the cooperative.
+  "inference-coop:greenpt/deepseek-v4.1-flash": { reasoning_effort: "none" },
 };
 
 /** The models that read a picture as well without reasoning. Not the small
