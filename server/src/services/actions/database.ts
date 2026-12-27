@@ -2,7 +2,8 @@
 // share, and make what they like of. Maurice knows nothing of what it holds.
 //
 //   <app dir>/projects/<member>/<project>.db          the present one
-//   <app dir>/projects/<member>/<project>/<when>.db   copies kept of it
+//   <app dir>/projects/<member>/<project>/<when>.db   copies kept of it: the last
+//                                                     ones, and the first of each day
 //
 // It is never opened here: an action's process (runner.ts) reads it into
 // memory, where SQLite runs compiled to WebAssembly and has no other file
@@ -13,7 +14,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, s
 import { dirname, join } from "node:path";
 import { getMauriceDbPath } from "../../../lib/appDir";
 
-const KEPT = 30, DAY = 86_400_000;
+const LAST = 10, DAYS = 30;
 const place = (memberId: string) => join(dirname(getMauriceDbPath()), "projects", memberId);
 export const databasePath = (memberId: string, projectId: string) => join(place(memberId), `${projectId}.db`);
 const copiesDir = (memberId: string, projectId: string) => join(place(memberId), projectId);
@@ -38,7 +39,11 @@ function keepCopy(memberId: string, projectId: string): void {
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   copyFileSync(from, join(dir, `${stamp}.db`));
-  for (const c of copiesOf(memberId, projectId).slice(KEPT)) rmSync(join(dir, `${c.id}.db`), { force: true });
+  // The first of a day is what was there before anything was done that day:
+  // however many are made after it, they do not push it out.
+  const copies = copiesOf(memberId, projectId), days = new Map(copies.map((c) => [c.id.slice(0, 10), c.id]));
+  const firsts = new Set([...days.values()].slice(0, DAYS));
+  for (const c of copies.slice(LAST)) if (!firsts.has(c.id)) rmSync(join(dir, `${c.id}.db`), { force: true });
 }
 
 /** Where an action's process writes what the database becomes. */
@@ -48,11 +53,10 @@ export function incomingDatabase(memberId: string, projectId: string): string {
 }
 
 /** The new one in the place of the present one. A copy is kept of what was
- *  there: before its tables change, and once a day besides. */
+ *  there: before its tables change, and before the first change of a day. */
 export function takeDatabase(memberId: string, projectId: string, incoming: string, tablesChanged: boolean): void {
-  const last = copiesOf(memberId, projectId)[0]?.id;
-  const old = !last || Date.now() - Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, "T$1:$2:$3.$4Z")) > DAY;
-  if (tablesChanged || old) keepCopy(memberId, projectId);
+  const today = copiesOf(memberId, projectId)[0]?.id.startsWith(new Date().toISOString().slice(0, 10));
+  if (tablesChanged || !today) keepCopy(memberId, projectId);
   renameSync(incoming, databasePath(memberId, projectId));
 }
 

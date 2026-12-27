@@ -20,7 +20,7 @@
 // What disappears from the disk by another hand is never deleted by this one:
 // its row waits thirty days for it to come back.
 import { join, extname, basename, relative } from "path";
-import { writeFileSync, readFileSync, unlinkSync, existsSync, linkSync, copyFileSync, mkdirSync, renameSync, rmSync, readdirSync } from "fs";
+import { writeFileSync, readFileSync, unlinkSync, lstatSync, existsSync, linkSync, copyFileSync, mkdirSync, renameSync, rmSync, readdirSync } from "fs";
 import db from "../db";
 import {
   cleanName, factsOf, freeName, incomingPath, isIn, legacyDir, moveOnDisk, onDisk, quotaOf, rootOf, trashDir, versionPath, walk,
@@ -93,7 +93,11 @@ function pathOf(row: Placed): string {
 }
 function dirOf(ownerId: string, folderId: string | null): string {
   const f = folderId ? folderRow(folderId) : null;
-  return f ? pathOf(f) : rootOf(ownerId);
+  if (!f) return rootOf(ownerId);
+  const at = pathOf(f);
+  // A link put in the place of a folder since it was last looked at would lead
+  // out of the library: nothing is there, nothing can be written there.
+  return lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() ? join("/dev/null", f.id) : at;
 }
 const filePath = (f: FullFile): string => (f.storage ? join(legacyDir, basename(f.storage)) : pathOf(f));
 

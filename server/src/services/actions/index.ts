@@ -33,6 +33,7 @@ import type { McpTool } from "../mcpClient";
 import { projectForTurn, type Project } from "../projects";
 import { wrapThirdParty } from "../thirdParty";
 import { databasePath, inTurn, incomingDatabase, takeDatabase } from "./database";
+import { confined } from "./confined";
 import type { FromRunner, Job, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
@@ -170,6 +171,13 @@ function producedFolder(memberId: string, project: Project): string {
 }
 const PRODUCED: Record<string, string> = { en: "Produced", fr: "Produits", it: "Prodotti", de: "Erstellt", es: "Producidos", pt: "Produzidos", nl: "Gemaakt" };
 
+/** What a project's written files may weigh, former contents included: past
+ *  that they would push out those of the member's other files. */
+const KEPT = () => Number(process.env.MAURICE_ACTION_FILES_BYTES) || 200 << 20;
+const weighs = (folderId: string) => (db.query(
+  `SELECT COALESCE((SELECT SUM(size_bytes) FROM files WHERE folder_id = ?1 AND missing_at IS NULL), 0)
+        + COALESCE((SELECT SUM(v.size_bytes) FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.folder_id = ?1), 0) AS n`).get(folderId) as { n: number }).n;
+
 /** The project tools, for one call of an action. */
 export function projectTools(memberId: string, project: Project, provider: string | null): (name: string, args: any) => unknown {
   const { items } = visibleTo(memberId, provider), all = under(items, project.folder!.id);
@@ -205,7 +213,9 @@ export function projectTools(memberId: string, project: Project, provider: strin
       const clean = cleanName(args?.name), bytes = typeof args?.base64 === "string" ? Buffer.from(args.base64, "base64") : typeof args?.text === "string" ? Buffer.from(args.text) : null;
       if (!clean || !bytes) throw new Error("project_write takes { name, text } or { name, base64 }");
       if ((room -= bytes.length) < 0 || --writes < 0) throw new Error("too much was written in one call");
-      const folder = producedFolder(memberId, project), id = (db.query(`SELECT id FROM files WHERE folder_id = ? AND name = ? AND trashed_at IS NULL AND missing_at IS NULL`).get(folder, clean) as { id: string } | null)?.id;
+      const folder = producedFolder(memberId, project);
+      if (weighs(folder) + bytes.length > KEPT()) throw new Error(`the files this project's actions wrote are too large in all (${KEPT() >> 20} MB at most, former contents included)`);
+      const id = (db.query(`SELECT id FROM files WHERE folder_id = ? AND name = ? AND trashed_at IS NULL AND missing_at IS NULL`).get(folder, clean) as { id: string } | null)?.id;
       if (!id) { const f = saveFile(memberId, folder, clean, bytes); if (!f) throw new Error("the project's folder cannot be written to"); return { id: f.id, name: f.name }; }
       if (!replaceContent(memberId, id, bytes).ok) throw new Error("the file could not be written");
       return { id, name: clean };
@@ -231,7 +241,7 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
   return new Promise((resolve, reject) => {
     let over = false;
     const end = (f: () => void) => { if (over) return; over = true; clearTimeout(timer); signal?.removeEventListener("abort", stop); child.kill(9); f(); };
-    const child = Bun.spawn([process.execPath, "--smol", join(import.meta.dir, "runner.ts"), String(TIME())], {
+    const child = Bun.spawn(confined(join(import.meta.dir, "runner.ts"), [String(TIME())], job.database), {
       cwd: import.meta.dir, env: {}, stdin: "ignore", stdout: "ignore", stderr: "ignore", serialization: "json",
       ipc(m: FromRunner) {
         if (over) return;

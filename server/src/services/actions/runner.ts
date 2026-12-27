@@ -156,9 +156,12 @@ if (typeof process.send === "function") {
     if ("answer" in m) return answers.get(m.answer)?.(m);
     run(m.job, answers).then(send, (e) => send({ failed: String(e?.message ?? e).slice(0, 4_000) }));
   });
+  // Bun, always, in Maurice; the workshop tries actions with Node, in a container with limits of its own.
+  if (!process.versions.bun) { send({ ready: true }); } else {
   const guard = new Worker(new URL("./guard.ts", import.meta.url).href);
   guard.onmessage = () => send({ ready: true });
   guard.onerror = () => process.exit(1); // unwatched, it does not run
   // A little after the server's own limit, whose words are better.
   guard.postMessage({ memory: PROCESS, ms: (Number(process.argv[2]) || 30_000) + 2_000 });
+  }
 }

@@ -69,7 +69,8 @@ export default async function ({ input, db, callTool, today, locale }) {
   in a folder the project keeps for them (*Produits*, *Produced*…), and
   nowhere else. The same name replaces, the former content staying as a
   version. It is written at once: it stays if the action fails afterwards. 50
-  files and 20 MB a call. These files are not read as documents.
+  files and 20 MB a call, 200 MB in all for the project, former contents
+  included. These files are not read as documents.
 
 ### db
 
@@ -84,8 +85,8 @@ they like of. Maurice knows nothing of what is in it.
   project run one at a time.
 - SQLite runs in the action's process over a copy in memory, with no file
   within its reach. 50 MB at most; no FTS5.
-- A copy is kept before the tables change and once a day besides, thirty in
-  all: `GET /api/projects/:id/database` lists them, `POST …/database/restore
+- A copy is kept before the tables change and before the first change of a day:
+  the last ten, and the first of each day for thirty days: `GET /api/projects/:id/database` lists them, `POST …/database/restore
   { copy }` goes back to one, which is undone the same way. The database is
   erased with the project.
 
@@ -96,7 +97,9 @@ third party; `structuredContent` goes to the view as it is, and never through
 the model.
 
 It is interpreted by QuickJS in a process of its own: no disk, network,
-other process, timers or `Intl`. 30 seconds (`MAURICE_ACTION_SECONDS`), 40
+other process, timers or `Intl`. On macOS the system closes that
+process too (`confined.ts`): no network, no other program, no file but the
+project's database; on Linux the interpreter and the container are the walls. 30 seconds (`MAURICE_ACTION_SECONDS`), 40
 million characters read, 400 000 answered. The program has 512 MB, SQLite 256,
 one query's answer 64 million characters, and the process as a whole 1 GB: it
 is ended when it goes over. It asks the server at most 500 things in a run, one

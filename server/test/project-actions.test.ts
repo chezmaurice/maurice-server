@@ -287,6 +287,69 @@ test("a program cannot take the memory of the machine, nor the server's time", a
   expect((await run(action("Huge", `export default () => ({ content: [{ type: "text", text: "x".repeat(1e8) }] })`))).text).toContain("too large");
 }, 60_000);
 
+test("its process is closed by the system too", async () => {
+  if (process.platform !== "darwin") return;
+  const { confined } = await import("../src/services/actions/confined");
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "confined-"))), here = path.resolve(import.meta.dir, "../src/services/actions/runner.ts");
+  const own = path.join(dir, "own.db"), other = path.join(dir, "other.db"), to = path.join(dir, "new.db");
+  for (const f of [own, other]) fs.writeFileSync(f, "x");
+  // The same walls, around a program that tries them.
+  const probe = `const fs = require("fs"), can = (f) => { try { f(); return true; } catch { return false; } };
+    console.log(JSON.stringify([can(() => fs.readFileSync(${JSON.stringify(own)})), can(() => fs.writeFileSync(${JSON.stringify(to)}, "y")), can(() => fs.readFileSync(${JSON.stringify(other)})), can(() => fs.writeFileSync(${JSON.stringify(own)}, "y")), can(() => fs.readFileSync("/etc/hosts")), can(() => { if (Bun.spawnSync(["/bin/ls"]).exitCode) throw 1; }), await fetch("http://127.0.0.1:" + process.argv.at(-1)).then(() => true, () => false)]));`;
+  const at = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("ok") });
+  const cmd = confined(here, [], { from: own, to }), i = cmd.indexOf(here);
+  const p = Bun.spawn([...cmd.slice(0, i), "-e", probe, String(at.port)], { env: {}, stdout: "pipe", stderr: "pipe" });
+  expect(JSON.parse(await new Response(p.stdout).text())).toEqual([true, true, false, false, false, false, false]);
+  at.stop(true); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("an action has the time of the machine, not another", async () => {
+  // Tests themselves run in UTC: asked of a process that is not one.
+  const p = Bun.spawnSync([process.execPath, "-e", "console.log(JSON.stringify([0, 6].map((m) => new Date(2026, m, 15).getTimezoneOffset())))"], { env: {} });
+  expect(said(await run(action("Clock", says(`return [0, 6].map((m) => new Date(2026, m, 15).getTimezoneOffset())`))))).toEqual(JSON.parse(p.stdout.toString()));
+});
+
+test("copies made in a day do not push out the first of it, nor those of the days before", async () => {
+  await run(action("Precious", says(`db.run("CREATE TABLE precious (x)"); return 1`)));
+  const dir = path.join(path.dirname(D.databasePath(ADA, project)), project);
+  // Forty days, each with a copy.
+  for (const n of fs.readdirSync(dir)) fs.rmSync(path.join(dir, n));
+  for (let d = 1; d <= 40; d++) fs.copyFileSync(D.databasePath(ADA, project), path.join(dir, `${new Date(Date.now() - d * 86_400_000).toISOString().replace(/[:.]/g, "-")}.db`));
+  const wreck = action("Wreck", says(`try { db.run("DROP TABLE precious"); } catch {} db.run("CREATE TABLE t" + Math.floor(Math.random() * 1e9) + " (x)"); return 1`));
+  for (let i = 0; i < 14; i++) await run(wreck);
+  const ids = D.copiesOf(ADA, project).map((c) => c.id), today = new Date().toISOString().slice(0, 10);
+  expect(ids.filter((i) => i.startsWith(today))).toHaveLength(11);
+  expect(new Set(ids.map((i) => i.slice(0, 10))).size).toBe(30);
+  const { Database } = await import("bun:sqlite"), first = new Database(path.join(dir, ids.filter((i) => i.startsWith(today)).at(-1) + ".db"), { readonly: true });
+  expect(first.query("SELECT 1 FROM sqlite_master WHERE name = 'precious'").get()).toBeTruthy();
+  first.close();
+}, 30_000);
+
+test("what a project's actions write is bounded in all, former contents included", async () => {
+  process.env.MAURICE_ACTION_FILES_BYTES = "3000000";
+  const w = action("Fill", says(`return callTool("project_write", { name: "big.txt", text: input.k + "x".repeat(1200000) })`));
+  expect((await give(w, { k: "a" })).isError).toBe(false);
+  expect((await give(w, { k: "b" })).isError).toBe(false);
+  expect((await give(w, { k: "c" })).text).toContain("too large in all");
+  delete process.env.MAURICE_ACTION_FILES_BYTES;
+});
+
+test("a folder replaced by a link leads nowhere, to read or to write", async () => {
+  const away = fs.mkdtempSync(path.join(tmpdir(), "away-")), f = lib.createFolder(ADA, root, "Swapped")!.id, inside = put(f, "note.txt", "inside");
+  fs.writeFileSync(path.join(away, "note.txt"), "outside");
+  const dir = path.join(disk.libraryOf(ADA)!.root, "Accounts", "Swapped");
+  fs.renameSync(dir, dir + "-was"); fs.symlinkSync(away, dir);
+  expect(lib.openFile(ADA, inside)).toBeNull();
+  expect(lib.readFile(ADA, inside)).toBeNull();
+  expect(lib.replaceContent(ADA, inside, Buffer.from("x")).ok).toBe(false);
+  expect(() => lib.saveFile(ADA, f, "new.txt", Buffer.from("x"))).toThrow();
+  expect(() => lib.createFolder(ADA, f, "Under")).toThrow();
+  expect(fs.readdirSync(away)).toEqual(["note.txt"]);
+  expect(fs.readFileSync(path.join(away, "note.txt"), "utf8")).toBe("outside");
+  fs.unlinkSync(dir); fs.renameSync(dir + "-was", dir);
+  expect(fs.readFileSync(lib.openFile(ADA, inside)!.path, "utf8")).toBe("inside");
+});
+
 test("the database goes with the project", () => {
   expect(fs.existsSync(D.databasePath(ADA, project))).toBe(true);
   P.deleteProject(project, ADA);
