@@ -185,6 +185,7 @@ export function purgeMauriceDb(d: Database, memberId: string, scope: EraseScope)
           // Former contents of theirs, of files that went to someone else; and
           // those of someone else, of files that go with them now.
           out.held = d.query(`SELECT v.storage, v.held_by AS holder FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.user_id = ?1 AND v.held_by != ?1`).all(memberId) as { storage: string; holder: string }[];
+          out.files.push(...(d.query(`SELECT v.storage FROM file_versions v JOIN files f ON f.id = v.file_id WHERE v.held_by = ?1 AND f.user_id != ?1`).all(memberId) as { storage: string }[]).map((r) => r.storage));
           del("file_versions", "held_by = ?", [memberId]);
         }
       }

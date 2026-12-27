@@ -387,8 +387,10 @@ export function change(userId: string, kind: Kind, id: string, patch: { name?: s
       for (const x of binned) db.run(`UPDATE ${x.kind}s SET ${x.kind === "folder" ? "parent_id" : "folder_id"} = NULL WHERE id = ?`, [x.id]);
       const all = subtree(kind, id);
       for (const f of all.files) db.run(`UPDATE file_versions SET held_by = ? WHERE file_id = ? AND held_by IS NULL`, [f.user_id, f.id]);
-      for (const f of all.folders) db.run(`UPDATE folders SET user_id = ? WHERE id = ?`, [owner, f]);
-      for (const f of all.files) db.run(`UPDATE files SET user_id = ? WHERE id = ?`, [owner, f.id]);
+      // Where nobody is named as having put it there, it was the owner: said
+      // now, or their words would pass for the new owner's.
+      for (const f of all.folders) db.run(`UPDATE folders SET added_by = COALESCE(added_by, user_id), user_id = ? WHERE id = ?`, [owner, f]);
+      for (const f of all.files) db.run(`UPDATE files SET added_by = COALESCE(added_by, user_id), user_id = ? WHERE id = ?`, [owner, f.id]);
       // The new owner decides who else sees it, by their folder.
       for (const f of [...all.folders, ...all.files.map((x) => x.id)]) db.run(`DELETE FROM library_shares WHERE item_id = ?`, [f]);
     }

@@ -81,6 +81,21 @@ describe("what goes to a provider", () => {
     expect(attached(ADA, { type: "folder", id: f.id }, agreed).text()).toContain("BENS-NEW");
   });
 
+  test("a file nobody is named for keeps its author when it is handed over", async () => {
+    const f = lib.createFolder(ADA, null, "House")!, own = lib.createFolder(BEN, null, "Trips")!;
+    lib.shareItem(ADA, f.id, BEN); lib.shareItem(ADA, f.id, CLEO);
+    const s = lib.saveFile(BEN, own.id, "old.txt", b("BENS-OLD"))!;
+    db.run(`UPDATE files SET added_by = NULL, content_by = NULL WHERE id = ?`, [s.id]); // found on the disk
+    db.run(`UPDATE folders SET added_by = NULL WHERE id = ?`, [own.id]);
+    for (const id of ALL) setConsent(id, "accepted", [P]);
+    setConsent(BEN, "declined", []);
+    lib.updateFolder(BEN, own.id, { parent_id: f.id });
+    for (const who of [ADA, CLEO]) expect(await read(who, s.id)).not.toContain("BENS");
+    expect(attached(ADA, { type: "folder", id: f.id }, agreed).text()).not.toContain("BENS");
+    setConsent(BEN, "accepted", [P]);
+    expect(await read(ADA, s.id)).toContain("BENS-OLD");
+  });
+
   test("attaching a folder does not open what is closed in it, then or since", () => {
     const f = lib.createFolder(ADA, null, "Papers")!, sub = lib.createFolder(ADA, f.id, "Closed")!, deep = lib.createFolder(ADA, sub.id, "Deep")!;
     lib.saveFile(ADA, f.id, "open.txt", b("OPEN"));
@@ -535,6 +550,15 @@ describe("the library on the disk", () => {
     await eraseMember(BEN, "data");
     expect(db.query(`SELECT 1 FROM file_versions WHERE file_id = ?`).get(one)).toBeNull();
     expect(text(ADA, one)).toBe("second");
+    lib.shareItem(ADA, shared.id, BEN);
+    // One whose bytes are still where they were kept before each had a folder.
+    const early = moved(), kept = db.query(`SELECT storage FROM file_versions WHERE file_id = ?`).get(early) as { storage: string };
+    fs.mkdirSync(disk.legacyDir, { recursive: true });
+    const at = path.join(disk.legacyDir, kept.storage);
+    fs.renameSync(disk.versionPath(BEN, kept.storage), at);
+    expect(text(BEN, early, 1)).toBe("first");
+    await eraseMember(BEN, "data");
+    expect(fs.existsSync(at)).toBe(false);
     lib.shareItem(ADA, shared.id, BEN);
     moved();
     expect(paths(BEN).length).toBe(1);
