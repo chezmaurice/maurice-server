@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { getQuickJS, type QuickJSHandle } from "quickjs-emscripten";
 // @ts-ignore no types are published with it
 import initSql from "sql.js";
-import { takeOutRows, trace, type Traced } from "./authors";
+import { takeOutRows, trace, type Traced } from "./authors.ts";
 
 export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown }; database: { from: string | null; to: string }; /** Whose each row is matters: some of its people are not its owner. */ trace?: boolean; /** No program then: these rows are taken out of the database. */ erase?: Record<string, string[]> }
 /** What its tables became, and which rows are new, moved or gone (authors.ts). */
