@@ -8,7 +8,6 @@ import { listBatches, undoBatch } from "../services/fileBatches";
 import { attachmentFolder, attachmentsView, isAttachment, noteAttachment } from "../services/attachments";
 import { chooseCopy, copiesOf, refreshLabels, trashCopies } from "../services/copies";
 import { lookNow, ownersSeenBy, upToDate } from "../services/libraryWatch";
-import { drawWaiting, invoicesOf, setAccounting } from "../services/documents/invoices";
 import { forgetClosed, goOn, readingState, readWaiting, setReading } from "../services/documents/reading";
 import { fileResponse } from "../services/fileResponse";
 import { getUser, guestCanReach } from "../services/users";
@@ -121,21 +120,6 @@ files.put("/folder/:id/private", async (c) => {
   if (body.private) forgetClosed(c.get("userId")); else void readWaiting();
   void refreshLabels(c.get("userId"));
   return c.json(f);
-});
-// Accounts are kept in this folder: the figures of the invoices below it are
-// drawn and checked (services/documents/invoices.ts). Its owner's to turn on.
-files.put("/folder/:id/accounting", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { on?: unknown };
-  if (typeof body.on !== "boolean") return c.json({ error: "on: true or false" }, 400);
-  const did = setAccounting(c.get("userId"), c.req.param("id"), body.on);
-  if (did === "missing") return missing(c);
-  if (did === "reading_off") return c.json({ error: "Maurice does not read this library", code: "reading_off" }, 409);
-  if (body.on) void drawWaiting();
-  return c.json({ on: body.on });
-});
-files.get("/folder/:id/invoices", (c) => {
-  const v = invoicesOf(c.get("userId"), c.req.param("id"));
-  return v ? c.json(v) : missing(c);
 });
 files.delete("/folder/:id", (c) => (deleteFolder(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : missing(c)));
 

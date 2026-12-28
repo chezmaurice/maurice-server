@@ -36,19 +36,9 @@ export const canExtract = (name: string): boolean => {
   return e === "pdf" || e === "rtf" || TEXT.has(e) || PICTURE.has(e) || OFFICE.has(e);
 };
 
-/** A PDF's text set out as on the page, a line for a line: what `extract` gives
- *  follows the file, which may tell the labels of a table and then its amounts.
- *  Null for another kind of file, or when it could not be read. */
-export const laidOut = async (path: string, name: string): Promise<string | null> =>
-  extensionOf(name) === "pdf" ? (await inside(path, LAID_OUT, 0, 0))?.text ?? null : null;
-const LAID_OUT = "pdf, laid out";
-
 /** Null when the file could not be read at all. `pictures`: from which page, and how many. */
 export async function extract(path: string, name: string, pictures: { from: number; most: number } = { from: 0, most: 0 }): Promise<Extracted | null> {
-  return inside(path, extensionOf(name), pictures.from, pictures.most);
-}
-async function inside(path: string, what: string, from: number, most: number): Promise<Extracted | null> {
-  const p = Bun.spawn([process.execPath, "run", import.meta.path, path, what, String(from), String(most)], {
+  const p = Bun.spawn([process.execPath, "run", import.meta.path, path, extensionOf(name), String(pictures.from), String(pictures.most)], {
     env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? "" },
     stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: TIMEOUT_MS, killSignal: "SIGKILL",
   });
@@ -198,40 +188,10 @@ async function pdf(b: Buffer, from: number, most: number): Promise<Extracted> {
   return { text, pictures, pages: pages.length };
 }
 
-/** Each piece of text where it stands: what is at one height makes a line, from left to right. */
-async function lines(b: Buffer): Promise<string> {
-  const { getDocumentProxy } = await import("unpdf");
-  const doc = await getDocumentProxy(new Uint8Array(b)), out: string[] = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const sheet = await doc.getPage(n), v = sheet.getViewport({ scale: 1 }).transform as number[];
-    const pieces = ((await sheet.getTextContent()).items as any[]).filter((i) => typeof i.str === "string" && i.str.trim()).map((i) => {
-      const [a, c, , , e, f] = i.transform as number[];
-      return { s: i.str as string, x: v[0]! * e! + v[2]! * f! + v[4]!, y: v[1]! * e! + v[3]! * f! + v[5]!, w: i.width as number, h: (i.height as number) || Math.hypot(a!, c!) || 8 };
-    }).sort((p, q) => p.y - q.y || p.x - q.x);
-    const rows: (typeof pieces)[] = [];
-    for (const p of pieces) {
-      const row = rows.at(-1);
-      if (row && Math.abs(row[0]!.y - p.y) < Math.min(row[0]!.h, p.h) * 0.5) row.push(p); else rows.push([p]);
-    }
-    const text = rows.map((row) => {
-      let line = "", end = 0;
-      for (const p of row.sort((q, r) => q.x - r.x)) {
-        const gap = p.x - end;
-        line += (!line || gap < p.h * 0.15 ? "" : gap < p.h * 1.5 ? " " : "  |  ") + p.s.trim();
-        end = p.x + p.w;
-      }
-      return line;
-    }).join("\n");
-    if (text) out.push(doc.numPages > 1 ? `## Page ${n}\n\n${text}` : text);
-  }
-  return out.join("\n\n");
-}
-
 async function run(path: string, ext: string, from: number, most: number): Promise<Extracted> {
   if (Bun.file(path).size > MAX_BYTES) throw new Error("too large");
   if (PICTURE.has(ext)) return { text: "", pictures: most && from === 0 ? [await photo(path)] : [], pages: 1 };
   const b = readFileSync(path);
-  if (ext === LAID_OUT) return { text: await lines(b), pictures: [], pages: 0 };
   if (ext === "pdf") return pdf(b, from, most);
   const text = OFFICE.has(ext) ? office(b, ext) : ext === "rtf" ? rtf(b.toString("latin1"))
     : ext === "html" || ext === "htm" ? tidy(strip(b.toString("utf8").replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "").replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)\b[^>]*>/gi, "\n"))) : b.toString("utf8");

@@ -114,7 +114,7 @@ function wholeFolders(memberId: string, folders: FolderRow[], files: FileRow[], 
   for (const f of folders) if (f.parent_id) (kids.get(f.parent_id) ?? kids.set(f.parent_id, []).get(f.parent_id)!).push(f);
   for (const f of files) if (f.folder_id) (held.get(f.folder_id) ?? held.set(f.folder_id, []).get(f.folder_id)!).push(f);
   const special = new Set((db.query(
-    `SELECT item_id AS id FROM library_shares WHERE owner_id = ? UNION SELECT folder_id FROM accounting_folders`).all(memberId) as { id: string }[]).map((r) => r.id));
+    `SELECT item_id AS id FROM library_shares WHERE owner_id = ?`).all(memberId) as { id: string }[]).map((r) => r.id));
   /** What it holds when that is all spare, else null. */
   const all = (f: FolderRow, hops = 0): string[] | null => {
     if (hops > 1000 || f.whole || not(f.id) || special.has(f.id)) return null;

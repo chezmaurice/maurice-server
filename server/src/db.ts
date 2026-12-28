@@ -498,26 +498,10 @@ db.run(`
 // What it is in the fixed list (documents/kinds.ts), and the period it covers.
 try { db.run(`ALTER TABLE file_readings ADD COLUMN kind TEXT NOT NULL DEFAULT ''`); } catch {}
 try { db.run(`ALTER TABLE file_readings ADD COLUMN period TEXT`); } catch {}
-// The folders a member keeps their accounts in, and the figures drawn from the
-// invoices there (services/documents/invoices.ts). No row: nothing is drawn.
-db.run(`
-  CREATE TABLE IF NOT EXISTS accounting_folders (
-    folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
-    since     TEXT NOT NULL DEFAULT (datetime('now'))
-  )
-`);
-db.run(`
-  CREATE TABLE IF NOT EXISTS file_invoices (
-    file_id  TEXT PRIMARY KEY REFERENCES file_readings(file_id) ON DELETE CASCADE,
-    version  INTEGER NOT NULL,
-    kind     TEXT NOT NULL,
-    drawer   INTEGER NOT NULL,
-    data     TEXT,
-    problems TEXT NOT NULL DEFAULT '[]',
-    tries    INTEGER NOT NULL DEFAULT 1,
-    drawn_at TEXT NOT NULL
-  )
-`);
+// What drew the figures of invoices is gone (28 December 2026): that is for a
+// project's own actions. These two were empty wherever they existed.
+db.run(`DROP TABLE IF EXISTS file_invoices`);
+db.run(`DROP TABLE IF EXISTS accounting_folders`);
 db.run(`
   CREATE VIRTUAL TABLE IF NOT EXISTS file_readings_fts USING fts5(
     title, type, about, parties, keywords, text,
