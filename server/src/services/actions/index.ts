@@ -113,12 +113,16 @@ export function actionsOf(memberId: string, project: Project, provider: string |
   return out;
 }
 
-/** The member's yes to an action as they were shown it. False when it is no
- *  longer that: it changed while they were reading. */
-export function approveAction(memberId: string, project: Project, id: string, hash: string, provider: string | null): boolean {
-  if (!allActions(memberId, project, provider).some((a) => a.id === id && a.hash === hash)) return false;
-  db.run(`INSERT INTO project_action_approvals (project_id, folder_id, hash) VALUES (?, ?, ?)
-          ON CONFLICT(project_id, folder_id) DO UPDATE SET hash = excluded.hash, approved_at = datetime('now')`, [project.id, id, hash]);
+/** The member's yes to actions as they were shown them, all at once. False,
+ *  and a yes to none, when one is no longer that: it changed while they were
+ *  reading. One that came meanwhile is not in the list, and waits. */
+export function approveActions(memberId: string, project: Project, shown: { id: string; hash: string }[], provider: string | null): boolean {
+  const now = new Map(allActions(memberId, project, provider).map((a) => [a.id, a.hash]));
+  if (!shown.length || !shown.every((a) => now.get(a.id) === a.hash)) return false;
+  db.transaction(() => {
+    for (const a of shown) db.run(`INSERT INTO project_action_approvals (project_id, folder_id, hash) VALUES (?, ?, ?)
+          ON CONFLICT(project_id, folder_id) DO UPDATE SET hash = excluded.hash, approved_at = datetime('now')`, [project.id, a.id, a.hash]);
+  })();
   return true;
 }
 

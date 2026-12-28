@@ -19,13 +19,14 @@ An action runs only as the member approved it, on the project's page in the
 app. The approval is given to what its files hold (`ACTION.md`, `input.json`,
 `view.html` and every `.js`), which the page shows. Change any of them, add one
 or take one away, and it waits for another approval; so does an action moved to
-another project. Until then Maurice does not have it, knows only how many are
+another project. The others go on running. Until then Maurice does not have it, knows only how many are
 waiting, and views cannot run it.
 
 `GET /api/projects/:id/actions` → `{ actions: [{ id, name, description, hash,
 approved: "yes" | "changed" | "new", files: [{ name, text }] }] }`;
-`PUT /api/projects/:id/approvals/:action { hash }` approves one as it was
-shown, 409 when it has changed since.
+`PUT /api/projects/:id/approvals { actions: [{ id, hash }] }` approves them as
+they were shown, all together; 409, and none approved, when one has changed
+since. The page has one button for all those that wait.
 
 Only the project's owner writes in its `Actions` folder. Those the project's
 folder is shared with read what is there and change nothing in it.

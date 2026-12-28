@@ -25,7 +25,7 @@ afterAll(() => { delete process.env.MAURICE_ACTION_SECONDS; wipe(); });
 let project = "", root = "", actions = "", outside = "";
 const put = (folder: string, name: string, text: string | Buffer) => lib.saveFile(ADA, folder, name, Buffer.from(text as string))!.id;
 /** The member's yes to every action there is, as it is now. */
-const approve = () => { const p = P.getProject(project, ADA)!; for (const a of A.allActions(ADA, p)) A.approveAction(ADA, p, a.id, a.hash, null); };
+const approve = () => { const p = P.getProject(project, ADA)!; for (const a of A.allActions(ADA, p)) A.approveActions(ADA, p, [{ id: a.id, hash: a.hash }], null); };
 const action = (name: string, program: string, more: Record<string, string> = {}, yes = true) => {
   const f = lib.createFolder(ADA, actions, name)!.id;
   put(f, "ACTION.md", `---\nname: ${name}\ndescription: Says "${name}".\n---\nIn words.`);
@@ -301,6 +301,22 @@ test("its process is closed by the system too", async () => {
   const p = Bun.spawn([...cmd.slice(0, i), "-e", probe, String(at.port)], { env: {}, stdout: "pipe", stderr: "pipe" });
   expect(JSON.parse(await new Response(p.stdout).text())).toEqual([true, true, false, false, false, false, false]);
   at.stop(true); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("one yes for all the actions that wait, as they were shown, or for none", async () => {
+  action("Set one", says("return 1"), {}, false); action("Set two", says("return 2"), {}, false);
+  const now = async () => ((await (await ask(ADA, "GET", "/actions")).json()) as any).actions.filter((a: any) => a.name.startsWith("Set "));
+  const shown = (await now()).map((a: any) => ({ id: a.id, hash: a.hash }));
+  expect(shown).toHaveLength(2);
+  const put = async (who: string, actions: unknown) => (await ask(who, "PUT", "/approvals", { actions })).status;
+  expect(await put(BEN, shown)).toBe(404);
+  expect(await put(ADA, [])).toBe(400);
+  expect(await put(ADA, [shown[0], { ...shown[1], hash: "0".repeat(64) }])).toBe(409);
+  expect((await now()).map((a: any) => a.approved)).toEqual(["new", "new"]);
+  // One that comes after the list was shown is not in the yes.
+  action("Set three", says("return 3"), {}, false);
+  expect(await put(ADA, shown)).toBe(200);
+  expect((await now()).map((a: any) => [a.name, a.approved])).toEqual([["Set one", "yes"], ["Set three", "new"], ["Set two", "yes"]]);
 });
 
 test("a link left in the place of a database is neither taken nor followed", async () => {
