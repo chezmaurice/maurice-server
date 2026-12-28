@@ -29,6 +29,7 @@ function problem(body: ProjectInput): string | null {
   }
   if (body.name !== undefined && !body.name.trim()) return "name cannot be empty";
   if (body.context !== undefined && !Array.isArray(body.context)) return "context must be a list";
+  if (body.actions_everywhere !== undefined && typeof body.actions_everywhere !== "boolean") return "actions_everywhere must be true or false";
   if (body.state !== undefined && !isProjectState(body.state)) return "unknown state";
   return null;
 }

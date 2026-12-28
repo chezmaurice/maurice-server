@@ -1817,6 +1817,8 @@ try { db.run(`ALTER TABLE projects ADD COLUMN folder_id TEXT REFERENCES folders(
 try { db.run(`ALTER TABLE projects ADD COLUMN gather_json TEXT`); } catch {}
 // Where its actions put the files they make (services/actions).
 try { db.run(`ALTER TABLE projects ADD COLUMN produced_id TEXT REFERENCES folders(id) ON DELETE SET NULL`); } catch {}
+// Its actions, in all the member's conversations alone with Maurice and not only its own.
+try { db.run(`ALTER TABLE projects ADD COLUMN actions_everywhere INTEGER NOT NULL DEFAULT 0`); } catch {}
 // The actions the member said yes to (services/actions), each by the folder it
 // is in and what its files held then: anything else does not run.
 db.run(`

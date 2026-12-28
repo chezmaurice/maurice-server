@@ -31,6 +31,7 @@ interface ProjectRow {
   instructions: string;
   context_json: string;
   folder_id: string | null;
+  actions_everywhere: number;
   state: ProjectState;
   created_at: string;
   updated_at: string;
@@ -49,6 +50,8 @@ export interface Project {
   weight: number;
   /** its place in the member's library (services/projectFiles.ts) */
   folder: ProjectFolder | null;
+  /** its actions are Maurice's in every conversation alone with him, not in its own only */
+  actions_everywhere: boolean;
   conversations: number;
   last_activity: string | null;
   created_at: string;
@@ -63,6 +66,7 @@ export interface ProjectInput {
   /** raw composer items, validated and frozen here */
   context?: any[];
   state?: ProjectState;
+  actions_everywhere?: boolean;
 }
 
 type Refused = { errors: ItemValidationError[] };
@@ -90,7 +94,7 @@ function toProject(row: ProjectRow): Project {
   return {
     id: row.id, name: row.name, goal: row.goal, instructions: row.instructions, state: row.state,
     context: items, weight: budgetOf(items).total,
-    folder: projectFolder(row.member_id, row.folder_id),
+    folder: projectFolder(row.member_id, row.folder_id), actions_everywhere: row.actions_everywhere === 1,
     conversations: use.n, last_activity: use.last,
     created_at: row.created_at, updated_at: row.updated_at, ended_at: row.ended_at,
   };
@@ -158,10 +162,10 @@ export function updateProject(id: string, memberId: string, input: ProjectInput)
       );
     }
     db.run(
-      `UPDATE projects SET name = ?, goal = ?, instructions = ?, context_json = ?, state = ?, updated_at = datetime('now'),
+      `UPDATE projects SET name = ?, goal = ?, instructions = ?, context_json = ?, state = ?, actions_everywhere = ?, updated_at = datetime('now'),
               ended_at = CASE WHEN ? != 'done' THEN NULL ELSE COALESCE(ended_at, datetime('now')) END
         WHERE id = ?`,
-      [input.name?.trim() || row.name, input.goal?.trim() ?? row.goal, input.instructions?.trim() ?? row.instructions, contextJson, state, state, id],
+      [input.name?.trim() || row.name, input.goal?.trim() ?? row.goal, input.instructions?.trim() ?? row.instructions, contextJson, state, input.actions_everywhere === undefined ? row.actions_everywhere : Number(input.actions_everywhere), state, id],
     );
   })();
   return getProject(id, memberId);
@@ -223,6 +227,11 @@ export function projectForTurn(memberId: string, conversationId: string): Projec
       WHERE pc.conversation_id = ? AND pc.member_id = ? AND p.member_id = pc.member_id AND p.state IN ('active', 'done')`,
   ).get(conversationId, memberId) as ProjectRow | null;
   return row ? toProject(row) : null;
+}
+
+/** The member's other projects whose actions are not kept to their own conversations, the oldest first. */
+export function projectsEverywhere(memberId: string): Project[] {
+  return (db.query(`SELECT * FROM projects WHERE member_id = ? AND state = 'active' AND actions_everywhere = 1 AND folder_id IS NOT NULL ORDER BY created_at, id`).all(memberId) as ProjectRow[]).map(toProject);
 }
 
 export function projectPromptSection(p: Project): string {

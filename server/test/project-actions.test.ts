@@ -319,6 +319,46 @@ test("one yes for all the actions that wait, as they were shown, or for none", a
   expect((await now()).map((a: any) => [a.name, a.approved])).toEqual([["Set one", "yes"], ["Set three", "new"], ["Set two", "yes"]]);
 });
 
+test("a project's actions are everywhere the member is alone with Maurice, once they say so", async () => {
+  const tasks = (P.createProject(ADA, { name: "Tasks" }) as { id: string }).id; G.setProjectFolder(ADA, tasks, "new");
+  const at = lib.createFolder(ADA, P.getProject(tasks, ADA)!.folder!.id, "Actions")!.id;
+  const make = (title: string, program: string) => { const f = lib.createFolder(ADA, at, title)!.id; put(f, "ACTION.md", `---\nname: ${title}\ndescription: Says "${title}".\n---`); put(f, "action.js", program); };
+  make("Note down", says(`db.run("CREATE TABLE IF NOT EXISTS noted (x)"); db.run("INSERT INTO noted VALUES (1)"); return db.query("SELECT count(*) AS n FROM noted")[0].n`));
+  make("Hello there", says("return 'of the tasks'"));
+  const p = () => P.getProject(tasks, ADA)!, names = (c: string) => A.actionToolsFor(ADA, c, "ollama").map((t) => t.name);
+  A.approveActions(ADA, p(), A.allActions(ADA, p()).map((a) => ({ id: a.id, hash: a.hash })), null);
+  const waiting = A.waitingNotice(ADA, OTHER, "ollama");
+  expect(p().actions_everywhere).toBe(false);
+  expect(names(OTHER)).toEqual([]);
+  const patch = async (who: string, v: unknown) => (await routes.request(`/${tasks}`, { method: "PATCH", body: JSON.stringify({ actions_everywhere: v }), headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(who).token}` } })).status;
+  expect(await patch(BEN, true)).toBe(404);
+  expect(await patch(ADA, "yes")).toBe(400);
+  expect(await patch(ADA, true)).toBe(200);
+  expect(names(OTHER)).toEqual(["action__hello_there", "action__note_down"]);
+  expect((await run("action__note_down", ADA, OTHER)).text).toContain("\n1\n");
+  // Kept with its own project, whichever conversation it is called from.
+  expect((await run("action__note_down", ADA, CONVO)).text).toContain("\n2\n");
+  // The conversation's own comes first; the other of that name says whose it is.
+  const second = `action__hello_there_${tasks.slice(0, 4)}`;
+  expect(names(CONVO)).toContain("action__hello_there"); expect(names(CONVO)).toContain(second);
+  expect((await run("action__hello_there")).text).toContain("\n1\n");
+  expect((await run(second)).text).toContain("of the tasks");
+  // Another save of the project leaves it as it is; the other project's stay at home.
+  P.updateProject(tasks, ADA, { goal: "x" }); expect(p().actions_everywhere).toBe(true);
+  expect(names(OTHER)).toHaveLength(2);
+  // Changed: it waits there too.
+  const js = (db.query(`SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id WHERE d.parent_id = ? AND d.name = 'Note down' AND f.name = 'action.js'`).get(at) as any).id;
+  lib.replaceContent(ADA, js, Buffer.from(says("return 3")));
+  expect(names(OTHER)).toEqual(["action__hello_there"]);
+  expect(A.waitingNotice(ADA, OTHER, "ollama")).toContain("1 action(s)"); expect(waiting).toBe("");
+  // With someone else there, none.
+  db.run(`INSERT INTO conversation_participants (conversation_id, member_id) VALUES (?, ?)`, [OTHER, BEN]);
+  expect(names(OTHER)).toEqual([]);
+  expect((await run("action__hello_there", ADA, OTHER)).isError).toBe(true);
+  db.run(`DELETE FROM conversation_participants WHERE conversation_id = ? AND member_id = ?`, [OTHER, BEN]);
+  P.updateProject(tasks, ADA, { state: "done" }); expect(names(OTHER)).toEqual([]);
+});
+
 test("a link left in the place of a database is neither taken nor followed", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "link-"))), secret = path.join(dir, "secret"), link = path.join(dir, "from.db"), to = path.join(dir, "to.db");
   fs.writeFileSync(secret, "s"); fs.symlinkSync(secret, link);

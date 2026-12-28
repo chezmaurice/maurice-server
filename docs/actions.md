@@ -28,6 +28,12 @@ approved: "yes" | "changed" | "new", files: [{ name, text }] }] }`;
 they were shown, all together; 409, and none approved, when one has changed
 since. The page has one button for all those that wait.
 
+An action is used in its project's conversations. The member may open a
+project's actions to all their conversations held alone with Maurice, on its
+page (`PATCH /api/projects/:id { actions_everywhere: true }`); they still see
+that project's files and keep its database, and no other. In a shared
+conversation there are none.
+
 Only the project's owner writes in its `Actions` folder. Those the project's
 folder is shared with read what is there and change nothing in it.
 

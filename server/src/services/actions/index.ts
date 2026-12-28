@@ -30,7 +30,8 @@ import { cleanName } from "../libraryDisk";
 import { visibleTo } from "../fileTools";
 import { readingOf } from "../documents/reading";
 import type { McpTool } from "../mcpClient";
-import { projectForTurn, type Project } from "../projects";
+import { countParticipants } from "../conversations";
+import { projectForTurn, projectsEverywhere, type Project } from "../projects";
 import { wrapThirdParty } from "../thirdParty";
 import { databasePath, inTurn, incomingDatabase, takeDatabase } from "./database";
 import { confined } from "./confined";
@@ -138,23 +139,43 @@ function inputOf(a: Action): Record<string, unknown> | null {
   try { const s = JSON.parse(text); return s?.type === "object" && s.properties && typeof s.properties === "object" ? s : null; } catch { return null; }
 }
 
-/** As tools of Maurice's, in a conversation of the project held alone with him. */
+/** The projects whose actions Maurice has in a conversation held alone with
+ *  him: its own, then those the member opened to all of them. */
+function projectsFor(memberId: string, conversationId: string): Project[] {
+  if (countParticipants(conversationId) !== 1) return [];
+  const own = projectForTurn(memberId, conversationId);
+  return [...(own ? [own] : []), ...projectsEverywhere(memberId).filter((p) => p.id !== own?.id)];
+}
+
+/** Each by the name its tool has there. Two projects may have an action of the
+ *  same name: the second one's says which project it is of. */
+function offered(memberId: string, conversationId: string, provider: string): { name: string; project: Project; action: Action }[] {
+  const out = new Map<string, { name: string; project: Project; action: Action }>();
+  for (const project of projectsFor(memberId, conversationId)) for (const action of actionsOf(memberId, project, provider)) {
+    if (action.viewOnly) continue;
+    if (out.size >= MOST) return [...out.values()];
+    const plain = PREFIX + action.slug, name = out.has(plain) ? `${plain}_${project.id.slice(0, 4)}` : plain;
+    if (!out.has(name)) out.set(name, { name, project, action });
+  }
+  return [...out.values()];
+}
+
+/** As tools of Maurice's. */
 export function actionToolsFor(memberId: string, conversationId: string, provider: string): McpTool[] {
-  const p = projectForTurn(memberId, conversationId);
-  return !p ? [] : actionsOf(memberId, p, provider).filter((a) => !a.viewOnly).map((a) => ({
-    name: PREFIX + a.slug,
-    description: `"${a.title}", an action of the project "${p.name}": ${a.description}`,
-    inputSchema: inputOf(a) ?? { type: "object", properties: {} },
+  return offered(memberId, conversationId, provider).map(({ name, project, action }) => ({
+    name,
+    description: `"${action.title}", an action of the project "${project.name}": ${action.description}`,
+    inputSchema: inputOf(action) ?? { type: "object", properties: {} },
   }));
 }
 
 export const ACTIONS_NOTICE =
-  "\n\n## The project's actions\nThe tools whose name begins with action__ were made for this project. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. Some keep things in the project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
+  "\n\n## Actions\nThe tools whose name begins with action__ were made for a project of the member's, which each one names; it may be another than this conversation's. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. Some keep things in their project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
 
 /** Said to Maurice when some wait for the member's yes: how many, and not a word of theirs. */
 export function waitingNotice(memberId: string, conversationId: string, provider: string): string {
-  const p = projectForTurn(memberId, conversationId), n = p ? allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length : 0;
-  return n ? `\n\n## Actions waiting for approval\n${n} action(s) in this project's Actions folder are new or have changed since the member approved them, and do not run. Only the member can approve them, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why an action is missing.` : "";
+  const n = projectsFor(memberId, conversationId).reduce((s, p) => s + allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length, 0);
+  return n ? `\n\n## Actions waiting for approval\n${n} action(s) in the Actions folder of the member's projects are new or have changed since they approved them, and do not run. Only the member can approve them, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why an action is missing.` : "";
 }
 
 // ── What a program may ask ──────────────────────────────────────
@@ -285,9 +306,9 @@ export function runAction(memberId: string, project: Project, action: Action, in
 }
 
 export async function runActionTool(name: string, input: unknown, ctx: { memberId?: string | null; conversationId: string; provider: string }): Promise<{ text: string; isError: boolean; data?: unknown }> {
-  const project = ctx.memberId ? projectForTurn(ctx.memberId, ctx.conversationId) : null;
-  const action = project && actionsOf(ctx.memberId!, project, ctx.provider).find((a) => !a.viewOnly && PREFIX + a.slug === name);
-  if (!project || !action) return { text: `Tool ${name} is unavailable.`, isError: true };
+  const it = ctx.memberId ? offered(ctx.memberId, ctx.conversationId, ctx.provider).find((o) => o.name === name) : undefined;
+  if (!it) return { text: `Tool ${name} is unavailable.`, isError: true };
+  const { project, action } = it;
   let result: Result;
   try {
     result = await runAction(ctx.memberId!, project, action, input, ctx.provider);
