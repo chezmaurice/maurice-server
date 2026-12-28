@@ -161,7 +161,7 @@ There is also a **browser extension**, *Save to Carnet* — one extension for Ch
 - **Who pays what:** a member's own turns, the documentation tool, scanned-attachment transcription, mail reading and its documents, a domain's first notes, chapter and article summaries and the summaries of conversations on a fiche are charged to that member; the night's briefs and domain mapping to the household's *system* spender.
 - **Orders of magnitude:** a short classic summarized chapter by chapter costs a cent or two, a long novel some tens of cents; writing a domain's first notes under a cent; a night's domain mapping a few cents per member.
 
-*Gaps:* payment is not open yet — the web (Mollie) and the App Store are both built and wait for the hosting service to go live; a household at home has no store; flashcards are not recorded in the ledger; the documentation tool's cost is not in the chat's displayed figure.
+*Gaps:* in the Android app, the subscription waits for the Google Play release; a household at home has no store; flashcards are not recorded in the ledger; the documentation tool's cost is not in the chat's displayed figure.
 
 *Detail:* `server`, `chat`.
 
