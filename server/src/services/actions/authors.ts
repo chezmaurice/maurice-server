@@ -6,8 +6,8 @@
 // A row is its author's as long as it is there, moved with its table when an
 // action rebuilds it included. Whoever changes its words is one of its authors
 // too; a figure or a date changed, a box ticked, makes nobody one. A row put in
-// while others of its table went may hold what these held (a list written again
-// whole, or gathered in one text): it is theirs as well, as far as is known.
+// while others went, of any table, may hold what these held (a list written again
+// whole, gathered in one text, archived elsewhere): it is theirs as well, as far as is known.
 // What an action copies of a row that stays into another is not followed.
 import { createHash } from "node:crypto";
 
@@ -102,12 +102,12 @@ export function signed(authors: Authors, t: Traced, member: string, owner: strin
   for (const [table, key] of t.gone) set(table, key, null);
   for (const [, , table, key] of t.moved) set(table, key, null);
   for (const [table, key, wt, wk] of t.moved) set(table, key, at(wt, wk));
-  // What went, by table; of a table that is no more, for any of them.
-  const went = new Map<string, Set<string>>(), kept = new Set([...t.fresh, ...t.reworded].map(([table]) => table));
-  for (const [table, key] of t.gone) for (const who of at(table, key)) { const k = kept.has(table) ? table : ""; (went.get(k) ?? went.set(k, new Set()).get(k)!).add(who); }
-  const heirs = (table: string) => [...(went.get(table) ?? []), ...(went.get("") ?? [])];
-  for (const [table, key] of t.fresh) set(table, key, [member, ...heirs(table)]);
-  for (const [table, key] of t.reworded) set(table, key, [...at(table, key), member, ...heirs(table)]);
+  // What went may be in any row put in or reworded since, of any table: moved
+  // to an archive, say, while its own table is filled again. Too many authors
+  // hold a row back until the owner looks; one too few lets their words out.
+  const heirs = t.gone.flatMap(([table, key]) => at(table, key));
+  for (const [table, key] of t.fresh) set(table, key, [member, ...heirs]);
+  for (const [table, key] of t.reworded) set(table, key, [...at(table, key), member, ...heirs]);
   return Object.fromEntries([...next].filter(([, rows]) => rows.size).map(([table, rows]) => [table, Object.fromEntries(rows)]));
 }
 

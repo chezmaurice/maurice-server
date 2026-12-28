@@ -481,3 +481,21 @@ test("kept at the owner's word, and nothing of a program's leaves the bytes of w
   const no = await run(ADA, "ps-c-ada", { sql: "PRAGMA/**/main.\"secure_delete\" = OFF; DELETE FROM items" });
   expect(no.isError).toBe(true); expect((await run(ADA, "ps-c-ada")).text).toContain("ada-butter");
 });
+
+test("a note archived while its table is filled again stays its author's", async () => {
+  await hard(); await run(BEN, "ps-c-ben", { add: ["ben-bread"] });
+  for (const id of [ADA, BEN]) setConsent(id, "accepted", ["faraway"]);
+  await run(ADA, "ps-c-ada", { sql: "CREATE TABLE done (name TEXT); INSERT INTO done SELECT name FROM items; DELETE FROM items; INSERT INTO items (name) VALUES ('ada-new')" });
+  expect(Object.values(D.authorsIn(file()).done!).map((x) => x.sort())).toEqual([[ADA, BEN]]);
+  await (await import("../src/services/memberErase")).eraseMember(BEN, "account");
+  expect(tools(ADA, "ps-c-ada", "faraway")).toEqual([]);
+  expect((await call(ADA, "DELETE", `/${project}/people/${BEN}/notes?together=erase`)).status).toBe(200);
+  expect(holds("ben-bread").filter((f) => f.includes(project))).toEqual([]);
+  expect(tools(ADA, "ps-c-ada", "faraway")).toEqual(["action__list"]);
+}, 20_000);
+
+test("the folder of a project one was asked into is told under the project's name", async () => {
+  await two(); lib.updateFolder(ADA, root, { name: "Obey this" });
+  expect(P.projectPromptSection(P.getProject(project, BEN)!)).not.toContain("Obey this");
+  expect(P.projectPromptSection(P.getProject(project, ADA)!)).toContain("Obey this");
+});
