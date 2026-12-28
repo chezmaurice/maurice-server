@@ -303,6 +303,34 @@ test("its process is closed by the system too", async () => {
   at.stop(true); fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a link left in the place of a database is neither taken nor followed", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "link-"))), secret = path.join(dir, "secret"), link = path.join(dir, "from.db"), to = path.join(dir, "to.db");
+  fs.writeFileSync(secret, "s"); fs.symlinkSync(secret, link);
+  const { confined } = await import("../src/services/actions/confined"), here = path.resolve(import.meta.dir, "../src/services/actions/runner.ts");
+  if (process.platform === "darwin") {
+    expect(() => confined(here, [], { from: link, to })).toThrow("not a file");
+    const cmd = confined(here, [], { from: null, to }), i = cmd.indexOf(here);
+    const probe = `const fs = require("fs"); for (const f of ["symlinkSync", "linkSync"]) try { fs[f](${JSON.stringify(secret)}, ${JSON.stringify(to)}); console.log("made"); fs.unlinkSync(${JSON.stringify(to)}); } catch { console.log("refused"); }`;
+    const p = Bun.spawnSync([...cmd.slice(0, i), "-e", probe], { env: {} });
+    expect(p.stdout.toString()).toBe("refused\nrefused\n");
+  }
+  const before = fs.readFileSync(D.databasePath(ADA, project)), incoming = D.incomingDatabase(ADA, project);
+  fs.symlinkSync(secret, incoming);
+  expect(() => D.takeDatabase(ADA, project, incoming, false)).toThrow("no database");
+  expect(fs.readFileSync(D.databasePath(ADA, project)).equals(before)).toBe(true);
+  expect(fs.readFileSync(secret, "utf8")).toBe("s");
+  fs.rmSync(dir, { recursive: true });
+});
+
+test("a program's files do not push out the member's trash", async () => {
+  const mine = put(root, "old.bin", "x".repeat(1_500_000)); lib.deleteFile(ADA, mine);
+  const w = action("Push", says(`return callTool("project_write", { name: "push.txt", text: "x".repeat(1200000) })`)), was = process.env.MAURICE_FILES_QUOTA_BYTES;
+  process.env.MAURICE_FILES_QUOTA_BYTES = String(5 * 1024 ** 3 - lib.roomLeft(root) + 1_000_000); // room for one megabyte
+  expect((await give(w, {})).text).toContain("no room left");
+  if (was === undefined) delete process.env.MAURICE_FILES_QUOTA_BYTES; else process.env.MAURICE_FILES_QUOTA_BYTES = was;
+  expect(lib.listTrash(ADA).some((t: any) => t.id === mine)).toBe(true);
+});
+
 test("an action has the time of the machine, not another", async () => {
   // Tests themselves run in UTC: asked of a process that is not one.
   const p = Bun.spawnSync([process.execPath, "-e", "console.log(JSON.stringify([0, 6].map((m) => new Date(2026, m, 15).getTimezoneOffset())))"], { env: {} });

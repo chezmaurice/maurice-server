@@ -466,6 +466,13 @@ function checkRoom(ownerId: string, used: number, more: number): void {
   if (more > 0 && used + more > quota) throw new QuotaExceeded(used, quota);
 }
 
+/** What may still be put in a folder before something of its owner's has to go: former contents, the trash. */
+export function roomLeft(folderId: string): number {
+  const owner = folderRow(folderId)?.user_id; if (!owner) return 0;
+  const held = heldBytes(owner);
+  return quotaOf(owner, held) - held;
+}
+
 const drop = (ownerId: string, storage: string) => { try { rmSync(versionAt(ownerId, storage), { force: true }); } catch {} };
 
 /**

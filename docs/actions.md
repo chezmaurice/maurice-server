@@ -70,7 +70,8 @@ export default async function ({ input, db, callTool, today, locale }) {
   nowhere else. The same name replaces, the former content staying as a
   version. It is written at once: it stays if the action fails afterwards. 50
   files and 20 MB a call, 200 MB in all for the project, former contents
-  included. These files are not read as documents.
+  included, and never at the cost of the member's own trash or former
+  versions. These files are not read as documents.
 
 ### db
 

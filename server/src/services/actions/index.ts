@@ -25,7 +25,7 @@ import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { memberLocale } from "../domainBriefs";
 import db from "../../db";
-import { closedFolders, createFolder, openFile, replaceContent, saveFile } from "../files";
+import { closedFolders, createFolder, isClosed, openFile, replaceContent, roomLeft, saveFile } from "../files";
 import { cleanName } from "../libraryDisk";
 import { visibleTo } from "../fileTools";
 import { readingOf } from "../documents/reading";
@@ -215,6 +215,8 @@ export function projectTools(memberId: string, project: Project, provider: strin
       if ((room -= bytes.length) < 0 || --writes < 0) throw new Error("too much was written in one call");
       const folder = producedFolder(memberId, project);
       if (weighs(folder) + bytes.length > KEPT()) throw new Error(`the files this project's actions wrote are too large in all (${KEPT() >> 20} MB at most, former contents included)`);
+      // A member's own former contents and trash never go to make room for a program's files.
+      if (bytes.length > roomLeft(folder)) throw new Error("the library has no room left for this file");
       const id = (db.query(`SELECT id FROM files WHERE folder_id = ? AND name = ? AND trashed_at IS NULL AND missing_at IS NULL`).get(folder, clean) as { id: string } | null)?.id;
       if (!id) { const f = saveFile(memberId, folder, clean, bytes); if (!f) throw new Error("the project's folder cannot be written to"); return { id: f.id, name: f.name }; }
       if (!replaceContent(memberId, id, bytes).ok) throw new Error("the file could not be written");

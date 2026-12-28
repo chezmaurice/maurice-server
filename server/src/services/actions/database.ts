@@ -10,7 +10,7 @@
 // within its reach, and writes a new one beside it, which takes its place only
 // if the action ended well. So an action that fails leaves nothing behind, and
 // the file on the disk is whole at any moment.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getMauriceDbPath } from "../../../lib/appDir";
 
@@ -55,6 +55,8 @@ export function incomingDatabase(memberId: string, projectId: string): string {
 /** The new one in the place of the present one. A copy is kept of what was
  *  there: before its tables change, and before the first change of a day. */
 export function takeDatabase(memberId: string, projectId: string, incoming: string, tablesChanged: boolean): void {
+  // The process wrote it: a link left there would be followed, and let read, at the next run.
+  if (!lstatSync(incoming).isFile()) { rmSync(incoming, { force: true, recursive: true }); throw new Error("the action left no database"); }
   const today = copiesOf(memberId, projectId)[0]?.id.startsWith(new Date().toISOString().slice(0, 10));
   if (tablesChanged || !today) keepCopy(memberId, projectId);
   renameSync(incoming, databasePath(memberId, projectId));
