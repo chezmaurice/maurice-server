@@ -405,6 +405,21 @@ class Session:
         with self.lock:
             self._drop()
 
+    def interrupt(self) -> None:
+        """Cut the connection under a call that is taking too long, from
+        another thread: without the lock, which that call is holding. Its read
+        fails at once, the lock comes free, and the next use reconnects."""
+        client = self._client
+        sock = getattr(getattr(client, "_imap", None), "sock", None)
+        if sock is None:
+            return
+        try:
+            # The plain socket's own shutdown: SSLSocket.shutdown would first
+            # take the TLS object away from the thread still reading with it.
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+        except OSError:
+            pass
+
     # ── folders ──────────────────────────────────────────────────────────
     def folders(self, refresh: bool = False) -> list[Folder]:
         if self._folders is not None and not refresh:
@@ -496,7 +511,10 @@ class Session:
         for f in folders:
             if f.role == "all":
                 return [f.name]
-        return [f.name for f in folders if f.role not in SKIPPED_BY_DEFAULT and not self.left_out(f.name)]
+        # The ones with a role first: a search that runs out of time in a
+        # mailbox of several hundred folders has then seen where mail lives.
+        kept = [f for f in folders if f.role not in SKIPPED_BY_DEFAULT]
+        return [f.name for f in sorted(kept, key=lambda f: (f.name.upper() != "INBOX", f.role is None))]
 
     def counts(self, folder: str) -> dict[str, int]:
         try:

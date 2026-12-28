@@ -98,8 +98,10 @@ async def list_tools() -> list[Tool]:
                 "folder, newest first. When the search comes back with three or fewer, each "
                 "one also carries `preview`, the start of its body — read it instead of "
                 "calling get_message, which would cost another round trip. Every field is "
-                "optional and they combine with AND. Without `account`, searches all your accounts. "
-                "folder='*' searches every folder but junk, trash and drafts. " + UNTRUSTED_NOTE
+                "optional and they combine with AND. Without `account`, searches all your accounts: "
+                "when the person names a mailbox, pass it. folder='*' searches every folder but junk, "
+                "trash and drafts, which is slow where there are many. A mailbox gets a few seconds: "
+                "one that is late is named in `unanswered`. " + UNTRUSTED_NOTE
             ),
             inputSchema={
                 "type": "object",

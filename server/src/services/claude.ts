@@ -10,6 +10,7 @@ import { wrapThirdParty } from "./thirdParty";
 import { corpusSourceCard, webSourceCard } from "./sourceCards";
 import { narrowCorpusResults } from "./corpusResults";
 import { newSearchLedger, allowSearch, recordSearch, filterMissNotice, type SearchLedger } from "./searchBudget";
+import { MAIL_LEFT_ALONE_TEXT, mailLeftAlone, noteMailAnswer, waitForTool } from "./toolWait";
 import { McpSession, type McpTool } from "./mcpClient";
 import { resolveToText, resolveAttachments, getSpec } from "./composer/specs";
 import { resolveTableToText, resolveTableAttachments, tableItemsWithOwner, tableChangesSinceLastReply } from "./composer/roomTable";
@@ -331,7 +332,7 @@ export function mailNotice(toolNames: string[], memberId: string | null | undefi
   const steps = [
     ...(fiches ? [`Their fiche: garden__get_fiche with resource_collection "people" and the slug without "-fiche" (people/fr/jean-dupont-fiche.md is resource_id "jean-dupont", locale "fr"); it comes with its fragments. corpus__search with {"collection": "people"} finds it by their name or by what they are to ${memberName} when you do not know the slug, and a fiche among its hits is the person: open it rather than going to the mailbox.`] : []),
     `email__exchanges${fiches ? ", in a later round and only for what the fiche does not say" : ""}: everything exchanged with an address${fiches ? " (the fiche lists them)" : ""}, a domain or a full name, read from the store — instant, newest first, current up to the last walk (its \`as_of\`).`,
-    `The live mailbox (email__search, email__get_message, email__get_by_id), for what the others cannot hold: mail that came in since the last walk, words inside a body, unread or flagged, a message read in full. Seconds per call.`,
+    `The live mailbox (email__search, email__get_message, email__get_by_id), for what the others cannot hold: mail that came in since the last walk, words inside a body, unread or flagged, a message read in full. Seconds per call, and ten at most: a mailbox that is late is given up on. Pass \`account\` when they name a mailbox, and keep folder='*' for when one folder will not do.`,
   ];
   return (
     `\n\n## ${memberName}'s mail\n` +
@@ -721,14 +722,17 @@ export async function executeTool(
      *  tool — is refused here too: being absent from the list the model was
      *  shown is not what keeps it from running. */
     offered: Set<string>;
+    /** The turn's: once it fires, no tool is waited for (services/toolWait.ts). */
+    signal?: AbortSignal;
   },
 ): Promise<{ text: string; isError: boolean; data?: unknown }> {
   if (!ctx.offered.has(name)) {
     console.warn(`[tools] ${name} was not offered to this turn (conversation ${ctx.conversationId}, ${ctx.provider}): not run`);
     return { text: `Tool ${name} is unavailable.`, isError: true };
   }
+  if (mailLeftAlone(name, ctx.searches)) return { text: MAIL_LEFT_ALONE_TEXT, isError: true };
   const start = performance.now();
-  const result = await (async (): Promise<{ text: string; isError: boolean; data?: unknown }> => {
+  const result: { text: string; isError: boolean; data?: unknown } = await waitForTool(name, async (waiting): Promise<{ text: string; isError: boolean; data?: unknown }> => {
     try {
       if (name === "web_search") {
         // The prose goes to the model as before; the card goes to the client.
@@ -833,12 +837,13 @@ export async function executeTool(
         const note = name === "garden__create_note" || name === "garden__update_note"
           ? everydayNoteInput(name, input, notesChosenHere(ctx.conversationId))
           : { input, withheld: false };
-        const r = await mcp.callTool(name, note.input || {});
+        const r = await mcp.callTool(name, note.input || {}, waiting);
         if (note.withheld && !r.isError) {
           r.text += "\n\n(The note's visibility was left as it was: making a note public, or changing its flags, is done by the member in the app, or in a conversation where they turned the notes tools on.)";
         }
         const text = compactToolText(r.text);
         const data = r.isError ? null : parseToolData(text);
+        noteMailAnswer(name, data, ctx.searches);
         // A corpus search is narrowed before the model reads it — its own
         // conversation dropped, one entry per source, weak hits cut, and only
         // the fields a reader can act on (services/corpusResults.ts). The
@@ -874,7 +879,7 @@ export async function executeTool(
     } catch (err: any) {
       return { text: `Tool error: ${err?.message || "failed"}`, isError: true };
     }
-  })();
+  }, { signal: ctx.signal, turn: ctx.searches });
   logToolCall(ctx, name, input, result, performance.now() - start);
   return result;
 }
@@ -957,7 +962,7 @@ async function* runOllamaAgentic(
       if (heldO.has(i)) { convo.push({ role: "tool", content: HELD_FOR_PEOPLE }); continue; }
       const name = tc.function?.name || "";
       yield { type: "tool_call", tool: name, status: "start" };
-      const r = await executeTool(name, tc.function?.arguments || {}, mcp, { conversationId, provider: "ollama", round, memberId, factsProposed, searches, offered: offeredTools(tools) });
+      const r = await executeTool(name, tc.function?.arguments || {}, mcp, { conversationId, provider: "ollama", round, memberId, factsProposed, searches, offered: offeredTools(tools), signal });
       yield { type: "tool_call", tool: name, status: "end" };
       calls.push({ tool: name, ok: !toolFailed(r) });
       if (r.data != null) yield { type: "tool_data", tool: name, data: r.data };
@@ -1043,7 +1048,7 @@ async function* runPluginTurn(
     if (wantsPeople(name, input)) peopleRounds.add(round);
     else if (name.startsWith("email__") && peopleRounds.has(round)) return { text: HELD_FOR_PEOPLE, isError: false };
     emit({ type: "tool_call", tool: name, status: "start" });
-    const r = await executeTool(name, input ?? {}, mcp, { conversationId, provider, round, memberId, factsProposed, searches, offered: offeredTools(tools) });
+    const r = await executeTool(name, input ?? {}, mcp, { conversationId, provider, round, memberId, factsProposed, searches, offered: offeredTools(tools), signal });
     emit({ type: "tool_call", tool: name, status: "end" });
     calls.push({ tool: name, ok: !toolFailed(r) });
     if (r.data != null) emit({ type: "tool_data", tool: name, data: r.data });
@@ -1405,7 +1410,7 @@ async function* runOpenAIAgentic(
       const name = tc.function.name;
       const args = parsed[i]!.input;
       yield { type: "tool_call", tool: name, status: "start" };
-      const r = await executeTool(name, args, mcp, { conversationId, provider, round, memberId, factsProposed, searches, offered: offeredTools(tools) });
+      const r = await executeTool(name, args, mcp, { conversationId, provider, round, memberId, factsProposed, searches, offered: offeredTools(tools), signal });
       yield { type: "tool_call", tool: name, status: "end" };
       calls.push({ tool: name, ok: !toolFailed(r) });
       if (r.data != null) yield { type: "tool_data", tool: name, data: r.data };
@@ -2559,12 +2564,14 @@ function trackedBooks(
       const toolResults: any[] = [];
       const heldA = heldForPeople(toolUses.map((tu: any) => ({ name: tu.name, input: tu.input || {} })));
       for (const [i, tu] of toolUses.entries()) {
+        // Stopped between two tool calls: the rest runs for nobody.
+        if (signal?.aborted) { yield* reportUsage(); return; }
         if (heldA.has(i)) {
           toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: HELD_FOR_PEOPLE, is_error: false });
           continue;
         }
         yield { type: "tool_call", tool: tu.name, status: "start" };
-        const r = await executeTool(tu.name, tu.input || {}, mcp, { conversationId, provider: "anthropic", round, memberId, factsProposed, searches, offered: offeredTools(tools) });
+        const r = await executeTool(tu.name, tu.input || {}, mcp, { conversationId, provider: "anthropic", round, memberId, factsProposed, searches, offered: offeredTools(tools), signal });
         yield { type: "tool_call", tool: tu.name, status: "end" };
         calls.push({ tool: tu.name, ok: !toolFailed(r) });
         // Surface the structured result on a model-untouched channel so the

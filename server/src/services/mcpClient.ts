@@ -148,12 +148,16 @@ export class McpSession {
     return session;
   }
 
-  private send(body: unknown): Promise<Response> {
+  private send(body: unknown, signal?: AbortSignal): Promise<Response> {
     const headers = { ...this.endpoint.headers };
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
     if (this.protocol) headers["MCP-Protocol-Version"] = this.protocol;
     const init: RequestInit = { method: "POST", headers, body: JSON.stringify(body) };
-    if (this.endpoint.timeoutMs) init.signal = AbortSignal.timeout(this.endpoint.timeoutMs);
+    const limits = [
+      ...(signal ? [signal] : []),
+      ...(this.endpoint.timeoutMs ? [AbortSignal.timeout(this.endpoint.timeoutMs)] : []),
+    ];
+    if (limits.length) init.signal = limits.length > 1 ? AbortSignal.any(limits) : limits[0]!;
     return (this.endpoint.fetch ?? fetch)(this.endpoint.url, init);
   }
 
@@ -163,8 +167,8 @@ export class McpSession {
       .catch(() => {});
   }
 
-  private async rpc(method: string, params: any, id: number): Promise<any> {
-    const resp = await this.send({ jsonrpc: "2.0", id, method, params });
+  private async rpc(method: string, params: any, id: number, signal?: AbortSignal): Promise<any> {
+    const resp = await this.send({ jsonrpc: "2.0", id, method, params }, signal);
     if (!resp.ok) {
       throw new Error(`MCP ${method} failed: ${resp.status} ${(await resp.text().catch(() => "")).slice(0, 300)}`);
     }
@@ -184,9 +188,10 @@ export class McpSession {
     }));
   }
 
-  /** Call a tool; returns its content flattened to a string. */
-  async callTool(name: string, args: any): Promise<{ text: string; isError: boolean }> {
-    const result = await this.rpc("tools/call", { name, arguments: args || {} }, 3);
+  /** Call a tool; returns its content flattened to a string. `signal` closes
+   *  the request when nobody waits for the answer any more. */
+  async callTool(name: string, args: any, signal?: AbortSignal): Promise<{ text: string; isError: boolean }> {
+    const result = await this.rpc("tools/call", { name, arguments: args || {} }, 3, signal);
     const blocks = result?.content || [];
     const text = blocks
       .map((b: any) => (b?.type === "text" ? b.text : JSON.stringify(b)))

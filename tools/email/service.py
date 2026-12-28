@@ -56,6 +56,71 @@ def _file_size(part: "structure_mod.PartInfo") -> int:
     three bytes in four characters, on lines of 76."""
     return int(part.size * 3 / 4 * 76 / 78) if part.encoding == "base64" else part.size
 MAX_LIMIT = 100
+
+# How long a search may keep somebody waiting: so long to find the matches, so
+# much more to fetch their headers. Together under the ten seconds after which
+# the server stops waiting for a mail tool (services/toolWait.ts), so that what
+# the quick mailboxes found is handed over rather than lost.
+SEARCH_SECONDS = 6.0
+FETCH_SECONDS = 2.5
+UNANSWERED_NOTE = (
+    "This search is not complete: see `unanswered`. Say so rather than concluding that a message does not exist. "
+    "Do not repeat the same search: name one account, name one folder instead of '*', give a sender or dates, "
+    "or read `exchanges`, which does not wait for the mail server."
+)
+
+
+class _Find:
+    """What one mailbox has given to a search so far."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.folders: int | None = None  # how many this search has to visit
+        self.found: list[tuple[str, int, list[int]]] = []
+        self.pending: list[tuple[str, int, list[int]]] = []
+        self.entries: list[dict[str, Any]] = []
+        self.error: str | None = None
+        self.late = False
+
+
+def _side_by_side(finds: list[_Find], work: Callable[[_Find, float], None], until: float) -> None:
+    """Run ``work`` on each mailbox in a thread of its own and wait for them
+    until ``until``. One still at it then has its connection cut, so that it
+    does not go on holding the mailbox for nobody; what it had found by then
+    is kept."""
+
+    def run(find: _Find, mine: threading.Event, done: threading.Event) -> None:
+        try:
+            if not find.session.lock.acquire(timeout=max(0.0, until - time.monotonic())):
+                find.late = True  # another call is using this mailbox
+                return
+            mine.set()
+            try:
+                work(find, until)
+            finally:
+                mine.clear()
+                find.session.lock.release()
+        except (AccountUnavailable, MailboxError) as exc:
+            if not find.late:
+                find.error = str(exc)
+        except Exception as exc:  # noqa: BLE001 — one mailbox must not take the others down
+            if not find.late:
+                log.exception("searching %s", find.session.account.name)
+                find.error = f"{type(exc).__name__}: {exc}"
+        finally:
+            done.set()
+
+    jobs = []
+    for find in finds:
+        mine, done = threading.Event(), threading.Event()
+        threading.Thread(target=run, args=(find, mine, done), name=f"email-search-{find.session.account.name}", daemon=True).start()
+        jobs.append((find, mine, done))
+    for find, mine, done in jobs:
+        if not done.wait(max(0.0, until - time.monotonic())):
+            find.late = True
+            if mine.is_set():
+                find.session.interrupt()
+
 STATS_CAP = 3000  # messages a sender histogram will look at
 
 # A search narrow enough to come back with a handful of messages is usually
@@ -765,47 +830,75 @@ class EmailService:
         totals: dict[str, int] = {}
         errors: dict[str, str] = {}
         notes: list[str] = []
+        picked = self._pick(accounts, account)
+        store = self._existing_store(accounts)
+        started = time.monotonic()
         # Which UIDs to fetch is settled for every folder before any envelope is
         # fetched: whether a preview is worth sending depends on how many the
         # whole search found, not on how many this one folder did.
-        pending: list[tuple[Session, str, list[int]]] = []
-        store = self._existing_store(accounts)
-        for acc in self._pick(accounts, account):
-            session = self._session(acc)
-            with session.lock:
-                try:
-                    if folder == "*":
-                        folders = session.searchable_folders()
-                    else:
-                        folders = [session.resolve_folder(folder)]
-                    for name in folders:
-                        if acc.gmail:
-                            uids = session.search(
-                                name,
-                                gmail_raw=gmail_query(**fields, has_attachment=has_attachment, raw=gmail_raw),
-                            )
-                        else:
-                            if gmail_raw:
-                                notes.append(f"{acc.name}: gmail_query ignored, not a Gmail account")
-                            if has_attachment:
-                                notes.append(f"{acc.name}: has_attachment ignored, IMAP cannot filter on it")
-                            uids = session.search(name, build_criteria(**fields))
-                        totals[f"{acc.name}:{name}"] = len(uids)
-                        pending.append((session, name, self._newest(store, session, name, uids, limit)))
-                except (AccountUnavailable, MailboxError) as exc:
-                    errors[acc.name] = str(exc)
-        found = sum(len(take) for _, _, take in pending)
+        #
+        # The mailboxes are asked side by side, and only for so long: somebody
+        # is waiting for the answer. One that is late is left out and named in
+        # ``unanswered``; the others' matches come back without it.
+        finds = [_Find(self._session(acc)) for acc in picked]
+
+        def look(find: _Find, until: float) -> None:
+            session, acc = find.session, find.session.account
+            folders = session.searchable_folders() if folder == "*" else [session.resolve_folder(folder)]
+            find.folders = len(folders)
+            for name in folders:
+                if time.monotonic() >= until:
+                    return
+                if acc.gmail:
+                    uids = session.search(
+                        name,
+                        gmail_raw=gmail_query(**fields, has_attachment=has_attachment, raw=gmail_raw),
+                    )
+                else:
+                    uids = session.search(name, build_criteria(**fields))
+                take = self._newest(store, session, name, uids, limit)
+                find.found.append((name, len(uids), take))
+
+        _side_by_side(finds, look, started + SEARCH_SECONDS)
+        for find in finds:
+            acc = find.session.account
+            if not acc.gmail and gmail_raw:
+                notes.append(f"{acc.name}: gmail_query ignored, not a Gmail account")
+            if not acc.gmail and has_attachment:
+                notes.append(f"{acc.name}: has_attachment ignored, IMAP cannot filter on it")
+            # A copy: a thread cut short may still be adding to its own.
+            find.pending = list(find.found)
+            for name, count, _ in find.pending:
+                totals[f"{acc.name}:{name}"] = count
+        found = sum(len(take) for find in finds for _, _, take in find.pending)
         wanted = found <= PREVIEW_MAX_RESULTS if preview is None else preview
         if wanted and found > PREVIEW_HARD_MAX:
             wanted = False
             notes.append(f"previews withheld: {found} matches, more than the {PREVIEW_HARD_MAX} this tool previews")
         text_bytes = PREVIEW_BYTES * 4 if wanted else 0
-        for session, name, take in pending:
-            with session.lock:
-                try:
-                    results += session.envelopes(name, take, text_bytes=text_bytes)
-                except (AccountUnavailable, MailboxError) as exc:
-                    errors[session.account.name] = str(exc)
+
+        def fetch(find: _Find, until: float) -> None:
+            for name, _, take in find.pending:
+                if not take:
+                    continue
+                if time.monotonic() >= until:
+                    find.late = True
+                    return
+                find.entries += find.session.envelopes(name, take, text_bytes=text_bytes)
+
+        with_matches = [find for find in finds if any(take for _, _, take in find.pending)]
+        _side_by_side(with_matches, fetch, started + SEARCH_SECONDS + FETCH_SECONDS)
+        unanswered: dict[str, str] = {}
+        for find in finds:
+            name = find.session.account.name
+            results += list(find.entries)
+            if find.error:
+                errors[name] = find.error
+            elif find.late or (find.folders is not None and len(find.pending) < find.folders):
+                unanswered[name] = (
+                    f"did not finish in time: {len(find.pending)} of its {find.folders} folders were searched"
+                    if find.folders else "did not answer in time"
+                )
         for entry in results:
             _attach_preview(entry)
         results.sort(key=_when, reverse=True)
@@ -818,6 +911,9 @@ class EmailService:
         }
         if errors:
             payload["errors"] = errors
+        if unanswered:
+            payload["unanswered"] = unanswered
+            payload["incomplete"] = UNANSWERED_NOTE
         if notes:
             payload["notes"] = sorted(set(notes))
         return payload

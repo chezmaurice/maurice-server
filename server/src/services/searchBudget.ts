@@ -73,6 +73,8 @@ export interface SearchLedger {
   misses: number;
   /** One entry per search actually run this turn, newest last. */
   past: { family: SearchFamily; words: Set<string>; query: string; scope: string }[];
+  /** How many times a mailbox was late this turn (services/toolWait.ts). */
+  mailLate?: number;
 }
 
 export function newSearchLedger(): SearchLedger {
