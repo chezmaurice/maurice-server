@@ -11,7 +11,7 @@ import {
   parseBoxChoice,
   replacePassword,
   restoreSecret,
-  saveBoxChoice,
+  setSearchDefault,
   type MailAccount,
 } from "../services/mailAccounts";
 import { analyseMailboxInBackground, applyBoxesInBackground, listBoxes, mailScanStatus, stopMailScan, retriage, startMailScan, type ScanView } from "../services/mailScan";
@@ -62,6 +62,7 @@ const view = (a: MailAccount) => ({
   last_error: a.last_error,
   checked_at: a.checked_at,
   created_at: a.created_at,
+  search_default: a.search_default !== 0,
 });
 
 function fail(c: any, err: unknown) {
@@ -302,6 +303,17 @@ accounts.put("/:id/password", async (c) => {
     return c.json({ error: checked.last_error ?? "the mailbox refused the login", detail: checked.last_error }, 422);
   }
   return c.json(view(checked));
+});
+
+/** Whether a search that names no mailbox looks in this one: `{ on }`. */
+accounts.put("/:id/search-default", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  if (typeof body?.on !== "boolean") return c.json({ error: "on must be true or false" }, 400);
+  try {
+    return c.json(view(setSearchDefault(c.get("userId"), c.req.param("id"), body.on)));
+  } catch (err) {
+    return fail(c, err);
+  }
 });
 
 /** Log in again and record the result — "is it still working?" */

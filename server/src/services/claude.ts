@@ -324,7 +324,10 @@ export function mailNotice(toolNames: string[], memberId: string | null | undefi
   if (!memberId || !toolNames.includes("email__exchanges")) return "";
   const accounts = listMailAccounts(memberId);
   if (!accounts.length) return "";
-  const boxes = [...new Set(mailboxLabels(accounts).values())].join(", ");
+  const labels = mailboxLabels(accounts);
+  const boxes = [...new Set(labels.values())].join(", ");
+  // The mailboxes they keep out of a search that names none (Settings → Mail).
+  const nameOnly = accounts.filter((a) => a.search_default === 0).map((a) => `${labels.get(a.address.toLowerCase())} (${a.address})`);
   const book = listContactAccounts(memberId).some((c) => c.cards > 0);
   const read = readingApproved(memberId);
   const fiches = read && toolNames.includes("garden__get_fiche");
@@ -332,7 +335,10 @@ export function mailNotice(toolNames: string[], memberId: string | null | undefi
   const steps = [
     ...(fiches ? [`Their fiche: garden__get_fiche with resource_collection "people" and the slug without "-fiche" (people/fr/jean-dupont-fiche.md is resource_id "jean-dupont", locale "fr"); it comes with its fragments. corpus__search with {"collection": "people"} finds it by their name or by what they are to ${memberName} when you do not know the slug, and a fiche among its hits is the person: open it rather than going to the mailbox.`] : []),
     `email__exchanges${fiches ? ", in a later round and only for what the fiche does not say" : ""}: everything exchanged with an address${fiches ? " (the fiche lists them)" : ""}, a domain or a full name, read from the store — instant, newest first, current up to the last walk (its \`as_of\`).`,
-    `The live mailbox (email__search, email__get_message, email__get_by_id), for what the others cannot hold: mail that came in since the last walk, words inside a body, unread or flagged, a message read in full. Seconds per call, and ten at most: a mailbox that is late is given up on. Pass \`account\` when they name a mailbox, and keep folder='*' for when one folder will not do.`,
+    `The live mailbox (email__search, email__get_message, email__get_by_id), for what the others cannot hold: mail that came in since the last walk, words inside a body, unread or flagged, a message read in full. Seconds per call, and ten at most: a mailbox that is late is given up on. Pass \`account\` when they name a mailbox, and keep folder='*' for when one folder will not do.` +
+      (nameOnly.length
+        ? ` ${memberName} keeps ${nameOnly.join(" and ")} out of ordinary searches: leave \`account\` out and the search stays out of there too. Search one of these only when they name it, or once they said yes to it. When the others hold nothing, say so, say which mailboxes you did not look in, and offer to.`
+        : ""),
   ];
   return (
     `\n\n## ${memberName}'s mail\n` +

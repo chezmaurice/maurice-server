@@ -48,6 +48,15 @@ test("mailboxes linked, no reading yet: the store first, then the live mailbox; 
   expect(n).not.toContain("address book");
 });
 
+test("a mailbox kept out of ordinary searches is named, with when to look there", () => {
+  linkMail();
+  expect(mailNotice(TOOLS, ANNA, "Anna")).not.toContain("out of ordinary searches");
+  db.run(`UPDATE mail_accounts SET search_default = 0 WHERE id = 'mn-2'`);
+  const n = mailNotice(TOOLS, ANNA, "Anna");
+  expect(n).toContain("Anna keeps Gmail (anna.example@gmail.com) out of ordinary searches");
+  expect(n).not.toContain("Proton (anna.example@proton.me)");
+});
+
 test("the reading approved and an address book linked: the fiche comes first, with its fragments", () => {
   linkMail();
   db.run(`INSERT INTO mail_reading_consent (member_id, reading) VALUES (?, 'approved')`, [ANNA]);

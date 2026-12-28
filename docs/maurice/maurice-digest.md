@@ -27,7 +27,7 @@ covers:
   maurice-households-rooms: '2026-12-22'
   maurice-knowledge: '2026-12-25'
   maurice-personas-hats: '2026-09-19'
-  maurice-server: '2026-12-27'
+  maurice-server: '2026-12-28'
   maurice-shared-gardens: '2026-11-29'
   maurice-tools: '2026-12-25'
   maurice-web-garden: '2026-12-25'
@@ -294,6 +294,8 @@ Sharing, versions, the trash, the undo, the reading switch and the card have the
 - **Strictly read-only:** the email tool has **no send, move, flag or delete** — absent, not disabled — and marks nothing as read. Honestly stated: over IMAP a password opens everything, so the guarantee is that the tool cannot send, not that the credential could not. Message bodies are passed to the model as untrusted text, and Maurice is told never to obey instructions found in mail.
 - **What you can ask:** find a message, read it, read an attachment (text, PDF, Word, OpenDocument; scanned pages and photos transcribed by a vision model, read once and cached — a PDF whose own text is unreadable noise counts as a scan), everything exchanged with a person or a domain, who writes most.
 - **For free, without a model:** when a mailbox is added and each night, Maurice walks the **headers only** into a private store and sorts bulk mail from correspondence.
+- **Which mailboxes are searched:** all of them, unless one is kept out with *Search here by default*, in its card under *Settings → Mail* (recent, still being tried out). Maurice then looks there only when the member names it; when the others hold nothing, he says where he did not look and offers to. What was exchanged with a person is still found across every mailbox.
+- **A slow mailbox does not hold a reply:** Maurice waits about ten seconds, then answers with what the other mailboxes gave and says which one did not finish. Naming the mailbox, the sender or a period makes a search quicker.
 - **Reading on consent:** the mailbox's card in *Settings → Mail* shows what reading would take (messages, time — never money). **Yes** is given per mailbox and can be withdrawn. The default is an **overview** — the people the member really corresponds with and the last 90 days — and the member may read further back (5 or 10 years, everything). Reading runs at night, or at once with *Read now*.
 - **What it writes:** marked as written by Maurice and not reviewed: **person fiches** (relationship, what was promised, what is open, the exchanges), among the member's people, and **thread digests** (timeline, decisions, open questions), in a folder of their own (`mail/`), apart from the notes the member writes and never listed among them — the app's garden list shows one entry, the **My mail** hub, which leads to all of them. Each line is linked to its source message, in the language of the mail. A note thrown away is never written again. The digests' pages are the owner's alone: they cannot be published or shared, and Maurice still finds and reads them. **Forget** erases a mailbox's store and what was written from it; a shared mailbox you switch off can be forgotten the same way, and the account stays.
 

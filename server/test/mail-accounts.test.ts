@@ -119,6 +119,21 @@ test("the same address twice is refused; a malformed one never reaches the mailb
   expect((await add(annaAuth, { address: "a@b2.example", password: "x", security: "ssl" })).status).toBe(400);
 });
 
+test("a mailbox kept out of ordinary searches: on at first, the member's own to change, told to the tool", async () => {
+  const made = await (await add(annaAuth, { address: "anna.example@gmail.com", password: "good-app-password" })).json();
+  expect(made.search_default).toBe(true);
+  expect(svc.accountsForTool(ANNA)[0]!.search_default).toBe(true);
+  const put = (auth: string, body: unknown) => req(auth, `/${made.id}/search-default`, { method: "PUT", body: JSON.stringify(body) });
+  expect((await put(benAuth, { on: false })).status).toBe(404);
+  expect((await put(annaAuth, { on: "no" })).status).toBe(400);
+  expect(svc.accountsForTool(ANNA)[0]!.search_default).toBe(true);
+  const off = await put(annaAuth, { on: false });
+  expect(off.status).toBe(200);
+  expect((await off.json()).search_default).toBe(false);
+  expect((await (await req(annaAuth, "/")).json()).accounts[0].search_default).toBe(false);
+  expect(svc.accountsForTool(ANNA)[0]!.search_default).toBe(false);
+});
+
 test("a member reaches their own accounts and nobody else's", async () => {
   const created = await (await add(annaAuth, { address: "anna.example@gmail.com", password: "good-app-password" })).json();
   expect((await (await req(benAuth, "/")).json()).accounts).toHaveLength(0);

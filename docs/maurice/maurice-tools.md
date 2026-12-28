@@ -183,6 +183,17 @@ hostile-input handling and nothing of its vocabulary.
   cut so that the mailbox is free again. *Gap:* `folder='*'` still opens every
   folder one by one, so a mailbox of several hundred folders is only searched
   in part.
+- **Mailboxes searched by default** (28 December 2026; on the home household,
+  not on `main` yet). Each mailbox carries `mail_accounts.search_default`, on
+  until the member turns it off in Settings → Mail (`PUT
+  /api/mail-accounts/:id/search-default {on}`; `search_default = false` in the
+  TOML file). `search` without `account` looks only in those left on, and names
+  the others in `not_searched`, with a note asking Maurice to say so and offer
+  to look there. A named account is always searched; `account='*'` is every
+  one; with none left on, the tool asks which. The system prompt names the
+  mailboxes kept out. `exchanges` still covers every mailbox: it reads the
+  header store, not the mail servers. *Gap:* the switch is on the Apple app's
+  internal TestFlight only.
 - **A narrow search answers on its own.** When the whole search — every
   account, every folder — comes back with three messages or fewer, each
   envelope carries `preview`, the first 1 200 characters of the body, wrapped

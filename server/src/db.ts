@@ -1489,11 +1489,10 @@ try {
           WHERE member_id IN (SELECT member_id FROM mail_conversations WHERE reading = 'approved')`);
 } catch {}
 
-// Which of the mailboxes behind an account are read (30 December 2026;
-// tools/email/boxes.py): JSON `{ read, skip, delimiter }`. NULL for an account
-// from before: read whole, as it always was.
+// Whether a search that names no mailbox looks in this one (28 December 2026):
+// on for every mailbox until the member turns it off in Settings → Mail.
 try {
-  db.run(`ALTER TABLE mail_accounts ADD COLUMN boxes TEXT`);
+  db.run(`ALTER TABLE mail_accounts ADD COLUMN search_default INTEGER NOT NULL DEFAULT 1`);
 } catch {}
 
 // A member's address books (27 September 2026, lot 2 of specs/contacts.md;

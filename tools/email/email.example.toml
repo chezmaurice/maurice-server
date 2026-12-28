@@ -43,4 +43,5 @@ address = "alex.example@icloud.com"
 # port = 993
 # security = "tls"          # or "starttls"
 # username = "sam"          # when the login is not the address
+# search_default = false     # searched only when named
 # keychain_service = "my-own-keychain-item"   # reuse an existing Keychain entry

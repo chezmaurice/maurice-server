@@ -55,32 +55,8 @@ export interface MailAccount {
   updated_at: string;
   /** When the member said yes to reading this mailbox; null: not read. */
   reading_approved_at: string | null;
-  /** The member's choice of mailboxes, as JSON (`BoxChoice`); null: all. */
-  boxes: string | null;
-}
-
-/** Which of the mailboxes behind an account are read (tools/email/boxes.py):
- *  the shared ones the member said yes to, and what is left out — a mailbox
- *  ("" is the member's own) or one of their folders. */
-export interface BoxChoice {
-  read: string[];
-  skip: string[];
-  delimiter?: string;
-}
-
-/** One mailbox behind an account, or one folder, as the tool lists them. */
-export interface MailBox {
-  key: string;
-  name: string;
-  shared: boolean;
-  read: boolean;
-  messages: number;
-}
-
-export interface BoxList {
-  delimiter: string;
-  boxes: MailBox[];
-  folders: MailBox[];
+  /** 1: a search that names no mailbox looks here; 0: only when named. */
+  search_default: number;
 }
 
 export class MailAccountError extends Error {
@@ -150,7 +126,7 @@ export function decryptSecret(sealed: string): string {
 // ── accounts ────────────────────────────────────────────────────────────
 
 const COLUMNS = `id, member_id, address, name, provider, host, port, security, username,
-  state, last_error, checked_at, created_at, updated_at, reading_approved_at, boxes`;
+  state, last_error, checked_at, created_at, updated_at, reading_approved_at, search_default`;
 
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -213,6 +189,14 @@ export function approveMailboxes(memberId: string, id: string | null = null): nu
     ? db.run(`UPDATE mail_accounts SET reading_approved_at = datetime('now') WHERE member_id = ? AND id = ? AND reading_approved_at IS NULL`, [memberId, id])
     : db.run(`UPDATE mail_accounts SET reading_approved_at = datetime('now') WHERE member_id = ? AND reading_approved_at IS NULL`, [memberId]);
   return Number(r.changes ?? 0);
+}
+
+/** Whether a search that names no mailbox looks in this one. */
+export function setSearchDefault(memberId: string, id: string, on: boolean): MailAccount {
+  db.run(`UPDATE mail_accounts SET search_default = ?, updated_at = datetime('now') WHERE id = ? AND member_id = ?`, [on ? 1 : 0, id, memberId]);
+  const account = getMailAccount(memberId, id);
+  if (!account) throw new MailAccountError("no such account", 404);
+  return account;
 }
 
 export function getMailAccount(memberId: string, id: string): MailAccount | null {
@@ -310,11 +294,11 @@ export function recordCheck(memberId: string, id: string, state: "ok" | "error",
  *  longer opens (the key changed) comes back without one and says so. */
 export function accountsForTool(memberId: string): Array<Record<string, unknown>> {
   const rows = db
-    .query(`SELECT id, address, name, provider, host, port, security, username, secret, boxes FROM mail_accounts
+    .query(`SELECT id, address, name, provider, host, port, security, username, search_default, secret FROM mail_accounts
             WHERE member_id = ? ORDER BY created_at, address`)
     .all(memberId) as Array<MailAccount & { secret: string }>;
   return rows.map(({ secret, ...row }) => {
-    const out: Record<string, unknown> = { ...row };
+    const out: Record<string, unknown> = { ...row, search_default: row.search_default !== 0 };
     for (const k of Object.keys(out)) if (out[k] === null) delete out[k];
     if (row.boxes) {
       try {

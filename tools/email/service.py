@@ -69,6 +69,12 @@ UNANSWERED_NOTE = (
     "or read `exchanges`, which does not wait for the mail server."
 )
 
+NOT_SEARCHED_NOTE = (
+    "The member keeps the accounts in `not_searched` out of a search that names none. If the answer is not here, "
+    "say you did not look there and offer to; pass `account` once they say yes."
+)
+EVERY_ACCOUNT = "*"
+
 
 class _Find:
     """What one mailbox has given to a search so far."""
@@ -262,6 +268,21 @@ class EmailService:
             if account.name == name or account.address.lower() == name.lower():
                 return [account]
         raise AccessDenied(f"no account {name!r}; yours are: {', '.join(a.name for a in accounts)}")
+
+    def _to_search(self, accounts: list[Account], name: str | None) -> tuple[list[Account], list[Account]]:
+        """The accounts a search looks in, and those it leaves out: named, that
+        one; ``*``, all of them; not named, those the member did not keep out."""
+        if name == EVERY_ACCOUNT:
+            return self._pick(accounts, None), []
+        picked = self._pick(accounts, name)
+        if name is not None:
+            return picked, []
+        kept = [a for a in picked if a.search_default]
+        if not kept:
+            raise MailboxError(
+                f"none of the member's accounts is searched unless named; ask which: {', '.join(a.name for a in picked)}"
+            )
+        return kept, [a for a in picked if not a.search_default]
 
     def _one(self, accounts: list[Account], name: str | None) -> Account:
         picked = self._pick(accounts, name)
@@ -823,14 +844,14 @@ class EmailService:
         preview: bool | None = None,
         **fields: Any,
     ) -> dict[str, Any]:
-        """Newest matches first across one account or all: envelopes, plus the
+        """Newest matches first across one account or several: envelopes, plus the
         start of the body when the search came back with only a few."""
         limit = max(1, min(int(limit or 20), MAX_LIMIT))
         results: list[dict[str, Any]] = []
         totals: dict[str, int] = {}
         errors: dict[str, str] = {}
         notes: list[str] = []
-        picked = self._pick(accounts, account)
+        picked, left_out = self._to_search(accounts, account)
         store = self._existing_store(accounts)
         started = time.monotonic()
         # Which UIDs to fetch is settled for every folder before any envelope is
@@ -914,6 +935,9 @@ class EmailService:
         if unanswered:
             payload["unanswered"] = unanswered
             payload["incomplete"] = UNANSWERED_NOTE
+        if left_out:
+            payload["not_searched"] = [a.name for a in left_out]
+            payload["not_searched_note"] = NOT_SEARCHED_NOTE
         if notes:
             payload["notes"] = sorted(set(notes))
         return payload

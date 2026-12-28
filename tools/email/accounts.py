@@ -81,6 +81,8 @@ class Account:
     timeout_seconds: float = 30.0
     password_help: str = ""
     source: str = "file"  # file | app
+    #: Whether a search that names no account looks in this one.
+    search_default: bool = True
     # An account from the server carries its password; a file account never does.
     password: str | None = field(default=None, repr=False, compare=False)
     password_error: str | None = None
@@ -95,6 +97,7 @@ class Account:
             "server": f"{self.host}:{self.port} ({self.security})",
             "gmail_search": self.gmail,
             "added_from": self.source,
+            "searched_by_default": self.search_default,
         }
 
     def fingerprint(self) -> str:
@@ -233,6 +236,7 @@ def _account(raw: dict[str, Any], taken: set[tuple[str, str]], *, dedupe: bool =
         password_env=str(raw.get("password_env") or f"MAURICE_EMAIL_{name.upper().replace('-', '_')}_PASSWORD"),
         timeout_seconds=float(raw.get("timeout_seconds", 30.0)),
         password_help=provider.password_help if provider else "",
+        search_default=bool(raw.get("search_default", True)),
     )
 
 
