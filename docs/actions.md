@@ -34,8 +34,28 @@ page (`PATCH /api/projects/:id { actions_everywhere: true }`); they still see
 that project's files and keep its database, and no other. In a shared
 conversation there are none.
 
-Only the project's owner writes in its `Actions` folder. Those the project's
-folder is shared with read what is there and change nothing in it.
+## In a shared project
+
+A project's owner may share it whole: its folder, its actions and the one
+database they keep. The people it is shared with run the actions its owner
+approved, on the same data; only the owner writes in its `Actions` folder,
+approves an action, changes the project or goes back to a copy of its database.
+Each person's conversations are their own, and so is the choice to have the
+actions in all of them. In a conversation of several people there are none.
+
+`member` says at whose word an action runs: keep it beside what is noted when
+it matters who did it. The project's page also says who had which action keep
+or write something, and when, whatever the action does.
+
+Maurice has a shared project's actions only while all of its people have agreed
+to the model's provider, which reads what the actions answer.
+
+- `POST /api/projects/:id/people { member_id }` asks someone in (the owner; 409
+  `no_folder` when the project has none); `DELETE /api/projects/:id/people/:member`
+  takes them out, or is how they leave.
+- `GET /api/projects/invitations`; `POST /api/projects/invitations/:id { accept }`
+  (409 `provider` when they have not agreed to it yet).
+- `GET /api/projects/:id/changes` → `{ changes: [{ who, action, at }] }`.
 
 ## ACTION.md
 
@@ -56,7 +76,7 @@ against it: the action does.
 A standard module. It may import the `.js` files beside it (`./name.js`).
 
 ```js
-export default async function ({ input, db, callTool, today, locale }) {
+export default async function ({ input, db, callTool, today, locale, member }) {
   const { files } = await callTool("project_files");
   const read = await callTool("project_read", { ids: files.slice(0, 3).map((f) => f.id) });
   return {

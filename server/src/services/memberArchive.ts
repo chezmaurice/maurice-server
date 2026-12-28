@@ -95,6 +95,8 @@ const TABLES: [table: string, column: string, secret?: string[]][] = [
   ["domain_seen", "member_id"],
   ["projects", "member_id"],
   ["project_conversations", "member_id"],
+  ["project_members", "member_id"],
+  ["project_changes", "member_id"],
   ["theme_nodes", "member_id"],
   ["theme_places", "member_id"],
   ["theme_runs", "member_id"],

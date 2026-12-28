@@ -1836,9 +1836,59 @@ db.run(`
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     added_at        TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (project_id, conversation_id)
+    PRIMARY KEY (project_id, conversation_id, member_id)
   )
 `);
+// Before projects could be shared, one line per conversation was enough: two
+// people of the same project may each file the same room in it.
+if ((db.query(`SELECT COUNT(*) AS n FROM pragma_table_info('project_conversations') WHERE pk > 0`).get() as { n: number }).n === 2) {
+  db.transaction(() => {
+    db.run(`DROP TRIGGER IF EXISTS project_member_gone`);
+    db.run(`CREATE TABLE project_conversations_new (
+      project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      added_at        TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (project_id, conversation_id, member_id)
+    )`);
+    db.run(`INSERT INTO project_conversations_new SELECT project_id, conversation_id, member_id, added_at FROM project_conversations`);
+    db.run(`DROP TABLE project_conversations`);
+    db.run(`ALTER TABLE project_conversations_new RENAME TO project_conversations`);
+  })();
+}
+// The people a project is shared with (28 December 2026, services/
+// projectMembers.ts), its owner not among them; and who had its actions keep
+// or write something, and when.
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_members (
+    project_id         TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    member_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state              TEXT NOT NULL DEFAULT 'invited' CHECK (state IN ('invited', 'in')),
+    actions_everywhere INTEGER NOT NULL DEFAULT 0,
+    invited_at         TEXT NOT NULL DEFAULT (datetime('now')),
+    joined_at          TEXT,
+    PRIMARY KEY (project_id, member_id)
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_project_members ON project_members(member_id, state)`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_changes (
+    id         INTEGER PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    member_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action     TEXT NOT NULL,
+    at         TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_project_changes ON project_changes(project_id, id)`);
+// Out of the folder is out of the project, whoever ended the share and from
+// where; and out of the project, one's conversations are no longer filed in it.
+db.run(`CREATE TRIGGER IF NOT EXISTS project_share_ended AFTER DELETE ON library_shares BEGIN
+  DELETE FROM project_members WHERE member_id = OLD.member_id AND state = 'in' AND project_id IN (SELECT id FROM projects WHERE folder_id = OLD.item_id);
+END`);
+db.run(`CREATE TRIGGER IF NOT EXISTS project_member_gone AFTER DELETE ON project_members BEGIN
+  DELETE FROM project_conversations WHERE project_id = OLD.project_id AND member_id = OLD.member_id;
+END`);
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_conversations ON project_conversations(conversation_id, member_id)`);
 
 // The themes of a member's whole history, for the view of how they moved (25

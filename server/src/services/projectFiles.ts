@@ -76,6 +76,9 @@ const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.no
 export function setProjectFolder(memberId: string, projectId: string, folder: string | null): "ok" | "not_found" | "refused" {
   const p = row(memberId, projectId);
   if (!p) return "not_found";
+  // Those it is shared with came into this folder: another is another sharing.
+  const shared = `FROM project_members WHERE project_id = ? AND state = 'in'`;
+  if (projectFolder(memberId, p.folder_id) && folder !== p.folder_id && db.query(`SELECT 1 ${shared}`).get(projectId)) return "refused";
   let id: string | null = null;
   if (folder !== null) {
     const { folders } = listLibrary(memberId), taken = othersFolders(memberId, projectId);
@@ -87,6 +90,7 @@ export function setProjectFolder(memberId: string, projectId: string, folder: st
     } else id = folders.find((f) => f.id === folder && free(f))?.id ?? null;
     if (!id) return "refused";
   }
+  if (id !== p.folder_id) db.run(`DELETE ${shared}`, [projectId]);
   db.run(`UPDATE projects SET folder_id = ?, updated_at = datetime('now') WHERE id = ?`, [id, projectId]);
   return "ok";
 }

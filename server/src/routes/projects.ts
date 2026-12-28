@@ -2,17 +2,22 @@ import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth";
 import {
   createProject, deleteProject, getProject, isProjectState, listProjects,
-  projectConversations, updateProject, type ProjectInput,
+  projectConversations, setEverywhere, updateProject, type ProjectInput,
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
 import { actionsOf, allActions, approveActions, runAction, viewLibrary } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { provider } from "../services/documents/reading";
+import { answer, changesOf, invitations, invite, takeOut } from "../services/projectMembers";
+import { pushToUser } from "../services/push";
+import { t } from "../services/i18n";
+import { memberLocale } from "../services/domainBriefs";
 import { upToDate } from "../services/libraryWatch";
 
-// The member's projects (services/projects.ts). Private to whoever made them:
-// anyone else gets the 404 of an id that does not exist. Filing a conversation
+// The member's projects (services/projects.ts). Private to whoever made them
+// and those they share them with, who use them and change nothing of what they
+// are (403): anyone else gets the 404 of an id that does not exist. Filing a conversation
 // is PATCH /api/conversations/:id/project.
 
 const projects = new Hono();
@@ -35,6 +40,16 @@ function problem(body: ProjectInput): string | null {
 }
 
 projects.get("/", (c) => c.json(listProjects(c.get("userId"))));
+
+// What others ask them into, and what they answer (services/projectMembers.ts).
+projects.get("/invitations", (c) => c.json({ invitations: invitations(c.get("userId")) }));
+projects.post("/invitations/:id", async (c) => {
+  const { accept } = (await c.req.json().catch(() => null)) ?? {}, me = c.get("userId"), id = c.req.param("id");
+  if (typeof accept !== "boolean") return c.json({ error: "accept must be true or false" }, 400);
+  const did = answer(me, id, accept, provider());
+  if (did === "provider") return c.json({ error: "provider", provider: provider() }, 409);
+  return did === "ok" ? c.json({ project: accept ? getProject(id, me) : null }) : c.json({ error: "Not found" }, 404);
+});
 
 projects.get("/:id", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
@@ -60,10 +75,36 @@ projects.patch("/:id", async (c) => {
   const wrong = problem(body);
   if (wrong) return c.json({ error: wrong }, 400);
   if (body.state === "proposed") return c.json({ error: "unknown state" }, 400);
+  const me = c.get("userId"), id = c.req.param("id"), seen = getProject(id, me);
+  if (seen && !seen.mine) {
+    if (body.actions_everywhere === undefined || Object.keys(body).length !== 1) return c.json({ error: "only its owner changes it" }, 403);
+    return c.json(setEverywhere(id, me, body.actions_everywhere));
+  }
   const res = updateProject(c.req.param("id"), c.get("userId"), body);
   if (!res) return c.json({ error: "Not found" }, 404);
   if ("errors" in res) return c.json({ error: "invalid context", details: res.errors }, 400);
   return c.json(res);
+});
+
+// Who it is shared with. The owner asks someone in; they, or the one asked,
+// take them out. A guest too, when the two may reach each other.
+projects.post("/:id/people", async (c) => {
+  const me = c.get("userId"), id = c.req.param("id"), who = String(((await c.req.json().catch(() => null)) ?? {}).member_id ?? "");
+  const did = invite(me, id, who);
+  if (did === "not_found") return c.json({ error: "Not found" }, 404);
+  if (did === "unknown") return c.json({ error: "Unknown member" }, 400);
+  if (did === "no_folder") return c.json({ error: "no_folder" }, 409);
+  const p = getProject(id, me)!;
+  if (did === "invited") void pushToUser(who, { title: p.name, body: t(memberLocale(who).slice(0, 2), "push.entry_shared", p.owner.name), app: "maurice" });
+  return c.json(p);
+});
+projects.delete("/:id/people/:member", (c) => {
+  const me = c.get("userId"), id = c.req.param("id");
+  return takeOut(me, id, c.req.param("member")) ? c.json({ project: getProject(id, me) }) : c.json({ error: "Not found" }, 404);
+});
+projects.get("/:id/changes", (c) => {
+  const p = getProject(c.req.param("id"), c.get("userId"));
+  return p ? c.json({ changes: changesOf(p.id) }) : c.json({ error: "Not found" }, 404);
 });
 
 // Its folder: `"new"` for one that bears its name, the id of one the member
@@ -119,11 +160,12 @@ projects.get("/:id/actions", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   if (!p) return c.json({ error: "Not found" }, 404);
   await upToDate([me]);
-  return c.json({ actions: allActions(me, p, provider() ?? "").map((a) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, files: [...a.sources].map(([name, text]) => ({ name, text })) })) });
+  return c.json({ actions: allActions(me, p, provider() ?? "").filter((a) => p.mine || a.approved === "yes").map((a) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, files: [...a.sources].map(([name, text]) => ({ name, text })) })) });
 });
 projects.put("/:id/approvals", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   if (!p) return c.json({ error: "Not found" }, 404);
+  if (!p.mine) return c.json({ error: "only its owner approves its actions" }, 403);
   const shown = ((await c.req.json().catch(() => null)) ?? {}).actions;
   if (!Array.isArray(shown) || !shown.length || shown.length > 1_000 || !shown.every((a) => typeof a?.id === "string" && typeof a.hash === "string")) return c.json({ error: "actions required" }, 400);
   await upToDate([me]);
@@ -132,6 +174,7 @@ projects.put("/:id/approvals", async (c) => {
 projects.put("/:id/approvals/:action", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   if (!p) return c.json({ error: "Not found" }, 404);
+  if (!p.mine) return c.json({ error: "only its owner approves its actions" }, 403);
   const hash = ((await c.req.json().catch(() => null)) ?? {}).hash;
   if (typeof hash !== "string") return c.json({ error: "hash required" }, 400);
   await upToDate([me]);
@@ -155,11 +198,11 @@ projects.post("/:id/actions/:slug", async (c) => {
 // What the actions keep: how large it is, the copies made of it, and the way back to one.
 projects.get("/:id/database", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
-  return p ? c.json({ database: databaseState(c.get("userId"), p.id) }) : c.json({ error: "Not found" }, 404);
+  return p?.mine ? c.json({ database: databaseState(c.get("userId"), p.id) }) : c.json({ error: "Not found" }, 404);
 });
 projects.post("/:id/database/restore", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me), { copy } = await c.req.json().catch(() => ({}));
-  const done = p && typeof copy === "string" && (await inTurn(p.id, async () => restoreDatabase(me, p.id, copy)));
+  const done = p?.mine && typeof copy === "string" && (await inTurn(p.id, async () => restoreDatabase(me, p.id, copy)));
   return done ? c.json({ database: databaseState(me, p.id) }) : c.json({ error: "Not found" }, 404);
 });
 

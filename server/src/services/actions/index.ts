@@ -31,7 +31,9 @@ import { visibleTo } from "../fileTools";
 import { readingOf } from "../documents/reading";
 import type { McpTool } from "../mcpClient";
 import { countParticipants } from "../conversations";
-import { projectForTurn, projectsEverywhere, type Project } from "../projects";
+import { getProject, projectForTurn, projectsEverywhere, type Project } from "../projects";
+import { noteChange, notAgreed } from "../projectMembers";
+import { getUser } from "../users";
 import { wrapThirdParty } from "../thirdParty";
 import { databasePath, inTurn, incomingDatabase, takeDatabase } from "./database";
 import { confined } from "./confined";
@@ -151,7 +153,7 @@ function projectsFor(memberId: string, conversationId: string): Project[] {
  *  same name: the second one's says which project it is of. */
 function offered(memberId: string, conversationId: string, provider: string): { name: string; project: Project; action: Action }[] {
   const out = new Map<string, { name: string; project: Project; action: Action }>();
-  for (const project of projectsFor(memberId, conversationId)) for (const action of actionsOf(memberId, project, provider)) {
+  for (const project of projectsFor(memberId, conversationId)) if (!notAgreed(project, provider).length) for (const action of actionsOf(memberId, project, provider)) {
     if (action.viewOnly) continue;
     if (out.size >= MOST) return [...out.values()];
     const plain = PREFIX + action.slug, name = out.has(plain) ? `${plain}_${project.id.slice(0, 4)}` : plain;
@@ -164,18 +166,20 @@ function offered(memberId: string, conversationId: string, provider: string): { 
 export function actionToolsFor(memberId: string, conversationId: string, provider: string): McpTool[] {
   return offered(memberId, conversationId, provider).map(({ name, project, action }) => ({
     name,
-    description: `"${action.title}", an action of the project "${project.name}": ${action.description}`,
+    description: `"${action.title}", an action of the project "${project.name}"${project.mine ? "" : `, which ${project.owner.name} shares with the member`}: ${action.description}`,
     inputSchema: inputOf(action) ?? { type: "object", properties: {} },
   }));
 }
 
 export const ACTIONS_NOTICE =
-  "\n\n## Actions\nThe tools whose name begins with action__ were made for a project of the member's, which each one names; it may be another than this conversation's. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. Some keep things in their project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
+  "\n\n## Actions\nThe tools whose name begins with action__ were made for a project of the member's, which each one names; it may be another than this conversation's. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. What you give one of a shared project is seen by those it is shared with: nothing from the member's own notes, mail or memory unless they ask for just that. Some keep things in their project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
 
 /** Said to Maurice when some wait for the member's yes: how many, and not a word of theirs. */
 export function waitingNotice(memberId: string, conversationId: string, provider: string): string {
-  const n = projectsFor(memberId, conversationId).reduce((s, p) => s + allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length, 0);
-  return n ? `\n\n## Actions waiting for approval\n${n} action(s) in the Actions folder of the member's projects are new or have changed since they approved them, and do not run. Only the member can approve them, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why an action is missing.` : "";
+  const all = projectsFor(memberId, conversationId), held = all.filter((p) => notAgreed(p, provider).length);
+  const holds = held.length ? `\n\n## Actions held back\nYou have none of the actions of ${held.map((p) => `the shared project "${p.name}" (${notAgreed(p, provider).join(", ")})`).join(", ")}: the people named have not agreed to this model's provider, which would read what they note there. They can, in the Maurice app: Settings. Say so if the member asks for one.` : "";
+  const n = all.filter((p) => p.mine && !held.includes(p)).reduce((s, p) => s + allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length, 0);
+  return n ? `\n\n## Actions waiting for approval\n${n} action(s) in the Actions folder of the member's projects are new or have changed since they approved them, and do not run. Only the member can approve them, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why an action is missing.${holds}` : holds;
 }
 
 // ── What a program may ask ──────────────────────────────────────
@@ -292,16 +296,20 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
 export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null): Promise<Result> {
   return inTurn(project.id, async () => {
     const modules = Object.fromEntries([...action.sources].filter(([file]) => file.endsWith(".js")));
-    const at = databasePath(memberId, project.id), to = incomingDatabase(memberId, project.id);
+    // One database for all of its people, kept where its owner's are.
+    const at = databasePath(project.owner.id, project.id), to = incomingDatabase(project.owner.id, project.id), tools = projectTools(memberId, project, provider);
+    let wrote = false;
     try {
       const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
       const { result, database } = await runProgram(
-        { modules, context: { today: localDay(), locale: memberLocale(memberId), input: given }, database: { from: existsSync(at) ? at : null, to } },
-        projectTools(memberId, project, provider),
+        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given }, database: { from: existsSync(at) ? at : null, to } },
+        (name, args) => { const r = tools(name, args); wrote ||= name === "project_write"; return r; },
       );
-      if (database) takeDatabase(memberId, project.id, to, database.tables);
+      // Taken out while it ran: what it was to keep is not kept.
+      if (!getProject(project.id, memberId)) throw new Error("the project is no longer shared with you");
+      if (database) { takeDatabase(project.owner.id, project.id, to, database.tables); wrote = true; }
       return result;
-    } finally { rmSync(to, { force: true }); }
+    } finally { rmSync(to, { force: true }); if (wrote && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
   });
 }
 

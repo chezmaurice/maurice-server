@@ -316,6 +316,9 @@ function endSharesOutOfReach(guestId: string): void {
   for (const p of pairs) {
     if (!guestCanReach(p.owner_id, p.member_id)) db.run(`DELETE FROM library_shares WHERE owner_id = ? AND member_id = ?`, [p.owner_id, p.member_id]);
   }
+  // Those not answered yet too; the others went with the folder (db.ts).
+  const asked = db.query(`SELECT m.project_id, m.member_id, p.member_id AS owner_id FROM project_members m JOIN projects p ON p.id = m.project_id WHERE m.member_id = ?1 OR p.member_id = ?1`).all(guestId) as { project_id: string; member_id: string; owner_id: string }[];
+  for (const p of asked) if (!guestCanReach(p.owner_id, p.member_id)) db.run(`DELETE FROM project_members WHERE project_id = ? AND member_id = ?`, [p.project_id, p.member_id]);
 }
 
 /** May `actorId` and `targetId` share a conversation, or files? A guest is limited to its

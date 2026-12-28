@@ -12,7 +12,7 @@ import { getQuickJS, type QuickJSHandle } from "quickjs-emscripten";
 // @ts-ignore no types are published with it
 import initSql from "sql.js";
 
-export interface Job { modules: Record<string, string>; context: { today: string; locale: string; input: unknown }; database: { from: string | null; to: string } }
+export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown }; database: { from: string | null; to: string } }
 export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: { tables: boolean } } | { failed: string };
 export type ToRunner = { job: Job } | { answer: number; value?: string; error?: string };
 
@@ -24,7 +24,7 @@ const CALLS = 500, ASKED = 32_000_000, RESULT = 400_000;
 const send = (m: FromRunner) => process.send!(m);
 
 const MAIN = `import action from "./action.js";
-const { today, locale, input } = JSON.parse(__context);
+const { today, locale, member, input } = JSON.parse(__context);
 const ask = async (name, args) => JSON.parse(await __call(String(name), JSON.stringify(args) ?? "{}"));
 // Many files are asked for a thousand at a time: the server waits on none of them for long.
 const callTool = async (name, args = {}) => {
@@ -36,7 +36,7 @@ const callTool = async (name, args = {}) => {
 const sql = (one, text, params = []) => { const r = JSON.parse(__sql(one, String(text), JSON.stringify(params) ?? "[]")); if (r.error) throw new Error("db: " + r.error); return r.ok; };
 const db = { query: (text, params) => sql(false, text, params), run: (text, params) => sql(true, text, params) };
 if (typeof action !== "function") throw new Error("action.js must export a function by default");
-globalThis.__result = Promise.resolve(action({ input, db, callTool, today, locale })).then((r) => JSON.stringify(r) ?? "null");`;
+globalThis.__result = Promise.resolve(action({ input, db, callTool, today, locale, member })).then((r) => JSON.stringify(r) ?? "null");`;
 
 /** The database, opened when it is first asked for. */
 async function database(at: Job["database"]) {
