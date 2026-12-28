@@ -100,11 +100,12 @@ function getRow(id: string, memberId: string): ProjectRow | null {
 
 /** What a member sees, the choice that is each person's own being theirs:
  *  their projects, and those others share with them and are not over. */
-const SEEN = `SELECT p.id, p.member_id, p.name, p.goal, p.instructions, p.context_json, p.folder_id, p.state, p.created_at, p.updated_at, p.ended_at,
+// Put together when asked: the two modules load one another.
+const seenBy = () => `SELECT p.id, p.member_id, p.name, p.goal, p.instructions, p.context_json, p.folder_id, p.state, p.created_at, p.updated_at, p.ended_at,
     CASE WHEN p.member_id = ?2 THEN p.actions_everywhere ELSE (SELECT m.actions_everywhere FROM project_members m WHERE m.project_id = p.id AND m.member_id = ?2) END AS actions_everywhere
   FROM projects p WHERE (p.member_id = ?2 OR (p.state IN ('active', 'done') AND ${IN_IT}))`;
-const seenRow = (id: string, memberId: string) => db.query(`${SEEN} AND p.id = ?1`).get(id, memberId) as ProjectRow | null;
-const seenRows = (memberId: string) => db.query(`${SEEN} AND ?1 IS NULL`).all(null, memberId) as ProjectRow[];
+const seenRow = (id: string, memberId: string) => db.query(`${seenBy()} AND p.id = ?1`).get(id, memberId) as ProjectRow | null;
+const seenRows = (memberId: string) => db.query(`${seenBy()} AND ?1 IS NULL`).all(null, memberId) as ProjectRow[];
 
 function toProject(row: ProjectRow, memberId: string): Project {
   // The documents its owner joined to it are their own, and not in its folder.
@@ -264,7 +265,7 @@ export function proposeProject(memberId: string, input: { name: string; goal?: s
 export function projectForTurn(memberId: string, conversationId: string): Project | null {
   if (countParticipants(conversationId) !== 1) return null;
   const row = db.query(
-    `${SEEN} AND p.state IN ('active', 'done') AND p.id IN (SELECT project_id FROM project_conversations WHERE conversation_id = ?1 AND member_id = ?2)`,
+    `${seenBy()} AND p.state IN ('active', 'done') AND p.id IN (SELECT project_id FROM project_conversations WHERE conversation_id = ?1 AND member_id = ?2)`,
   ).get(conversationId, memberId) as ProjectRow | null;
   return row ? toProject(row, memberId) : null;
 }
