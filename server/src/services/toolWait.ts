@@ -7,7 +7,8 @@
  * reply was "already in progress". So:
  *
  * - a stopped turn stops waiting at once, whatever the tool is doing;
- * - a tool that reads a mailbox over the network gets ten seconds. Past that
+ * - a tool that reads a mailbox over the network gets ten seconds (a
+ *   search, ten to look and a moment to hand over what it found). Past that
  *   the model is told so and answers with what it has;
  * - a mailbox that was late twice in a turn is not asked again in that turn.
  *
@@ -16,9 +17,13 @@
  */
 
 /** Candide, 28 December 2026: nothing stays blocked when the mail takes more
- *  than ten seconds. The mail tool gives its own partial answer before that
- *  (tools/email/service.py, SEARCH_SECONDS). */
+ *  than ten seconds. */
 export const MAIL_WAIT_MS = 10_000;
+
+/** A search keeps its own ten seconds and then hands over what it found
+ *  (tools/email/service.py, SEARCH_SECONDS + FETCH_SECONDS). The wait is a
+ *  little longer than that, or the partial answer would be thrown away. */
+export const SEARCH_WAIT_MS = 14_000;
 
 /** Late answers after which the turn leaves the mailboxes alone. */
 export const MAIL_LATE_MAX = 2;
@@ -45,7 +50,7 @@ const INSTEAD =
   "In your answer, say plainly that the mailbox did not answer in time; do not conclude that a message does not exist.";
 
 export const MAIL_LATE_TEXT =
-  `Not finished: the mailbox did not answer within ${MAIL_WAIT_MS / 1000} seconds. ` +
+  `Not finished: the mailbox did not answer in time. ` +
   `If you try again, make it narrower: one account, one folder, a sender or dates. ${INSTEAD}`;
 
 export const MAIL_LEFT_ALONE_TEXT = `Not run: the mailbox was too slow ${MAIL_LATE_MAX === 2 ? "twice" : "several times"} in this turn. ${INSTEAD}`;
@@ -82,7 +87,7 @@ export async function waitForTool<T>(
         if (opts.turn) opts.turn.mailLate = (opts.turn.mailLate ?? 0) + 1;
         resolve({ text: MAIL_LATE_TEXT, isError: true });
         over.abort();
-      }, opts.mailWaitMs ?? MAIL_WAIT_MS);
+      }, opts.mailWaitMs ?? (name === "email__search" ? SEARCH_WAIT_MS : MAIL_WAIT_MS));
     }
   });
   try {

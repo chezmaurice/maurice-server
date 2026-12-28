@@ -83,3 +83,11 @@ describe("the request behind the tool", () => {
     expect(closed).toBe(true);
   });
 });
+
+test("a search has time to hand over its partial answer before the turn gives up on it", async () => {
+  const { SEARCH_WAIT_MS } = await import("../src/services/toolWait");
+  const py = await Bun.file(new URL("../../tools/email/service.py", import.meta.url)).text();
+  const seconds = (name: string) => Number(py.match(new RegExp(`^${name} = ([\\d.]+)`, "m"))![1]);
+  expect(seconds("SEARCH_SECONDS")).toBe(10);
+  expect((seconds("SEARCH_SECONDS") + seconds("FETCH_SECONDS")) * 1000).toBeLessThan(SEARCH_WAIT_MS);
+});

@@ -57,11 +57,11 @@ def _file_size(part: "structure_mod.PartInfo") -> int:
     return int(part.size * 3 / 4 * 76 / 78) if part.encoding == "base64" else part.size
 MAX_LIMIT = 100
 
-# How long a search may keep somebody waiting: so long to find the matches, so
-# much more to fetch their headers. Together under the ten seconds after which
-# the server stops waiting for a mail tool (services/toolWait.ts), so that what
-# the quick mailboxes found is handed over rather than lost.
-SEARCH_SECONDS = 6.0
+# How long a search may keep somebody waiting: ten seconds to find the matches,
+# a little more to fetch their headers. Together under what the server waits for
+# a search (services/toolWait.ts, SEARCH_WAIT_MS), so that what the quick
+# mailboxes found is handed over rather than lost.
+SEARCH_SECONDS = 10.0
 FETCH_SECONDS = 2.5
 UNANSWERED_NOTE = (
     "This search is not complete: see `unanswered`. Say so rather than concluding that a message does not exist. "

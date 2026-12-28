@@ -171,6 +171,18 @@ hostile-input handling and nothing of its vocabulary.
   have read the owner's mail out to the others.
 - **Blocking IMAP off the event loop.** Calls run in a worker thread, one lock
   per account session, so a slow mail server does not stall the other tools.
+- **Ten seconds, then the turn goes on** (28 December 2026, issue #23; on the
+  home household, not on `main` yet). A turn waits at most ten seconds for a
+  mail tool that asks the mail server (`services/toolWait.ts`); after two late
+  answers the mailboxes are left alone for the rest of the turn, and Maurice
+  says the mailbox did not answer. `search` looks for ten
+  seconds, then has two and a half more to fetch what it found, and the turn
+  waits up to fourteen for it: the mailboxes are asked side by side, what the quick ones
+  found is returned, the late ones are named in `unanswered`, the inbox and the
+  folders with a role come first, and the connection of an abandoned search is
+  cut so that the mailbox is free again. *Gap:* `folder='*'` still opens every
+  folder one by one, so a mailbox of several hundred folders is only searched
+  in part.
 - **A narrow search answers on its own.** When the whole search — every
   account, every folder — comes back with three messages or fewer, each
   envelope carries `preview`, the first 1 200 characters of the body, wrapped
