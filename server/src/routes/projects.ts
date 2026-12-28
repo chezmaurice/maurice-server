@@ -104,7 +104,7 @@ projects.delete("/:id/people/:member", (c) => {
 });
 projects.get("/:id/changes", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
-  return p ? c.json({ changes: changesOf(p.id) }) : c.json({ error: "Not found" }, 404);
+  return p ? c.json({ changes: changesOf(p.id, c.get("userId")) }) : c.json({ error: "Not found" }, 404);
 });
 
 // Its folder: `"new"` for one that bears its name, the id of one the member

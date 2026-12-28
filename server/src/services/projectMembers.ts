@@ -10,12 +10,16 @@
 // it (db.ts), and `IN_IT` looks at the share each time besides.
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
+import { memberLocale } from "./domainBriefs";
 import { shareItem, unshareItem } from "./files";
 import { projectFolder } from "./projectFiles";
 import { getUser, guestCanReach } from "./users";
 
 export interface ProjectPerson { id: string; name: string; state: "invited" | "in" }
 const nameOf = (id: string) => getUser(id)?.display_name ?? "?";
+const SOMEONE: Record<string, string> = { en: "Someone else", fr: "Quelqu’un d’autre", it: "Qualcun altro", de: "Jemand anderes", es: "Otra persona", pt: "Outra pessoa", nl: "Iemand anders" };
+/** A guest knows the people they may reach, and of the others only that there are some. */
+const nameFor = (viewer: string, id: string) => (guestCanReach(viewer, id) ? nameOf(id) : SOMEONE[memberLocale(viewer).slice(0, 2)] ?? SOMEONE.en!);
 
 /** SQL: the member ?2 is in the project `p`, which is somebody else's. */
 export const IN_IT = `EXISTS (SELECT 1 FROM project_members m JOIN library_shares s ON s.item_id = p.folder_id AND s.member_id = m.member_id
@@ -80,11 +84,14 @@ export function takeOut(actorId: string, projectId: string, memberId: string): b
   })();
 }
 
-/** Those of its people who have not agreed to this provider: while there is
- *  one, Maurice has none of a shared project's actions, for any of them. */
-export function notAgreed(project: { id: string; owner: { id: string } }, provider: string): string[] {
+/** Those who have not agreed to this provider, among its people and those who
+ *  noted something there and have left, their words being there still: while
+ *  there is one, Maurice has none of a shared project's actions, for anyone. */
+export function notAgreed(project: { id: string; owner: { id: string } }, provider: string, viewer: string): string[] {
   const people = peopleOf(project.id).filter((x) => x.state === "in").map((x) => x.id);
-  return people.length ? [project.owner.id, ...people].filter((id) => !aiAllowed(id, provider)).map(nameOf) : [];
+  const wrote = (db.query(`SELECT member_id FROM project_writers WHERE project_id = ?`).all(project.id) as { member_id: string }[]).map((r) => r.member_id);
+  const all = new Set([project.owner.id, ...people, ...wrote]);
+  return all.size > 1 ? [...all].filter((id) => !aiAllowed(id, provider)).map((id) => nameFor(viewer, id)) : [];
 }
 
 // ── Who did what ────────────────────────────────────────────────
@@ -94,10 +101,11 @@ export interface Change { who: string; action: string; at: string }
 
 /** An action kept or wrote something at someone's word. */
 export function noteChange(projectId: string, memberId: string, action: string): void {
+  db.run(`INSERT OR IGNORE INTO project_writers (project_id, member_id) VALUES (?, ?)`, [projectId, memberId]);
   db.run(`INSERT INTO project_changes (project_id, member_id, action) VALUES (?, ?, ?)`, [projectId, memberId, action]);
   db.run(`DELETE FROM project_changes WHERE project_id = ?1 AND id <= (SELECT id FROM project_changes WHERE project_id = ?1 ORDER BY id DESC LIMIT 1 OFFSET ${KEPT})`, [projectId]);
 }
 /** The latest first. */
-export const changesOf = (projectId: string, limit = 50): Change[] =>
+export const changesOf = (projectId: string, viewer: string, limit = 50): Change[] =>
   (db.query(`SELECT member_id, action, at FROM project_changes WHERE project_id = ? ORDER BY id DESC LIMIT ?`).all(projectId, limit) as { member_id: string; action: string; at: string }[])
-    .map((r) => ({ who: nameOf(r.member_id), action: r.action, at: r.at }));
+    .map((r) => ({ who: nameFor(viewer, r.member_id), action: r.action, at: r.at }));

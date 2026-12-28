@@ -1900,7 +1900,7 @@ function trackedBooks(
   // The member's project this conversation is filed in, beside its theme and
   // independent of it (services/projects.ts); never in a room.
   const project = memberId ? projectForTurn(memberId, conversationId) : null;
-  if (project) systemPrompt += projectPromptSection(project);
+  if (project) systemPrompt += projectPromptSection(project, mayShare);
   const baked = { context: [...(maurice?.context ?? []), ...(project?.context ?? [])] };
 
   // Composer context: the persona's locked bundle FIRST (it can't be removed),

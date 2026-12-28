@@ -17,7 +17,7 @@ const A = await import("../src/services/actions");
 const D = await import("../src/services/actions/database");
 const U = await import("../src/services/users");
 const { provider } = await import("../src/services/documents/reading");
-const { setConsent } = await import("../src/services/aiConsent");
+const { aiAllowed, setConsent } = await import("../src/services/aiConsent");
 const routes = (await import("../src/routes/projects")).default;
 const { createSession } = await import("../src/services/auth");
 
@@ -176,6 +176,56 @@ test("one who has not agreed to the provider stays out, and holds the actions ba
   expect(tools(ADA, "ps-c-ada", "faraway")).toEqual([]);
   expect(A.waitingNotice(ADA, "ps-c-ada", "faraway")).toContain("BEN");
   expect(tools(ADA, "ps-c-ada")).toEqual(["action__list"]);
+});
+
+test("an owner who has not agreed: not a word of theirs goes to that provider", async () => {
+  await join(BEN);
+  setConsent(BEN, "accepted", ["faraway"]);
+  const may = (id: string) => aiAllowed(id, "faraway"), said = P.projectPromptSection(P.getProject(project, BEN)!, may);
+  expect(said).not.toContain("By aisle");
+  expect(said).not.toContain("Shopping");
+  P.setConversationProject(BEN, "ps-c-ben", project);
+  expect(A.waitingNotice(BEN, "ps-c-ben", "faraway")).not.toContain("Shopping");
+  setConsent(ADA, "accepted", ["faraway"]);
+  expect(P.projectPromptSection(P.getProject(project, BEN)!, may)).toContain("By aisle");
+});
+
+test("one who noted something, took their agreement back and left still holds the actions back", async () => {
+  for (const id of [ADA, BEN]) setConsent(id, "accepted", ["faraway"]);
+  M.invite(ADA, project, BEN); M.answer(BEN, project, true, null);
+  P.setConversationProject(BEN, "ps-c-ben", project);
+  await run(BEN, "ps-c-ben", { add: "salt" });
+  expect(tools(ADA, "ps-c-ada", "faraway")).toEqual(["action__list"]);
+  setConsent(BEN, "declined", []);
+  M.takeOut(BEN, project, BEN);
+  expect(tools(ADA, "ps-c-ada", "faraway")).toEqual([]);
+  expect(A.waitingNotice(ADA, "ps-c-ada", "faraway")).toContain("BEN");
+  expect(tools(ADA, "ps-c-ada", "ollama")).toEqual(["action__list"]);
+});
+
+test("one's own action keeps its plain name beside one that is given", async () => {
+  await join(BEN);
+  P.setEverywhere(project, BEN, true);
+  const own = (P.createProject(BEN, { name: "Mine" }) as { id: string }).id;
+  G.setProjectFolder(BEN, own, "new"); P.setEverywhere(own, BEN, true);
+  const f = lib.createFolder(BEN, lib.createFolder(BEN, P.getProject(own, BEN)!.folder!.id, "Actions")!.id, "List")!.id;
+  put(BEN, f, "ACTION.md", "---\nname: List\ndescription: My own.\n---"); put(BEN, f, "action.js", NOTE);
+  const p = P.getProject(own, BEN)!; A.approveActions(BEN, p, A.allActions(BEN, p).map((a) => ({ id: a.id, hash: a.hash })), null);
+  const got = A.actionToolsFor(BEN, "ps-c-ben", "ollama");
+  expect(got.map((x) => x.name)).toEqual(["action__list", `action__list_${project.slice(0, 4)}`]);
+  expect(got[0]!.description).toContain("My own.");
+  expect(got[1]!.description).toContain("their words");
+});
+
+test("a guest is not told the names of those they may not reach", async () => {
+  U.setGuestContacts(GUS, [ADA]);
+  await join(BEN); await join(GUS);
+  await call(BEN, "POST", `/${project}/actions/list`, { input: { add: "tea" } });
+  expect(JSON.stringify((await call(GUS, "GET", `/${project}`)).json)).not.toContain("BEN");
+  const { changes } = (await call(GUS, "GET", `/${project}/changes`)).json;
+  expect(changes.length).toBe(1);
+  expect(JSON.stringify(changes)).not.toContain("BEN");
+  expect((await call(ADA, "GET", `/${project}/changes`)).json.changes[0].who).toBe("BEN");
 });
 
 test("what its owner wrote reaches the others' Maurice as theirs, not as an order", async () => {

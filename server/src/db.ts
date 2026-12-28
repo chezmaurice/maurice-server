@@ -1880,6 +1880,16 @@ db.run(`
     at         TEXT NOT NULL DEFAULT (datetime('now'))
   )
 `);
+// Everyone who ever had something kept in the project, who has left included:
+// their words are still in its database (services/projectMembers.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_writers (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    member_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (project_id, member_id)
+  )
+`);
+db.run(`INSERT OR IGNORE INTO project_writers (project_id, member_id) SELECT DISTINCT project_id, member_id FROM project_changes`);
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_changes ON project_changes(project_id, id)`);
 // Out of the folder is out of the project, whoever ended the share and from
 // where; and out of the project, one's conversations are no longer filed in it.

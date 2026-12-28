@@ -4,7 +4,7 @@ import { dropDatabase } from "./actions/database";
 import { countParticipants } from "./conversations";
 import { IN_IT, peopleOf, takeOut, type ProjectPerson } from "./projectMembers";
 import { defangMarkers } from "./thirdParty";
-import { getUser } from "./users";
+import { getUser, guestCanReach } from "./users";
 import { budgetOf, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
 
@@ -105,7 +105,7 @@ function toProject(row: ProjectRow, memberId: string): Project {
   // The documents its owner joined to it are their own, and not in its folder.
   const mine = row.member_id === memberId, { items } = mine ? parseSpec(row.context_json) : { items: [] };
   const owner = { id: row.member_id, name: getUser(row.member_id)?.display_name ?? "?" };
-  const people = peopleOf(row.id).filter((x) => mine || x.state === "in");
+  const people = peopleOf(row.id).filter((x) => mine || (x.state === "in" && guestCanReach(memberId, x.id)));
   const folder = projectFolder(row.member_id, row.folder_id);
   const use = db.query(
     `SELECT COUNT(*) AS n, MAX(c.updated_at) AS last
@@ -264,11 +264,14 @@ export function projectForTurn(memberId: string, conversationId: string): Projec
 
 /** The member's other projects whose actions are not kept to their own conversations, the oldest first. */
 export function projectsEverywhere(memberId: string): Project[] {
+  // Their own before those they are given: the plain name of an action is theirs.
   return seenRows(memberId).filter((r) => r.state === "active" && r.actions_everywhere === 1 && r.folder_id !== null)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).map((r) => toProject(r, memberId));
+    .sort((a, b) => Number(b.member_id === memberId) - Number(a.member_id === memberId) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)).map((r) => toProject(r, memberId));
 }
 
-export function projectPromptSection(p: Project): string {
+export function projectPromptSection(p: Project, may: (authorId: string) => boolean = () => true): string {
+  // Its owner's words, its name among them, go to the provider only if they agreed to it.
+  if (!p.mine && !may(p.owner.id)) return `\n\n## A shared project\nThis conversation is part of a project ${p.owner.name} shares with the member. ${p.owner.name} has not agreed to this model's provider: you are told nothing of the project. Say so if the member asks about it.`;
   const parts = [`\n\n## The project "${p.name}"\nThis conversation is part of a project ${p.mine ? "of the member's" : `${p.owner.name} shares with the member`}${p.state === "done" ? ", which is marked as finished" : ""}. Keep its result in mind and help it move forward.`];
   const people = p.people.filter((x) => x.state === "in").map((x) => x.name);
   if (people.length) parts.push(`${p.mine ? "It is shared with" : "Those it is shared with:"} ${people.join(", ")}. What goes in its folder, and what its actions keep, is seen by all of them; this conversation is not. Never put there something from the member's own notes, mail, memory or other projects unless they ask for just that.`);
