@@ -31,9 +31,17 @@ export function keepAuthors(path: string, authors: Authors): void {
   writeFileSync(`${at}.new`, JSON.stringify(authors), { mode: 0o600 });
   renameSync(`${at}.new`, at);
 }
-/** Those with rows of theirs in the present database. */
-export const authorsOf = (memberId: string, projectId: string): string[] =>
-  [...new Set(Object.values(authorsIn(databasePath(memberId, projectId))).flatMap((rows) => Object.values(rows)))];
+/** Those with words in the present database, its owner apart: in how many rows
+ *  of theirs alone, and in how many with others. */
+export function authorsOf(memberId: string, projectId: string): Map<string, { alone: number; together: number }> {
+  const out = new Map<string, { alone: number; together: number }>();
+  for (const rows of Object.values(authorsIn(databasePath(memberId, projectId)))) for (const all of Object.values(rows)) for (const who of all) {
+    if (who === memberId) continue;
+    const n = out.get(who) ?? out.set(who, { alone: 0, together: 0 }).get(who)!;
+    if (all.length === 1) n.alone++; else n.together++;
+  }
+  return out;
+}
 
 /** What its owner tries things on while others use the project: as the present
  *  one was at the first try. */

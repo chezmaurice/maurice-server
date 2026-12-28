@@ -16,7 +16,7 @@ import { takeOutRows, trace, type Traced } from "./authors.ts";
 export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown }; database: { from: string | null; to: string }; /** Whose each row is matters: some of its people are not its owner. */ trace?: boolean; /** No program then: these rows are taken out of the database. */ erase?: Record<string, string[]> }
 /** What its tables became, and which rows are new, moved or gone (authors.ts). */
 export interface Left { tables: boolean; rows: Traced }
-const NONE: Traced = { fresh: [], moved: [], gone: [] };
+const NONE: Traced = { fresh: [], moved: [], reworded: [], gone: [] };
 const ERASED = JSON.stringify({ content: [{ type: "text", text: "done" }] });
 export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: Left } | { failed: string };
 export type ToRunner = { job: Job } | { answer: number; value?: string; error?: string };
@@ -63,6 +63,8 @@ async function database(at: Job["database"], tracing: boolean) {
   return {
     ask(change: boolean, text: string, params: unknown): unknown {
       const base = open();
+      // It decides what is left of an erased row in the file: not the program's to change.
+      if (/secure_delete/i.test(text)) throw new Error("secure_delete cannot be changed");
       if (params === null || typeof params !== "object") throw new Error("the parameters are a list, or an object of names");
       const flat = (v: unknown) => (typeof v === "boolean" ? Number(v) : v === undefined ? null : v);
       const given = Array.isArray(params) ? params.map(flat) : Object.fromEntries(Object.entries(params).map(([k, v]) => [/^[:@$]/.test(k) ? k : `:${k}`, flat(v)]));

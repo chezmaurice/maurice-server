@@ -1868,6 +1868,7 @@ db.run(`
     number       INTEGER NOT NULL,
     hash         TEXT NOT NULL,
     note         TEXT NOT NULL DEFAULT '',
+    name         TEXT NOT NULL DEFAULT '',
     goal         TEXT NOT NULL,
     instructions TEXT NOT NULL,
     actions_json TEXT NOT NULL,
@@ -1876,6 +1877,7 @@ db.run(`
   )
 `);
 db.run(`DROP TABLE IF EXISTS project_action_approvals`); // what versions took the place of
+try { db.run(`ALTER TABLE project_versions ADD COLUMN name TEXT NOT NULL DEFAULT ''`); } catch {}
 // Until when its owner's own turns run its files as they are (UTC).
 try { db.run(`ALTER TABLE projects ADD COLUMN dev_until TEXT`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_members ON project_members(member_id, state)`);

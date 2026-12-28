@@ -3,16 +3,18 @@
 // (runner.ts), which has both the database as it was and as it became; `signed`
 // alone is the server's.
 //
-// A row is its author's as long as it is there: changed by somebody else,
-// written over, or moved with its table when an action rebuilds it, it stays
-// theirs. What an action copies of it into a row of its own is whoever's asked
-// for that: Maurice does not read what is written.
+// A row is its author's as long as it is there, moved with its table when an
+// action rebuilds it included. Whoever changes its words is one of its authors
+// too; a figure or a date changed, a box ticked, makes nobody one. A row put in
+// while others of its table went may hold what these held (a list written again
+// whole, or gathered in one text): it is theirs as well, as far as is known.
+// What an action copies of a row that stays into another is not followed.
 import { createHash } from "node:crypto";
 
 type Sql = any;
-export interface Traced { fresh: [table: string, key: string][]; moved: [table: string, key: string, wasTable: string, wasKey: string][]; gone: [table: string, key: string][] }
-/** Rows by their author, where that is not the project's owner. */
-export type Authors = Record<string, Record<string, string>>;
+export interface Traced { fresh: [table: string, key: string][]; moved: [table: string, key: string, wasTable: string, wasKey: string][]; reworded: [table: string, key: string][]; gone: [table: string, key: string][] }
+/** Rows by their authors, where the project's owner is not the only one. */
+export type Authors = Record<string, Record<string, string[]>>;
 type Rows = Map<string, unknown[]>;
 
 const quoted = (n: string) => `"${n.replace(/"/g, '""')}"`;
@@ -42,9 +44,12 @@ function rowsOf(d: Sql, table: string, columns: string[]): Rows {
   return out;
 }
 
+/** Its words: what has letters, a date apart. */
+const wordsOf = (v: unknown[]) => v.filter((x): x is string => typeof x === "string" && /\p{L}/u.test(x.replace(/^\d{4}-\d\d-\d\dT?|Z$/g, "")));
+
 /** `inserted`: what SQLite said was put in during the run, "table\0rowid". */
 export function trace(was: Sql | null, now: Sql, inserted: Set<string>): Traced {
-  const out: Traced = { fresh: [], moved: [], gone: [] };
+  const out: Traced = { fresh: [], moved: [], reworded: [], gone: [] };
   const names = (d: Sql | null) => new Set(d ? tablesOf(d).map((t) => t.name) : []), old = names(was), present = names(now);
   // A table in both is compared by the columns it kept.
   const columns = (t: string) => {
@@ -67,28 +72,42 @@ export function trace(was: Sql | null, now: Sql, inserted: Set<string>): Traced 
     if (from) { before.get(from[0])!.delete(from[1]); out.moved.push([t, k, ...from]); }
     return !from;
   });
+  // Put in again with the same words, a box ticked meanwhile: the same row, wherever it now is.
+  const spoken = new Map<string, [string, string][]>(), again = new Set<string>();
+  if (rest.some(([t, k]) => inserted.has(`${t}\0${k}`))) for (const [t, rows] of before) for (const [k, v] of rows) { const w = wordsOf(v), p = at(t, w); if (w.length) (spoken.get(p) ?? spoken.set(p, []).get(p)!).push([t, k]); }
+  for (const [t, k, v] of rest) if (inserted.has(`${t}\0${k}`)) {
+    const from = spoken.get(at(t, wordsOf(v)))?.pop();
+    if (from) { before.get(from[0])!.delete(from[1]); out.moved.push([t, k, ...from]); again.add(`${t}\0${k}`); }
+  }
   for (const [t, k, v] of rest) {
+    if (again.has(`${t}\0${k}`)) continue;
     const w = before.get(t)?.get(k);
-    // Written over is still itself; another in the place of one taken out is not.
-    if (w && (!inserted.has(`${t}\0${k}`) || v.some((x, i) => typeof x === "string" && x.length > 2 && x === w[i]))) before.get(t)!.delete(k);
-    else out.fresh.push([t, k]);
+    // Another may have taken the number of one taken out: then it is not that one.
+    if (!w || inserted.has(`${t}\0${k}`)) { out.fresh.push([t, k]); continue; }
+    before.get(t)!.delete(k);
+    if (wordsOf(v).some((x) => !w.includes(x))) out.reworded.push([t, k]);
   }
   for (const [t, rows] of before) for (const k of rows.keys()) out.gone.push([t, k]);
   return out;
 }
 
-/** Whose they are after a run at `member`'s word; null for the project's owner. */
-export function signed(authors: Authors, t: Traced, member: string | null): Authors {
-  const at = (table: string, key: string) => (Object.hasOwn(authors, table) && Object.hasOwn(authors[table]!, key) ? authors[table]![key]! : null);
-  const moved = t.moved.map(([table, key, wt, wk]) => [table, key, at(wt, wk)] as const);
+/** Whose they are after a run at `member`'s word. */
+export function signed(authors: Authors, t: Traced, member: string, owner: string): Authors {
+  const at = (table: string, key: string): string[] => (Object.hasOwn(authors, table) && Object.hasOwn(authors[table]!, key) ? authors[table]![key]! : [owner]);
   const next = new Map(Object.entries(authors).map(([table, rows]) => [table, new Map(Object.entries(rows))]));
-  const set = (table: string, key: string, who: string | null) => {
-    if (who) (next.get(table) ?? next.set(table, new Map()).get(table)!).set(key, who); else next.get(table)?.delete(key);
+  const set = (table: string, key: string, who: string[] | null) => {
+    const all = [...new Set(who ?? [])];
+    if (all.some((w) => w !== owner)) (next.get(table) ?? next.set(table, new Map()).get(table)!).set(key, all); else next.get(table)?.delete(key);
   };
   for (const [table, key] of t.gone) set(table, key, null);
   for (const [, , table, key] of t.moved) set(table, key, null);
-  for (const [table, key, who] of moved) set(table, key, who);
-  for (const [table, key] of t.fresh) set(table, key, member);
+  for (const [table, key, wt, wk] of t.moved) set(table, key, at(wt, wk));
+  // What went, by table; of a table that is no more, for any of them.
+  const went = new Map<string, Set<string>>(), kept = new Set([...t.fresh, ...t.reworded].map(([table]) => table));
+  for (const [table, key] of t.gone) for (const who of at(table, key)) { const k = kept.has(table) ? table : ""; (went.get(k) ?? went.set(k, new Set()).get(k)!).add(who); }
+  const heirs = (table: string) => [...(went.get(table) ?? []), ...(went.get("") ?? [])];
+  for (const [table, key] of t.fresh) set(table, key, [member, ...heirs(table)]);
+  for (const [table, key] of t.reworded) set(table, key, [...at(table, key), member, ...heirs(table)]);
   return Object.fromEntries([...next].filter(([, rows]) => rows.size).map(([table, rows]) => [table, Object.fromEntries(rows)]));
 }
 

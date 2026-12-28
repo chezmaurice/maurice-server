@@ -73,7 +73,7 @@ const same = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.no
  * bears its name at the top of their library — the one there already, if there
  * is — or null for none; the folder and what it holds are left as they are.
  */
-export function setProjectFolder(memberId: string, projectId: string, folder: string | null): "ok" | "not_found" | "refused" {
+export function setProjectFolder(memberId: string, projectId: string, folder: string | null, byMaurice = false): "ok" | "not_found" | "refused" {
   const p = row(memberId, projectId);
   if (!p) return "not_found";
   // Those it is shared with came into this folder: another is another sharing.
@@ -90,6 +90,8 @@ export function setProjectFolder(memberId: string, projectId: string, folder: st
     } else id = folders.find((f) => f.id === folder && free(f))?.id ?? null;
     if (!id) return "refused";
   }
+  // Programs do not come with it by his hand: he may have been told to put them there.
+  if (byMaurice && id !== p.folder_id && db.query(`SELECT 1 FROM folders WHERE parent_id = ? AND lower(name) = 'actions' AND trashed_at IS NULL`).get(id)) return "refused";
   if (id !== p.folder_id) db.run(`DELETE ${shared}`, [projectId]);
   // Another folder holds other programs: they are looked at first.
   if (id !== p.folder_id) db.run(`UPDATE projects SET dev_until = NULL WHERE id = ?`, [projectId]);
@@ -106,7 +108,7 @@ export function adoptFolder(memberId: string, folderId: string): string | null {
   if (!f?.owner || f.up !== null) return null;
   const mine = db.query(`SELECT id, name, folder_id FROM projects WHERE member_id = ? AND state = 'active'`).all(memberId) as { id: string; name: string; folder_id: string | null }[];
   const p = mine.find((x) => same(cleanName(x.name), f.name) && !projectFolder(memberId, x.folder_id));
-  return p && setProjectFolder(memberId, p.id, folderId) === "ok" ? p.name : null;
+  return p && setProjectFolder(memberId, p.id, folderId, true) === "ok" ? p.name : null;
 }
 
 // ── What belongs there ──────────────────────────────────────────

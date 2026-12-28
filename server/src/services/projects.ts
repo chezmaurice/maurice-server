@@ -4,7 +4,7 @@ import { dropDatabase } from "./actions/database";
 import { countParticipants } from "./conversations";
 import { IN_IT, peopleOf, takeOut, type ProjectPerson } from "./projectMembers";
 import { defangMarkers } from "./thirdParty";
-import { developingUntil, waits, wordsFor } from "./projectVersions";
+import { developingUntil, nameFor, waits, wordsFor } from "./projectVersions";
 import { getUser, guestCanReach } from "./users";
 import { budgetOf, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
@@ -107,6 +107,9 @@ const seenBy = () => `SELECT p.id, p.member_id, p.name, p.goal, p.instructions, 
 const seenRow = (id: string, memberId: string) => db.query(`${seenBy()} AND p.id = ?1`).get(id, memberId) as ProjectRow | null;
 const seenRows = (memberId: string) => db.query(`${seenBy()} AND ?1 IS NULL`).all(null, memberId) as ProjectRow[];
 
+/** A name is one line, whoever wrote it: it is read by Maurice among his own instructions. */
+const oneLine = (s: string) => defangMarkers(s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ")).trim().slice(0, 120);
+
 function toProject(row: ProjectRow, memberId: string): Project {
   // The documents its owner joined to it are their own, and not in its folder.
   const mine = row.member_id === memberId, { items } = mine ? parseSpec(row.context_json) : { items: [] };
@@ -121,7 +124,7 @@ function toProject(row: ProjectRow, memberId: string): Project {
       WHERE pc.project_id = ? AND pc.member_id = ?`,
   ).get(row.id, memberId) as { n: number; last: string | null };
   return {
-    id: row.id, owner, mine, people, name: row.name, goal, instructions, state: row.state,
+    id: row.id, owner, mine, people, name: oneLine(mine ? row.name : nameFor(row.id, memberId) ?? row.name) || "?", goal, instructions, state: row.state,
     context: items, weight: budgetOf(items).total,
     // Where it is among its owner's folders, and on their disk, is theirs to know.
     folder: mine || !folder ? folder : { ...folder, path: [], place: null, shared_with: [owner.name, ...people.filter((x) => x.id !== memberId).map((x) => x.name)] },
@@ -166,7 +169,7 @@ export function createProject(memberId: string, input: ProjectInput & { name: st
   const id = crypto.randomUUID();
   db.run(
     `INSERT INTO projects (id, member_id, name, goal, instructions, context_json, state) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [id, memberId, input.name.trim(), input.goal?.trim() ?? "", input.instructions?.trim() ?? "", JSON.stringify(frozen.spec), input.state ?? "active"],
+    [id, memberId, oneLine(input.name), input.goal?.trim() ?? "", input.instructions?.trim() ?? "", JSON.stringify(frozen.spec), input.state ?? "active"],
   );
   return getProject(id, memberId)!;
 }
@@ -196,7 +199,7 @@ export function updateProject(id: string, memberId: string, input: ProjectInput)
       `UPDATE projects SET name = ?, goal = ?, instructions = ?, context_json = ?, state = ?, actions_everywhere = ?, updated_at = datetime('now'),
               ended_at = CASE WHEN ? != 'done' THEN NULL ELSE COALESCE(ended_at, datetime('now')) END
         WHERE id = ?`,
-      [input.name?.trim() || row.name, input.goal?.trim() ?? row.goal, input.instructions?.trim() ?? row.instructions, contextJson, state, input.actions_everywhere === undefined ? row.actions_everywhere : Number(input.actions_everywhere), state, id],
+      [(input.name && oneLine(input.name)) || row.name, input.goal?.trim() ?? row.goal, input.instructions?.trim() ?? row.instructions, contextJson, state, input.actions_everywhere === undefined ? row.actions_everywhere : Number(input.actions_everywhere), state, id],
     );
   })();
   return getProject(id, memberId);

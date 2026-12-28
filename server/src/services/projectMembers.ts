@@ -91,12 +91,12 @@ export function takeOut(actorId: string, projectId: string, memberId: string): b
 /** Those whose words are in what the project keeps, whether they are in it still or not. */
 const wroteIn = (project: { id: string; owner: { id: string } }): string[] => [...new Set([
   ...(db.query(`SELECT member_id FROM project_writers WHERE project_id = ?`).all(project.id) as { member_id: string }[]).map((r) => r.member_id),
-  ...authorsOf(project.owner.id, project.id),
+  ...authorsOf(project.owner.id, project.id).keys(),
 ])].filter((id) => id !== project.owner.id);
 /** Of these, the ones who left. */
-export function gone(project: { id: string; owner: { id: string } }, provider: string | null): { id: string; name: string; agreed: boolean }[] {
-  const there = new Set(peopleOf(project.id).filter((x) => x.state === "in").map((x) => x.id));
-  return wroteIn(project).filter((id) => !there.has(id)).map((id) => ({ id, name: nameFor(project.owner.id, id), agreed: !!getUser(id) && aiAllowed(id, provider) }));
+export function gone(project: { id: string; owner: { id: string } }, provider: string | null): { id: string; name: string; agreed: boolean; erased: boolean; alone: number; together: number }[] {
+  const rows = authorsOf(project.owner.id, project.id), there = new Set(peopleOf(project.id).filter((x) => x.state === "in").map((x) => x.id));
+  return wroteIn(project).filter((id) => !there.has(id)).map((id) => ({ id, name: nameFor(project.owner.id, id), agreed: !!getUser(id) && aiAllowed(id, provider), erased: !getUser(id), ...(rows.get(id) ?? { alone: 0, together: 0 }) }));
 }
 
 /** Those who have not agreed to this provider, among its people and those who

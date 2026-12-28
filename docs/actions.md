@@ -17,13 +17,14 @@ a coding agent, and it rests on nothing but what this page describes.
 
 What runs is a version of the project: all of its actions with what their files
 hold (`ACTION.md`, `input.json`, `view.html` and every `.js`), and the project's
-goal and instructions, kept together when its owner publishes them, on the
+name, goal and instructions, kept together when its owner publishes them, on the
 project's page in the app. A file changed or added afterwards does nothing
 until the next version; an action whose folder is taken away stops at once. No
 tool of Maurice's publishes, accepts or puts anything in `Actions`.
 
 - `GET /api/projects/:id/version` → to its owner `{ version: { number, note,
-  published_at }, pending: { hash, added, changed, removed, instructions },
+  published_at }, pending: { hash, added, changed, removed, instructions,
+  renamed },
   gone }`; `pending` is null when nothing changed.
 - `POST /api/projects/:id/version { hash, note }` publishes what was shown
   (409 when it changed since). `note` is the owner's word to the others.
@@ -32,8 +33,8 @@ tool of Maurice's publishes, accepts or puts anything in `Actions`.
 
 ## While you make them
 
-`PUT /api/projects/:id/developing { on }`: for four hours, or until turned off,
-its owner's own turns and views run the files as they are. Off at first, for
+`PUT /api/projects/:id/developing { on, hash }`: for four hours, or until turned
+off (`hash` is the `pending` they were shown; 409 when something else waits), its owner's own turns and views run the files as they are. Off at first, for
 each project apart. When the project is shared, these are tries: they run on a
 copy of the database, made at the first one and thrown away at the end, and
 `project_write` answers `{ id: null, name, trial: true }` and writes nothing.
@@ -66,11 +67,15 @@ it matters who did it. The project's page also says who had which action keep
 or write something, and when, whatever the action does.
 
 Maurice keeps, by himself, whose each row is: that of the person at whose word it
-was put in, whoever changes it later. When their account is erased, or when the
-owner asks for it after they left, these rows go, from the copies too. So **note
-one thing per row, and never gather what several people wrote in one row or one
-JSON text**: what is copied into someone else's row is not found again. Other
-rows may still point to one that is gone.
+was put in, and of whoever changes its words after them. A figure, a date or a
+box changed makes nobody an author, so **keep a state as a number, not as a
+word**. When their account is erased, or when the owner asks for it after they
+left, the rows that are theirs alone go, from the copies too. Those they wrote
+with others stay until the owner decides, and meanwhile the actions may be held
+back. So **note one thing per row**, change it with `UPDATE`, and never gather
+what several people wrote in one row or one JSON text. What is copied from a row
+into another that stays is not followed. Other rows may still point to one that
+is gone. `PRAGMA secure_delete` is refused.
 
 Maurice has a shared project's actions only while all of its people have agreed
 to the model's provider, which reads what the actions answer.
@@ -83,7 +88,7 @@ to the model's provider, which reads what the actions answer.
 - `POST /api/projects/:id/version/accept { number }`: their yes (409 when a later
   one was published). `GET /api/projects/:id/version` gives them `waiting`.
 - `DELETE /api/projects/:id/people/:member/notes`: the owner takes out the notes
-  of someone who left.
+  of someone who left; `?together=keep` or `erase` for the rows of several.
 - `GET /api/projects/:id/changes` → `{ changes: [{ who, action, at }] }`.
 
 ## ACTION.md

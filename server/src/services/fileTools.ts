@@ -188,7 +188,7 @@ async function gatherFor(memberId: string, provider: string, input: any, here?: 
   if (!p) return { text: `Say which project with \`project\`. The member's projects: ${mine.map((x) => `"${x.name}"`).join(", ")}. A new one is made by the member, in the app: Projects → New project.`, isError: true };
   if (Array.isArray(input?.kinds)) chooseKinds(memberId, p.id, input.kinds);
   let g = (await gather(memberId, p.id))!;
-  if (!g.folder && input?.make_folder === true && setProjectFolder(memberId, p.id, "new") !== "ok") return { text: "The folder could not be made.", isError: true };
+  if (!g.folder && input?.make_folder === true && setProjectFolder(memberId, p.id, "new", true) !== "ok") return { text: "The folder could not be made, or one of that name has an Actions folder in it: then the member chooses it on the project's page.", isError: true };
   // Less what may not go to this provider.
   const { items } = visibleTo(memberId, provider);
   g = (await gather(memberId, p.id, (id) => items.has(id)))!;

@@ -356,7 +356,7 @@ export function runAction(memberId: string, project: Project, action: Action, in
       if (!now) throw new Error("the project is no longer shared with you");
       if (now.waiting) throw new Error("a new version of the project was published: accept it first");
       if (database && trial) takeTrial(owner, project.id, to);
-      else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId === owner ? null : memberId)); wrote = true; }
+      else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId, owner)); wrote = true; }
       return trial ? { ...result, content: [...result.content, { type: "text", text: "(A try, on a copy: nobody else sees it, and no file was written.)" }] } : result;
     } finally { rmSync(to, { force: true }); if (wrote && !trial && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
   });

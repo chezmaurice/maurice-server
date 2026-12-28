@@ -113,7 +113,9 @@ projects.delete("/:id/people/:member", (c) => {
 projects.delete("/:id/people/:member/notes", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me), who = c.req.param("member");
   if (!p?.mine || !gone(p, provider()).some((x) => x.id === who)) return c.json({ error: "Not found" }, 404);
-  return (await takeOutNotes(me, p.id, who)) ? c.json({ ok: true }) : c.json({ error: "failed" }, 500);
+  // What they wrote with others: its owner says so, or it waits.
+  const said = c.req.query("together"), together = said === "keep" || said === "erase" ? said : "wait";
+  return (await takeOutNotes(me, p.id, who, together)) ? c.json({ ok: true }) : c.json({ error: "failed" }, 500);
 });
 projects.get("/:id/changes", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
@@ -200,10 +202,16 @@ function tell(p: { id: string; name: string; owner: { name: string } }): void {
 }
 // Its owner's turns run the files as they are, for a few hours.
 projects.put("/:id/developing", async (c) => {
-  const me = c.get("userId"), p = getProject(c.req.param("id"), me), { on } = (await c.req.json().catch(() => null)) ?? {};
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), { on, hash } = (await c.req.json().catch(() => null)) ?? {};
   if (!p) return c.json({ error: "Not found" }, 404);
   if (!p.mine) return c.json({ error: "only its owner does" }, 403);
   if (typeof on !== "boolean") return c.json({ error: "on must be true or false" }, 400);
+  // What will run without having been published is shown to them first.
+  if (on && !p.developing_until) {
+    await upToDate([me]);
+    const waits = toPublish(me, p);
+    if (waits && waits.hash !== hash) return c.json({ error: "changed", pending: waits }, 409);
+  }
   await inTurn(p.id, async () => setDeveloping(me, p.id, on));
   return c.json(getProject(p.id, me));
 });

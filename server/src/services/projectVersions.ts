@@ -21,8 +21,8 @@ import type { Project } from "./projects";
 const HOURS = 4, SIZE = 8 << 20, KEPT = 20;
 
 type Frozen = { id: string; folder: string; sources: [name: string, text: string][] };
-export interface Version { number: number; hash: string; note: string; goal: string; instructions: string; published_at: string; actions: Action[] }
-interface Row { number: number; hash: string; note: string; goal: string; instructions: string; published_at: string; actions_json: string }
+export interface Version { number: number; hash: string; note: string; name: string; goal: string; instructions: string; published_at: string; actions: Action[] }
+interface Row { number: number; hash: string; note: string; name: string; goal: string; instructions: string; published_at: string; actions_json: string }
 /** Made of its files again: what an action is said to be is read from them (actions/index.ts). */
 type Build = (id: string, folder: string, sources: Map<string, string>) => Action | null;
 const read = (r: Row | null, build: Build): Version | null => {
@@ -36,8 +36,8 @@ const numbered = (projectId: string, n: number | null, build: Build): Version | 
   n === null ? null : read(db.query(`SELECT * FROM project_versions WHERE project_id = ? AND number = ?`).get(projectId, n) as Row | null, build);
 
 /** What the server itself sees between two states, whatever the owner says of it. */
-export interface Difference { added: string[]; changed: string[]; removed: string[]; instructions: boolean }
-type State = { goal: string; instructions: string; actions: Action[] };
+export interface Difference { added: string[]; changed: string[]; removed: string[]; instructions: boolean; renamed: boolean }
+type State = { name: string; goal: string; instructions: string; actions: Action[] };
 export function between(was: State | null, now: State): Difference {
   const before = new Map((was?.actions ?? []).map((a) => [a.id, a])), after = new Set(now.actions.map((a) => a.id));
   return {
@@ -45,29 +45,30 @@ export function between(was: State | null, now: State): Difference {
     changed: now.actions.filter((a) => before.has(a.id) && before.get(a.id)!.hash !== a.hash).map((a) => a.title),
     removed: [...before.values()].filter((a) => !after.has(a.id)).map((a) => a.title),
     instructions: was ? was.goal !== now.goal || was.instructions !== now.instructions : !!(now.goal || now.instructions),
+    renamed: !!was && was.name !== now.name,
   };
 }
-const any = (d: Difference) => d.added.length + d.changed.length + d.removed.length > 0 || d.instructions;
-const hashOf = (s: State) => createHash("sha256").update(JSON.stringify([s.goal, s.instructions, s.actions.map((a) => [a.id, a.hash]).sort()])).digest("hex");
+const any = (d: Difference) => d.added.length + d.changed.length + d.removed.length > 0 || d.instructions || d.renamed;
+const hashOf = (s: State) => createHash("sha256").update(JSON.stringify([s.name, s.goal, s.instructions, s.actions.map((a) => [a.id, a.hash]).sort()])).digest("hex");
 
 /** What the owner would publish now, and what it changes; null when nothing
  *  does. Words alone wait for nothing in a project that is theirs only. */
 export function pending(project: Project, live: Action[], build: Build): (Difference & { hash: string }) | null {
-  const now = { goal: project.goal, instructions: project.instructions, actions: live }, d = between(latest(project.id, build), now);
-  if (!isShared(project.id)) d.instructions = false;
+  const now = { name: project.name, goal: project.goal, instructions: project.instructions, actions: live }, d = between(latest(project.id, build), now);
+  if (!isShared(project.id)) d.instructions = d.renamed = false;
   return any(d) ? { ...d, hash: hashOf(now) } : null;
 }
 
 /** False when it is no longer what they were shown. */
 export function publish(project: Project, live: Action[], hash: string, note: string): number | "changed" | "too_large" {
-  const now = { goal: project.goal, instructions: project.instructions, actions: live };
+  const now = { name: project.name, goal: project.goal, instructions: project.instructions, actions: live };
   if (hashOf(now) !== hash) return "changed";
   const json = JSON.stringify(live.map((a): Frozen => ({ id: a.id, folder: a.folder, sources: [...a.sources] })));
   if (json.length > SIZE) return "too_large";
   return db.transaction(() => {
     const { n } = db.query(`SELECT COALESCE(MAX(number), 0) + 1 AS n FROM project_versions WHERE project_id = ?`).get(project.id) as { n: number };
-    db.run(`INSERT INTO project_versions (project_id, number, hash, note, goal, instructions, actions_json) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [project.id, n, hash, note.trim(), project.goal, project.instructions, json]);
+    db.run(`INSERT INTO project_versions (project_id, number, hash, note, name, goal, instructions, actions_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [project.id, n, hash, note.trim(), project.name, project.goal, project.instructions, json]);
     // Those someone still goes by stay: what changed since is told from them.
     db.run(`DELETE FROM project_versions WHERE project_id = ?1 AND number <= ?2 AND number NOT IN (SELECT version FROM project_members WHERE project_id = ?1 AND version IS NOT NULL)`, [project.id, n - KEPT]);
     return n;
@@ -88,13 +89,17 @@ export function waits(projectId: string, memberId: string): number | null {
 export const wordsFor = (projectId: string, memberId: string): { goal: string; instructions: string } =>
   (waits(projectId, memberId) === null ? db.query(`SELECT goal, instructions FROM project_versions WHERE project_id = ? ORDER BY number DESC LIMIT 1`).get(projectId) as { goal: string; instructions: string } | null : null) ?? { goal: "", instructions: "" };
 
+/** Its name to them: that of the version they accepted, or before any of the one they are asked about. */
+export const nameFor = (projectId: string, memberId: string): string | null =>
+  (db.query(`SELECT name FROM project_versions WHERE project_id = ?1 AND name != '' ORDER BY number = ?2 DESC, number DESC LIMIT 1`).get(projectId, acceptedBy(projectId, memberId)) as { name: string } | null)?.name ?? null;
+
 export interface News extends Difference {
   number: number;
   /** Nothing was accepted yet: all of it is new. */
   first: boolean;
   /** The owner's own words on each version since. */
   notes: { number: number; note: string; published_at: string }[];
-  goal: string; instructions_text: string;
+  name: string; goal: string; instructions_text: string;
   actions: Action[];
 }
 /** What waits for a person's yes, against what they last said yes to. */
@@ -102,7 +107,7 @@ export function newsFor(projectId: string, memberId: string, build: Build): News
   if (waits(projectId, memberId) === null) return null;
   const now = latest(projectId, build)!, n = acceptedBy(projectId, memberId), was = numbered(projectId, n, build);
   const notes = db.query(`SELECT number, note, published_at FROM project_versions WHERE project_id = ? AND number > ? AND note != '' ORDER BY number DESC LIMIT 20`).all(projectId, was ? n : now.number - 1) as News["notes"];
-  return { ...between(was, now), number: now.number, first: !was, notes, goal: now.goal, instructions_text: now.instructions, actions: now.actions };
+  return { ...between(was, now), number: now.number, first: !was, notes, name: now.name, goal: now.goal, instructions_text: now.instructions, actions: now.actions };
 }
 /** To this version, and only while it is the latest. */
 export function accept(projectId: string, memberId: string, number: number): boolean {
