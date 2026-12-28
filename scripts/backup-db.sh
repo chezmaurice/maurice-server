@@ -102,6 +102,6 @@ done
 # What the actions of each project keep (server/src/services/actions/database.ts):
 # `project-<member id>-<project id>`; the erasure of a member removes theirs too.
 for db in "$(dirname "$DB")"/projects/*/*.db; do
-  [[ -s "$db" ]] || continue
+  [[ -s "$db" && "$db" != *~trial.db ]] || continue
   snapshot "$db" "project-$(basename "$(dirname "$db")")-$(basename "$db" .db)"
 done

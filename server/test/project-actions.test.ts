@@ -25,7 +25,7 @@ afterAll(() => { delete process.env.MAURICE_ACTION_SECONDS; wipe(); });
 let project = "", root = "", actions = "", outside = "";
 const put = (folder: string, name: string, text: string | Buffer) => lib.saveFile(ADA, folder, name, Buffer.from(text as string))!.id;
 /** The member's yes to every action there is, as it is now. */
-const approve = () => { const p = P.getProject(project, ADA)!; for (const a of A.allActions(ADA, p)) A.approveActions(ADA, p, [{ id: a.id, hash: a.hash }], null); };
+const approve = () => { const p = P.getProject(project, ADA)!; A.approveActions(ADA, p, A.allActions(ADA, p).map((a) => ({ id: a.id, hash: a.hash }))); };
 const action = (name: string, program: string, more: Record<string, string> = {}, yes = true) => {
   const f = lib.createFolder(ADA, actions, name)!.id;
   put(f, "ACTION.md", `---\nname: ${name}\ndescription: Says "${name}".\n---\nIn words.`);
@@ -208,7 +208,7 @@ test("a view names the libraries it draws with; they are served once, and never 
 const ask = (who: string, method: string, at: string, body?: unknown) =>
   routes.request(`/${project}${at}`, { method, body: body ? JSON.stringify(body) : undefined, headers: { "Content-Type": "application/json", Authorization: `Bearer ${createSession(who).token}` } });
 
-test("an action runs only as the member approved it", async () => {
+test("an action runs only as the member published it", async () => {
   const name = action("Waits", says("return 1"), {}, false), slug = name.slice("action__".length);
   const here = async () => ((await (await ask(ADA, "GET", "/actions")).json()) as any).actions.find((a: any) => a.name === "Waits");
   const offered = () => A.actionToolsFor(ADA, CONVO, "ollama").some((t) => t.name === name);
@@ -221,22 +221,25 @@ test("an action runs only as the member approved it", async () => {
   expect(first).toMatchObject({ approved: "new", description: 'Says "Waits".' });
   expect(first.files.map((f: any) => f.name)).toEqual(["ACTION.md", "action.js"]);
   expect((await ask(BEN, "GET", "/actions")).status).toBe(404);
-  expect((await ask(BEN, "PUT", `/approvals/${first.id}`, { hash: first.hash })).status).toBe(404);
-  expect((await ask(ADA, "PUT", `/approvals/${first.id}`, { hash: "0".repeat(64) })).status).toBe(409);
-  expect((await ask(ADA, "PUT", `/approvals/${first.id}`, { hash: first.hash })).status).toBe(200);
+  const publish = async (who: string, hash: string) => (await ask(who, "POST", "/version", { hash })).status, pending = async () => ((await (await ask(ADA, "GET", "/version")).json()) as any).pending;
+  expect(await pending()).toMatchObject({ added: ["Waits"], changed: [], instructions: false });
+  expect(await publish(BEN, (await pending()).hash)).toBe(404);
+  expect(await publish(ADA, "0".repeat(64))).toBe(409);
+  expect(await publish(ADA, (await pending()).hash)).toBe(200);
+  expect(await pending()).toBeNull();
   expect((await run(name)).text).toContain("\n1\n");
-  // Any of its parts changed, a file added or one taken away: another yes.
+  // Any of its parts changed, a file added or one taken away: what was published runs on, until the next.
   const js = (db.query(`SELECT id FROM files WHERE folder_id = ? AND name = 'action.js'`).get(first.id) as any).id;
   lib.replaceContent(ADA, js, Buffer.from(says("return 2")));
   expect((await here()).approved).toBe("changed");
-  expect((await run(name)).isError).toBe(true);
-  expect((await ask(ADA, "PUT", `/approvals/${first.id}`, { hash: first.hash })).status).toBe(409);
+  expect((await run(name)).text).toContain("\n1\n");
   approve();
   expect((await run(name)).text).toContain("\n2\n");
   const view = put(first.id, "view.html", "<p>new</p>");
-  expect(offered()).toBe(false);
+  expect((await run(name)).data).toBeUndefined();
+  expect((await pending()).changed).toEqual(["Waits"]);
   lib.deleteFile(ADA, view);
-  expect(offered()).toBe(true);
+  expect(await pending()).toBeNull();
   // One that waits does not stand in the way of another of the same name.
   put(lib.createFolder(ADA, actions, "A first")!.id, "ACTION.md", "---\nname: Waits\ndescription: Another.\n---");
   expect(offered()).toBe(true);
@@ -313,10 +316,11 @@ test("one yes for all the actions that wait, as they were shown, or for none", a
   expect(await put(ADA, [])).toBe(400);
   expect(await put(ADA, [shown[0], { ...shown[1], hash: "0".repeat(64) }])).toBe(409);
   expect((await now()).map((a: any) => a.approved)).toEqual(["new", "new"]);
-  // One that comes after the list was shown is not in the yes.
+  // One that came after the list was shown was not in it: it is shown again.
   action("Set three", says("return 3"), {}, false);
-  expect(await put(ADA, shown)).toBe(200);
-  expect((await now()).map((a: any) => [a.name, a.approved])).toEqual([["Set one", "yes"], ["Set three", "new"], ["Set two", "yes"]]);
+  expect(await put(ADA, shown)).toBe(409);
+  expect(await put(ADA, (await now()).map((a: any) => ({ id: a.id, hash: a.hash })))).toBe(200);
+  expect((await now()).map((a: any) => a.approved)).toEqual(["yes", "yes", "yes"]);
 });
 
 test("a project's actions are everywhere the member is alone with Maurice, once they say so", async () => {
@@ -326,7 +330,7 @@ test("a project's actions are everywhere the member is alone with Maurice, once 
   make("Note down", says(`db.run("CREATE TABLE IF NOT EXISTS noted (x)"); db.run("INSERT INTO noted VALUES (1)"); return db.query("SELECT count(*) AS n FROM noted")[0].n`));
   make("Hello there", says("return 'of the tasks'"));
   const p = () => P.getProject(tasks, ADA)!, names = (c: string) => A.actionToolsFor(ADA, c, "ollama").map((t) => t.name);
-  A.approveActions(ADA, p(), A.allActions(ADA, p()).map((a) => ({ id: a.id, hash: a.hash })), null);
+  A.approveActions(ADA, p(), A.allActions(ADA, p()).map((a) => ({ id: a.id, hash: a.hash })));
   const waiting = A.waitingNotice(ADA, OTHER, "ollama");
   expect(p().actions_everywhere).toBe(false);
   expect(names(OTHER)).toEqual([]);
@@ -346,10 +350,10 @@ test("a project's actions are everywhere the member is alone with Maurice, once 
   // Another save of the project leaves it as it is; the other project's stay at home.
   P.updateProject(tasks, ADA, { goal: "x" }); expect(p().actions_everywhere).toBe(true);
   expect(names(OTHER)).toHaveLength(2);
-  // Changed: it waits there too.
+  // Changed: the published one stays there too.
   const js = (db.query(`SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id WHERE d.parent_id = ? AND d.name = 'Note down' AND f.name = 'action.js'`).get(at) as any).id;
   lib.replaceContent(ADA, js, Buffer.from(says("return 3")));
-  expect(names(OTHER)).toEqual(["action__hello_there"]);
+  expect(names(OTHER)).toHaveLength(2);
   expect(A.waitingNotice(ADA, OTHER, "ollama")).toContain("1 action(s)"); expect(waiting).toBe("");
   // With someone else there, none.
   db.run(`INSERT INTO conversation_participants (conversation_id, member_id) VALUES (?, ?)`, [OTHER, BEN]);
@@ -372,7 +376,7 @@ test("a link left in the place of a database is neither taken nor followed", asy
   }
   const before = fs.readFileSync(D.databasePath(ADA, project)), incoming = D.incomingDatabase(ADA, project);
   fs.symlinkSync(secret, incoming);
-  expect(() => D.takeDatabase(ADA, project, incoming, false)).toThrow("no database");
+  expect(() => D.takeDatabase(ADA, project, incoming, false, {})).toThrow("no database");
   expect(fs.readFileSync(D.databasePath(ADA, project)).equals(before)).toBe(true);
   expect(fs.readFileSync(secret, "utf8")).toBe("s");
   fs.rmSync(dir, { recursive: true });

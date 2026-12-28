@@ -2,21 +2,53 @@
 // share, and make what they like of. Maurice knows nothing of what it holds.
 //
 //   <app dir>/projects/<member>/<project>.db          the present one
+//   <app dir>/projects/<member>/<project>~trial.db    the one its owner tries things on, in a project shared with others
 //   <app dir>/projects/<member>/<project>/<when>.db   copies kept of it: the last
 //                                                     ones, and the first of each day
+// Beside the present one and each copy, `<its name>.authors.json` when some of its
+// rows are not its owner's: whose they are (authors.ts).
 //
 // It is never opened here: an action's process (runner.ts) reads it into
 // memory, where SQLite runs compiled to WebAssembly and has no other file
 // within its reach, and writes a new one beside it, which takes its place only
 // if the action ended well. So an action that fails leaves nothing behind, and
 // the file on the disk is whole at any moment.
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getMauriceDbPath } from "../../../lib/appDir";
+import type { Authors } from "./authors";
 
 const LAST = 10, DAYS = 30;
-const place = (memberId: string) => join(dirname(getMauriceDbPath()), "projects", memberId);
+export const projectsDir = () => join(dirname(getMauriceDbPath()), "projects");
+const place = (memberId: string) => join(projectsDir(), memberId);
 export const databasePath = (memberId: string, projectId: string) => join(place(memberId), `${projectId}.db`);
+
+export const authorsAt = (path: string) => path.replace(/\.db$/, ".authors.json");
+export function authorsIn(path: string): Authors { return existsSync(authorsAt(path)) ? JSON.parse(readFileSync(authorsAt(path), "utf8")) : {}; }
+export function keepAuthors(path: string, authors: Authors): void {
+  const at = authorsAt(path);
+  if (!Object.keys(authors).length) return rmSync(at, { force: true });
+  writeFileSync(`${at}.new`, JSON.stringify(authors), { mode: 0o600 });
+  renameSync(`${at}.new`, at);
+}
+/** Those with rows of theirs in the present database. */
+export const authorsOf = (memberId: string, projectId: string): string[] =>
+  [...new Set(Object.values(authorsIn(databasePath(memberId, projectId))).flatMap((rows) => Object.values(rows)))];
+
+/** What its owner tries things on while others use the project: as the present
+ *  one was at the first try. */
+const trialPath = (memberId: string, projectId: string) => databasePath(memberId, `${projectId}~trial`);
+export function trialDatabase(memberId: string, projectId: string): string {
+  const at = trialPath(memberId, projectId), from = databasePath(memberId, projectId);
+  if (!existsSync(at) && existsSync(from)) copyFileSync(from, at);
+  return at;
+}
+export function takeTrial(memberId: string, projectId: string, incoming: string): void {
+  if (!lstatSync(incoming).isFile()) { rmSync(incoming, { force: true, recursive: true }); throw new Error("the action left no database"); }
+  renameSync(incoming, trialPath(memberId, projectId));
+}
+export const dropTrial = (memberId: string, projectId: string) => rmSync(trialPath(memberId, projectId), { force: true });
+
 const copiesDir = (memberId: string, projectId: string) => join(place(memberId), projectId);
 
 export interface Copy { id: string; size: number }
@@ -39,11 +71,12 @@ function keepCopy(memberId: string, projectId: string): void {
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   copyFileSync(from, join(dir, `${stamp}.db`));
+  keepAuthors(join(dir, `${stamp}.db`), authorsIn(from));
   // The first of a day is what was there before anything was done that day:
   // however many are made after it, they do not push it out.
   const copies = copiesOf(memberId, projectId), days = new Map(copies.map((c) => [c.id.slice(0, 10), c.id]));
   const firsts = new Set([...days.values()].slice(0, DAYS));
-  for (const c of copies.slice(LAST)) if (!firsts.has(c.id)) rmSync(join(dir, `${c.id}.db`), { force: true });
+  for (const c of copies.slice(LAST)) if (!firsts.has(c.id)) for (const end of [".db", ".authors.json"]) rmSync(join(dir, c.id + end), { force: true });
 }
 
 /** Where an action's process writes what the database becomes. */
@@ -54,26 +87,31 @@ export function incomingDatabase(memberId: string, projectId: string): string {
 
 /** The new one in the place of the present one. A copy is kept of what was
  *  there: before its tables change, and before the first change of a day. */
-export function takeDatabase(memberId: string, projectId: string, incoming: string, tablesChanged: boolean): void {
+export function takeDatabase(memberId: string, projectId: string, incoming: string, tablesChanged: boolean, authors: Authors): void {
   // The process wrote it: a link left there would be followed, and let read, at the next run.
   if (!lstatSync(incoming).isFile()) { rmSync(incoming, { force: true, recursive: true }); throw new Error("the action left no database"); }
   const today = copiesOf(memberId, projectId)[0]?.id.startsWith(new Date().toISOString().slice(0, 10));
   if (tablesChanged || !today) keepCopy(memberId, projectId);
   renameSync(incoming, databasePath(memberId, projectId));
+  keepAuthors(databasePath(memberId, projectId), authors);
 }
 
 /** Back to a copy; what was there is kept as one, so that this too is undone. */
 export function restoreDatabase(memberId: string, projectId: string, copy: string): boolean {
   if (!copiesOf(memberId, projectId).some((c) => c.id === copy)) return false;
   const incoming = incomingDatabase(memberId, projectId);
-  copyFileSync(join(copiesDir(memberId, projectId), `${copy}.db`), incoming);
+  const from = join(copiesDir(memberId, projectId), `${copy}.db`), authors = authorsIn(from);
+  copyFileSync(from, incoming);
   keepCopy(memberId, projectId);
   renameSync(incoming, databasePath(memberId, projectId));
+  keepAuthors(databasePath(memberId, projectId), authors);
   return true;
 }
 
 export function dropDatabase(memberId: string, projectId: string): void {
-  rmSync(databasePath(memberId, projectId), { force: true });
+  const at = databasePath(memberId, projectId);
+  for (const p of [at, authorsAt(at)]) rmSync(p, { force: true });
+  dropTrial(memberId, projectId);
   rmSync(copiesDir(memberId, projectId), { recursive: true, force: true });
 }
 // One action of a project at a time: two that read the same database and each

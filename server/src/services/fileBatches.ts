@@ -1,7 +1,7 @@
 // What Maurice moved and renamed in one go, kept thirty days so that it can be
 // undone in one go — by the member, or by him when they ask.
 import db from "../db";
-import { change, clearEmpty, itemNow, restoreItem, QuotaExceeded, DiskRefused } from "./files";
+import { change, clearEmpty, itemNow, restoreItem, taught, QuotaExceeded, DiskRefused } from "./files";
 
 export type Kind = "folder" | "file";
 export type Done =
@@ -35,7 +35,7 @@ export function undoBatch(memberId: string, id: string): { undone: number; left:
       if (!now) { left.push(s.did === "changed" ? s.to.name : "a folder made then"); continue; }
       // A folder made then goes only when nothing was put in it since.
       if (s.did === "made") { if (clearEmpty(memberId, s.id)) undone++; else left.push(now.name); continue; }
-      if (now.name !== s.to.name || now.up !== s.to.up) { left.push(now.name); continue; }
+      if (now.name !== s.to.name || now.up !== s.to.up || taught(now.up, now.name) || taught(s.from.up, s.from.name)) { left.push(now.name); continue; }
       if (change(memberId, s.kind, s.id, { name: s.from.name, to: s.from.up })) undone++; else left.push(now.name);
     } catch (e) {
       if (!(e instanceof QuotaExceeded || e instanceof DiskRefused)) throw e;

@@ -1819,17 +1819,6 @@ try { db.run(`ALTER TABLE projects ADD COLUMN gather_json TEXT`); } catch {}
 try { db.run(`ALTER TABLE projects ADD COLUMN produced_id TEXT REFERENCES folders(id) ON DELETE SET NULL`); } catch {}
 // Its actions, in all the member's conversations alone with Maurice and not only its own.
 try { db.run(`ALTER TABLE projects ADD COLUMN actions_everywhere INTEGER NOT NULL DEFAULT 0`); } catch {}
-// The actions the member said yes to (services/actions), each by the folder it
-// is in and what its files held then: anything else does not run.
-db.run(`
-  CREATE TABLE IF NOT EXISTS project_action_approvals (
-    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    folder_id   TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-    hash        TEXT NOT NULL,
-    approved_at TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY (project_id, folder_id)
-  )
-`);
 db.run(`
   CREATE TABLE IF NOT EXISTS project_conversations (
     project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -1870,6 +1859,25 @@ db.run(`
     PRIMARY KEY (project_id, member_id)
   )
 `);
+// The version of the project each of them said yes to; and the versions its
+// owner published (services/projectVersions.ts).
+try { db.run(`ALTER TABLE project_members ADD COLUMN version INTEGER`); } catch {}
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_versions (
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    number       INTEGER NOT NULL,
+    hash         TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    goal         TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    actions_json TEXT NOT NULL,
+    published_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (project_id, number)
+  )
+`);
+db.run(`DROP TABLE IF EXISTS project_action_approvals`); // what versions took the place of
+// Until when its owner's own turns run its files as they are (UTC).
+try { db.run(`ALTER TABLE projects ADD COLUMN dev_until TEXT`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_members ON project_members(member_id, state)`);
 db.run(`
   CREATE TABLE IF NOT EXISTS project_changes (

@@ -10,6 +10,7 @@
 // it (db.ts), and `IN_IT` looks at the share each time besides.
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
+import { authorsOf } from "./actions/database";
 import { memberLocale } from "./domainBriefs";
 import { shareItem, unshareItem } from "./files";
 import { projectFolder } from "./projectFiles";
@@ -33,6 +34,9 @@ export function peopleOf(projectId: string): ProjectPerson[] {
       ORDER BY m.invited_at, m.member_id`,
   ).all(projectId) as { id: string; state: "invited" | "in" }[]).map((r) => ({ id: r.id, name: nameOf(r.id), state: r.state }));
 }
+
+/** Someone else is in it, or was asked in. */
+export const isShared = (projectId: string): boolean => !!db.query(`SELECT 1 FROM project_members WHERE project_id = ?`).get(projectId);
 
 const mine = (ownerId: string, projectId: string) =>
   db.query(`SELECT id, name, state, folder_id FROM projects WHERE id = ? AND member_id = ?`).get(projectId, ownerId) as { id: string; name: string; state: string; folder_id: string | null } | null;
@@ -84,13 +88,23 @@ export function takeOut(actorId: string, projectId: string, memberId: string): b
   })();
 }
 
+/** Those whose words are in what the project keeps, whether they are in it still or not. */
+const wroteIn = (project: { id: string; owner: { id: string } }): string[] => [...new Set([
+  ...(db.query(`SELECT member_id FROM project_writers WHERE project_id = ?`).all(project.id) as { member_id: string }[]).map((r) => r.member_id),
+  ...authorsOf(project.owner.id, project.id),
+])].filter((id) => id !== project.owner.id);
+/** Of these, the ones who left. */
+export function gone(project: { id: string; owner: { id: string } }, provider: string | null): { id: string; name: string; agreed: boolean }[] {
+  const there = new Set(peopleOf(project.id).filter((x) => x.state === "in").map((x) => x.id));
+  return wroteIn(project).filter((id) => !there.has(id)).map((id) => ({ id, name: nameFor(project.owner.id, id), agreed: !!getUser(id) && aiAllowed(id, provider) }));
+}
+
 /** Those who have not agreed to this provider, among its people and those who
  *  noted something there and have left, their words being there still: while
  *  there is one, Maurice has none of a shared project's actions, for anyone. */
 export function notAgreed(project: { id: string; owner: { id: string } }, provider: string, viewer: string): string[] {
   const people = peopleOf(project.id).filter((x) => x.state === "in").map((x) => x.id);
-  const wrote = (db.query(`SELECT member_id FROM project_writers WHERE project_id = ?`).all(project.id) as { member_id: string }[]).map((r) => r.member_id);
-  const all = new Set([project.owner.id, ...people, ...wrote]);
+  const all = new Set([project.owner.id, ...people, ...wroteIn(project)]);
   return all.size > 1 ? [...all].filter((id) => !aiAllowed(id, provider)).map((id) => nameFor(viewer, id)) : [];
 }
 

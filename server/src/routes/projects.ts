@@ -6,10 +6,12 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
-import { actionsOf, allActions, approveActions, runAction, viewLibrary } from "../services/actions";
+import { actionsOf, allActions, approveActions, build, publishNow, runAction, toPublish, viewLibrary, type Action } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
+import { takeOutNotes } from "../services/actions/notes";
 import { provider } from "../services/documents/reading";
-import { answer, changesOf, invitations, invite, takeOut } from "../services/projectMembers";
+import { answer, changesOf, gone, invitations, invite, isShared, peopleOf, takeOut } from "../services/projectMembers";
+import { accept as acceptVersion, latest, newsFor, setDeveloping } from "../services/projectVersions";
 import { pushToUser } from "../services/push";
 import { t } from "../services/i18n";
 import { memberLocale } from "../services/domainBriefs";
@@ -42,12 +44,17 @@ function problem(body: ProjectInput): string | null {
 projects.get("/", (c) => c.json(listProjects(c.get("userId"))));
 
 // What others ask them into, and what they answer (services/projectMembers.ts).
-projects.get("/invitations", (c) => c.json({ invitations: invitations(c.get("userId")) }));
+const shown = (a: Action) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, files: [...a.sources].map(([name, text]) => ({ name, text })) });
+/** What a version brings, for whoever is to say yes to it. */
+const news = (projectId: string, memberId: string) => { const n = newsFor(projectId, memberId, build); return n && { ...n, actions: n.actions.map(shown) }; };
+projects.get("/invitations", (c) => c.json({ invitations: invitations(c.get("userId")).map((i) => ({ ...i, version: news(i.id, c.get("userId")) })) }));
 projects.post("/invitations/:id", async (c) => {
-  const { accept } = (await c.req.json().catch(() => null)) ?? {}, me = c.get("userId"), id = c.req.param("id");
+  const { accept, version } = (await c.req.json().catch(() => null)) ?? {}, me = c.get("userId"), id = c.req.param("id");
   if (typeof accept !== "boolean") return c.json({ error: "accept must be true or false" }, 400);
   const did = answer(me, id, accept, provider());
   if (did === "provider") return c.json({ error: "provider", provider: provider() }, 409);
+  // One yes for both, to the version they were shown; to a later one it is asked again.
+  if (did === "ok" && accept && typeof version === "number") acceptVersion(id, me, version);
   return did === "ok" ? c.json({ project: accept ? getProject(id, me) : null }) : c.json({ error: "Not found" }, 404);
 });
 
@@ -102,6 +109,12 @@ projects.delete("/:id/people/:member", (c) => {
   const me = c.get("userId"), id = c.req.param("id");
   return takeOut(me, id, c.req.param("member")) ? c.json({ project: getProject(id, me) }) : c.json({ error: "Not found" }, 404);
 });
+// The notes of someone who is no longer in it, taken out by its owner.
+projects.delete("/:id/people/:member/notes", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), who = c.req.param("member");
+  if (!p?.mine || !gone(p, provider()).some((x) => x.id === who)) return c.json({ error: "Not found" }, 404);
+  return (await takeOutNotes(me, p.id, who)) ? c.json({ ok: true }) : c.json({ error: "failed" }, 500);
+});
 projects.get("/:id/changes", (c) => {
   const p = getProject(c.req.param("id"), c.get("userId"));
   return p ? c.json({ changes: changesOf(p.id, c.get("userId")) }) : c.json({ error: "Not found" }, 404);
@@ -153,32 +166,67 @@ projects.get("/libraries/:name", (c) => {
   return js ? c.body(js, 200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "private, max-age=31536000, immutable" }) : c.json({ error: "Not found" }, 404);
 });
 
-// The actions in its folder, those that wait for the member's yes included, and
-// that yes: to the actions as they were when they were shown (their hashes),
-// all together, or to one alone (the app's build 99).
+// Its versions (services/projectVersions.ts). To its owner: the last one, what
+// waits to be published, and who left notes behind them. To the others: what
+// waits for their yes.
+projects.get("/:id/version", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  await upToDate([me]);
+  const last = latest(p.id, build), version = last && { number: last.number, note: last.note, published_at: last.published_at };
+  return c.json(p.mine
+    ? { version, pending: toPublish(me, p), waiting: null, shared: isShared(p.id), gone: gone(p, provider()) }
+    : { version: p.waiting ? null : version, pending: null, waiting: news(p.id, me), shared: true, gone: [] });
+});
+projects.post("/:id/version", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), { hash, note = "" } = (await c.req.json().catch(() => null)) ?? {};
+  if (!p) return c.json({ error: "Not found" }, 404);
+  if (!p.mine) return c.json({ error: "only its owner publishes it" }, 403);
+  if (typeof hash !== "string" || typeof note !== "string" || note.length > 1_000) return c.json({ error: "hash required, note of 1000 characters at most" }, 400);
+  await upToDate([me]);
+  const did = publishNow(me, p, hash, note);
+  if (typeof did === "string") return c.json({ error: did }, 409);
+  tell(p);
+  return c.json({ number: did });
+});
+projects.post("/:id/version/accept", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), { number } = (await c.req.json().catch(() => null)) ?? {};
+  if (!p) return c.json({ error: "Not found" }, 404);
+  return acceptVersion(p.id, me, Number(number)) ? c.json(getProject(p.id, me)) : c.json({ error: "changed" }, 409);
+});
+/** The people in it, that a version waits for them. */
+function tell(p: { id: string; name: string; owner: { name: string } }): void {
+  for (const x of peopleOf(p.id)) if (x.state === "in") void pushToUser(x.id, { title: p.name, body: t(memberLocale(x.id).slice(0, 2), "push.project_version", p.owner.name), app: "maurice" });
+}
+// Its owner's turns run the files as they are, for a few hours.
+projects.put("/:id/developing", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), { on } = (await c.req.json().catch(() => null)) ?? {};
+  if (!p) return c.json({ error: "Not found" }, 404);
+  if (!p.mine) return c.json({ error: "only its owner does" }, 403);
+  if (typeof on !== "boolean") return c.json({ error: "on must be true or false" }, 400);
+  await inTurn(p.id, async () => setDeveloping(me, p.id, on));
+  return c.json(getProject(p.id, me));
+});
+
+// The actions: to its owner those in its folder, published or not; to the
+// others those they said yes to. And the way of the app's build 102 to publish.
 projects.get("/:id/actions", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   if (!p) return c.json({ error: "Not found" }, 404);
   await upToDate([me]);
-  return c.json({ actions: allActions(me, p, provider() ?? "").filter((a) => p.mine || a.approved === "yes").map((a) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, files: [...a.sources].map(([name, text]) => ({ name, text })) })) });
+  return c.json({ actions: (p.mine ? allActions(me, p) : actionsOf(me, p)).map(shown) });
 });
 projects.put("/:id/approvals", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   if (!p) return c.json({ error: "Not found" }, 404);
-  if (!p.mine) return c.json({ error: "only its owner approves its actions" }, 403);
-  const shown = ((await c.req.json().catch(() => null)) ?? {}).actions;
-  if (!Array.isArray(shown) || !shown.length || shown.length > 1_000 || !shown.every((a) => typeof a?.id === "string" && typeof a.hash === "string")) return c.json({ error: "actions required" }, 400);
+  if (!p.mine) return c.json({ error: "only its owner publishes it" }, 403);
+  const given = ((await c.req.json().catch(() => null)) ?? {}).actions;
+  if (!Array.isArray(given) || !given.length || given.length > 1_000 || !given.every((a) => typeof a?.id === "string" && typeof a.hash === "string")) return c.json({ error: "actions required" }, 400);
   await upToDate([me]);
-  return approveActions(me, p, shown, provider() ?? "") ? c.json({ ok: true }) : c.json({ error: "changed" }, 409);
-});
-projects.put("/:id/approvals/:action", async (c) => {
-  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
-  if (!p) return c.json({ error: "Not found" }, 404);
-  if (!p.mine) return c.json({ error: "only its owner approves its actions" }, 403);
-  const hash = ((await c.req.json().catch(() => null)) ?? {}).hash;
-  if (typeof hash !== "string") return c.json({ error: "hash required" }, 400);
-  await upToDate([me]);
-  return approveActions(me, p, [{ id: c.req.param("action"), hash }], provider() ?? "") ? c.json({ ok: true }) : c.json({ error: "changed" }, 409);
+  const was = latest(p.id, build)?.number;
+  if (!approveActions(me, p, given)) return c.json({ error: "changed" }, 409);
+  if (latest(p.id, build)?.number !== was) tell(p);
+  return c.json({ ok: true });
 });
 
 // A view of the project's runs one of its actions (services/actions): the

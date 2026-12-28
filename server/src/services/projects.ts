@@ -4,6 +4,7 @@ import { dropDatabase } from "./actions/database";
 import { countParticipants } from "./conversations";
 import { IN_IT, peopleOf, takeOut, type ProjectPerson } from "./projectMembers";
 import { defangMarkers } from "./thirdParty";
+import { developingUntil, waits, wordsFor } from "./projectVersions";
 import { getUser, guestCanReach } from "./users";
 import { budgetOf, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
@@ -62,6 +63,10 @@ export interface Project {
   folder: ProjectFolder | null;
   /** its actions are Maurice's in every conversation alone with him, not in its own only */
   actions_everywhere: boolean;
+  /** to someone it is shared with: a version waits for their yes, and nothing runs until then */
+  waiting: boolean;
+  /** to its owner: until when their turns run its files as they are (projectVersions.ts) */
+  developing_until: string | null;
   conversations: number;
   last_activity: string | null;
   created_at: string;
@@ -107,6 +112,7 @@ function toProject(row: ProjectRow, memberId: string): Project {
   const owner = { id: row.member_id, name: getUser(row.member_id)?.display_name ?? "?" };
   const people = peopleOf(row.id).filter((x) => mine || (x.state === "in" && guestCanReach(memberId, x.id)));
   const folder = projectFolder(row.member_id, row.folder_id);
+  const { goal, instructions } = mine ? row : wordsFor(row.id, memberId);
   const use = db.query(
     `SELECT COUNT(*) AS n, MAX(c.updated_at) AS last
        FROM project_conversations pc JOIN conversations c ON c.id = pc.conversation_id
@@ -114,11 +120,12 @@ function toProject(row: ProjectRow, memberId: string): Project {
       WHERE pc.project_id = ? AND pc.member_id = ?`,
   ).get(row.id, memberId) as { n: number; last: string | null };
   return {
-    id: row.id, owner, mine, people, name: row.name, goal: row.goal, instructions: row.instructions, state: row.state,
+    id: row.id, owner, mine, people, name: row.name, goal, instructions, state: row.state,
     context: items, weight: budgetOf(items).total,
     // Where it is among its owner's folders, and on their disk, is theirs to know.
     folder: mine || !folder ? folder : { ...folder, path: [], place: null, shared_with: [owner.name, ...people.filter((x) => x.id !== memberId).map((x) => x.name)] },
     actions_everywhere: row.actions_everywhere === 1,
+    waiting: !mine && waits(row.id, memberId) !== null, developing_until: mine ? developingUntil(row.id) : null,
     conversations: use.n, last_activity: use.last,
     created_at: row.created_at, updated_at: row.updated_at, ended_at: row.ended_at,
   };

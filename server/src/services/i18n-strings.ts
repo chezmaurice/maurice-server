@@ -5,6 +5,7 @@
 export const STRINGS: Record<string, Record<string, string>> = {
   "en": {
     "push.entry_shared": "%@ shared it with you",
+    "push.project_version": "%@ published a new version: accept it to go on using it",
     "push.device_by_mail": "A new device entered your Maurice",
     "push.device_by_mail_body": "If it was not you, change your PIN and look at My devices.",
     "push.pin_by_mail": "Your PIN was changed by mail",
@@ -410,6 +411,7 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "fr": {
     "push.entry_shared": "%@ l’a partagé avec vous",
+    "push.project_version": "%@ a publié une nouvelle version : acceptez-la pour continuer à vous en servir",
     "push.device_by_mail": "Un nouvel appareil est entré dans votre Maurice",
     "push.device_by_mail_body": "Si ce n’est pas vous, changez votre PIN et regardez Mes appareils.",
     "push.pin_by_mail": "Votre PIN a été changé par mail",
@@ -790,6 +792,7 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "it": {
     "push.entry_shared": "%@ l’ha condiviso con te",
+    "push.project_version": "%@ ha pubblicato una nuova versione: accettala per continuare a usarla",
     "push.device_by_mail": "Un nuovo dispositivo è entrato nel tuo Maurice",
     "push.device_by_mail_body": "Se non sei stato tu, cambia il PIN e guarda I miei dispositivi.",
     "push.pin_by_mail": "Il tuo PIN è stato cambiato via mail",
@@ -1098,6 +1101,7 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "de": {
     "push.entry_shared": "%@ hat es mit dir geteilt",
+    "push.project_version": "%@ hat eine neue Version veröffentlicht: nimm sie an, um sie weiter zu nutzen",
     "push.device_by_mail": "Ein neues Gerät ist in deinem Maurice",
     "push.device_by_mail_body": "Wenn du das nicht warst, ändere deine PIN und sieh unter Meine Geräte nach.",
     "push.pin_by_mail": "Deine PIN wurde per E-Mail geändert",
@@ -1406,6 +1410,7 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "es": {
     "push.entry_shared": "%@ lo ha compartido contigo",
+    "push.project_version": "%@ ha publicado una nueva versión: acéptala para seguir usándola",
     "push.device_by_mail": "Un nuevo dispositivo ha entrado en tu Maurice",
     "push.device_by_mail_body": "Si no has sido tú, cambia tu PIN y mira Mis dispositivos.",
     "push.pin_by_mail": "Tu PIN se ha cambiado por correo",
@@ -1714,6 +1719,7 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "pt": {
     "push.entry_shared": "%@ partilhou-o contigo",
+    "push.project_version": "%@ publicou uma nova versão: aceita-a para continuar a usá-la",
     "push.device_by_mail": "Um novo dispositivo entrou no seu Maurice",
     "push.device_by_mail_body": "Se não foi você, altere o seu PIN e veja Os meus dispositivos.",
     "push.pin_by_mail": "O seu PIN foi alterado por mail",
@@ -2022,6 +2028,7 @@ export const STRINGS: Record<string, Record<string, string>> = {
   },
   "nl": {
     "push.entry_shared": "%@ heeft het met je gedeeld",
+    "push.project_version": "%@ heeft een nieuwe versie uitgebracht: aanvaard ze om ze te blijven gebruiken",
     "push.device_by_mail": "Een nieuw apparaat is in je Maurice",
     "push.device_by_mail_body": "Was jij dit niet, wijzig dan je pincode en kijk bij Mijn apparaten.",
     "push.pin_by_mail": "Je pincode is per mail gewijzigd",

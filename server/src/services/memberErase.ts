@@ -44,6 +44,7 @@
  * functions rewrite a snapshot taken three weeks and ten migrations ago.
  */
 
+import { takeOutEverywhere, takeOutTheGone } from "./actions/notes";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import {
@@ -628,6 +629,7 @@ async function forgetCorpus(memberId: string, garden: string | null = null): Pro
 export async function retryPendingErasures(): Promise<number> {
   const rows = db.query(`SELECT id, member_id, pending FROM erasures WHERE pending IS NOT NULL`).all() as
     { id: number; member_id: string; pending: string }[];
+  await takeOutTheGone().catch(() => {});
   let done = 0;
   for (const r of rows) {
     if (await forgetCorpus(r.member_id, r.pending.startsWith("/") ? r.pending : null)) {
@@ -747,6 +749,8 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
   forgetRoot(memberId);
   // What the actions of their projects kept (services/actions/database.ts).
   rm(join(appDir, "projects", memberId));
+  // And what they noted in those of others.
+  await takeOutEverywhere(memberId).catch((e) => console.warn(`[erase] notes in projects: ${e?.message ?? e}`));
   const images = removeImages(purge.images);
   const uploads = join(appDir, "uploads");
   for (const f of existsSync(uploads) ? readdirSync(uploads) : []) {

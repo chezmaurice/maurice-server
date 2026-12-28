@@ -17,7 +17,7 @@ import { readingOn } from "./documents/reading";
 import { memberLocale } from "./domainBriefs";
 import { keepBatch, type Done } from "./fileBatches";
 import {
-  audience, cleanName, closedFolders, createFolder, diskPlace, itemNow, listLibrary, updateFile, updateFolder,
+  audience, cleanName, closedFolders, createFolder, diskPlace, itemNow, listLibrary, taught, updateFile, updateFolder,
   DiskRefused, QuotaExceeded, type FolderRow,
 } from "./files";
 import { placeOf } from "./libraryDisk";
@@ -91,6 +91,8 @@ export function setProjectFolder(memberId: string, projectId: string, folder: st
     if (!id) return "refused";
   }
   if (id !== p.folder_id) db.run(`DELETE ${shared}`, [projectId]);
+  // Another folder holds other programs: they are looked at first.
+  if (id !== p.folder_id) db.run(`UPDATE projects SET dev_until = NULL WHERE id = ?`, [projectId]);
   db.run(`UPDATE projects SET folder_id = ?, updated_at = datetime('now') WHERE id = ?`, [id, projectId]);
   return "ok";
 }
@@ -253,7 +255,7 @@ export async function moveGathered(memberId: string, projectId: string, ids: str
   for (const [n, x] of g.items.filter((i) => go.has(i.id)).entries()) {
     const from = itemNow(memberId, x.is, x.id);
     let done = false;
-    try { done = !!from && !!(x.is === "folder" ? updateFolder(memberId, x.id, { parent_id: g.folder.id }) : updateFile(memberId, x.id, { folder_id: g.folder.id })); }
+    try { done = !!from && !taught(from.up, from.name) && !taught(g.folder.id, from.name) && !!(x.is === "folder" ? updateFolder(memberId, x.id, { parent_id: g.folder.id }) : updateFile(memberId, x.id, { folder_id: g.folder.id })); }
     catch (e) { if (!(e instanceof DiskRefused || e instanceof QuotaExceeded)) { keepBatch(memberId, steps); throw e; } }
     const to = done ? itemNow(memberId, x.is, x.id) : null;
     if (!from || !to) { left.push(x.name); continue; }

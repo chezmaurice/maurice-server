@@ -13,20 +13,33 @@ a coding agent, and it rests on nothing but what this page describes.
   view.html    how it is shown (optional)
 ```
 
-## The member's approval
+## Versions
 
-An action runs only as the member approved it, on the project's page in the
-app. The approval is given to what its files hold (`ACTION.md`, `input.json`,
-`view.html` and every `.js`), which the page shows. Change any of them, add one
-or take one away, and it waits for another approval; so does an action moved to
-another project. The others go on running. Until then Maurice does not have it, knows only how many are
-waiting, and views cannot run it.
+What runs is a version of the project: all of its actions with what their files
+hold (`ACTION.md`, `input.json`, `view.html` and every `.js`), and the project's
+goal and instructions, kept together when its owner publishes them, on the
+project's page in the app. A file changed or added afterwards does nothing
+until the next version; an action whose folder is taken away stops at once. No
+tool of Maurice's publishes, accepts or puts anything in `Actions`.
 
-`GET /api/projects/:id/actions` → `{ actions: [{ id, name, description, hash,
-approved: "yes" | "changed" | "new", files: [{ name, text }] }] }`;
-`PUT /api/projects/:id/approvals { actions: [{ id, hash }] }` approves them as
-they were shown, all together; 409, and none approved, when one has changed
-since. The page has one button for all those that wait.
+- `GET /api/projects/:id/version` → to its owner `{ version: { number, note,
+  published_at }, pending: { hash, added, changed, removed, instructions },
+  gone }`; `pending` is null when nothing changed.
+- `POST /api/projects/:id/version { hash, note }` publishes what was shown
+  (409 when it changed since). `note` is the owner's word to the others.
+- `GET /api/projects/:id/actions` → `{ actions: [{ id, name, description, hash,
+  approved: "yes" | "changed" | "new", files: [{ name, text }] }] }`.
+
+## While you make them
+
+`PUT /api/projects/:id/developing { on }`: for four hours, or until turned off,
+its owner's own turns and views run the files as they are. Off at first, for
+each project apart. When the project is shared, these are tries: they run on a
+copy of the database, made at the first one and thrown away at the end, and
+`project_write` answers `{ id: null, name, trial: true }` and writes nothing.
+The others stay on the published version.
+
+## Where they are used
 
 An action is used in its project's conversations. The member may open a
 project's actions to all their conversations held alone with Maurice, on its
@@ -36,10 +49,15 @@ conversation there are none.
 
 ## In a shared project
 
+Each person says yes to a version, whole. From the moment a new one is
+published, no action runs for them until they accept it: two ages of a program
+on one database would damage it. They are shown the owner's note as the
+owner's, and beside it what Maurice himself sees has changed.
+
 A project's owner may share it whole: its folder, its actions and the one
-database they keep. The people it is shared with run the actions its owner
-approved, on the same data; only the owner writes in its `Actions` folder,
-approves an action, changes the project or goes back to a copy of its database.
+database they keep. The people it is shared with run the version its owner
+published, on the same data; only the owner writes in its `Actions` folder,
+publishes, changes the project or goes back to a copy of its database.
 Each person's conversations are their own, and so is the choice to have the
 actions in all of them. In a conversation of several people there are none.
 
@@ -47,14 +65,25 @@ actions in all of them. In a conversation of several people there are none.
 it matters who did it. The project's page also says who had which action keep
 or write something, and when, whatever the action does.
 
+Maurice keeps, by himself, whose each row is: that of the person at whose word it
+was put in, whoever changes it later. When their account is erased, or when the
+owner asks for it after they left, these rows go, from the copies too. So **note
+one thing per row, and never gather what several people wrote in one row or one
+JSON text**: what is copied into someone else's row is not found again. Other
+rows may still point to one that is gone.
+
 Maurice has a shared project's actions only while all of its people have agreed
 to the model's provider, which reads what the actions answer.
 
 - `POST /api/projects/:id/people { member_id }` asks someone in (the owner; 409
   `no_folder` when the project has none); `DELETE /api/projects/:id/people/:member`
   takes them out, or is how they leave.
-- `GET /api/projects/invitations`; `POST /api/projects/invitations/:id { accept }`
+- `GET /api/projects/invitations`; `POST /api/projects/invitations/:id { accept, version }`
   (409 `provider` when they have not agreed to it yet).
+- `POST /api/projects/:id/version/accept { number }`: their yes (409 when a later
+  one was published). `GET /api/projects/:id/version` gives them `waiting`.
+- `DELETE /api/projects/:id/people/:member/notes`: the owner takes out the notes
+  of someone who left.
 - `GET /api/projects/:id/changes` → `{ changes: [{ who, action, at }] }`.
 
 ## ACTION.md

@@ -2,10 +2,11 @@
 // who works on the project with them, teaches Maurice to do there. Not part of
 // Maurice: files in the project's own folder, read each time they are used.
 //
-// One runs only as the member approved it: their yes is kept with a hash of
-// what its files held (project_action_approvals), and what runs is the very
-// text that was hashed. Changed in any way, it waits for another yes. That is
-// given in the app, on the project's page, and never by Maurice.
+// What runs is a version of the project its owner published, whole, and that
+// whoever runs it said yes to (services/projectVersions.ts): the texts kept
+// then, not the files, which may have changed since. Both are done in the app,
+// on the project's page, and never by Maurice. Its owner alone can have the
+// files run as they are, for a few hours, while they make them.
 //
 //   <project's folder>/Actions/<any name>/
 //     ACTION.md   what it is for, in words; `name` and `description` at its head
@@ -33,12 +34,14 @@ import type { McpTool } from "../mcpClient";
 import { countParticipants } from "../conversations";
 import { getProject, projectForTurn, projectsEverywhere, type Project } from "../projects";
 import { aiAllowed } from "../aiConsent";
-import { noteChange, notAgreed } from "../projectMembers";
+import { isShared, noteChange, notAgreed } from "../projectMembers";
+import { developingUntil, latest, pending, publish, waits } from "../projectVersions";
 import { getUser } from "../users";
 import { defangMarkers, wrapThirdParty } from "../thirdParty";
-import { databasePath, inTurn, incomingDatabase, takeDatabase } from "./database";
+import { signed } from "./authors";
+import { authorsIn, databasePath, dropTrial, inTurn, incomingDatabase, takeDatabase, takeTrial, trialDatabase } from "./database";
 import { confined } from "./confined";
-import type { FromRunner, Job, ToRunner } from "./runner";
+import type { FromRunner, Job, Left, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
 const PREFIX = "action__";
@@ -46,12 +49,15 @@ const MOST = 60, IDS = 1_000, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, 
 const TIME = () => Number(process.env.MAURICE_ACTION_SECONDS) * 1000 || 30_000;
 
 export interface Action { slug: string; title: string; description: string;
-  /** The folder it is in, which the member's yes is kept by. */
-  id: string;
+  /** The folder it is in, which it is told by from one version to the next. */
+  id: string; folder: string;
   /** What its files hold, by name, as it was read once: what is hashed is what runs. */
   sources: Map<string, string>;
   hash: string;
+  /** Against the latest version. */
   approved: "yes" | "changed" | "new";
+  /** Its owner trying it, away from what the others have. */
+  trial?: boolean;
   /** Called by the views of the project only: Maurice is not told of it. */
   viewOnly: boolean;
 }
@@ -88,46 +94,59 @@ const actionsFolder = (items: Items, projectFolderId: string) =>
 /** What an action is made of; anything else beside it is left alone. */
 const PART = /^(ACTION\.md|input\.json|view\.html|.+\.js)$/;
 
-/** The actions a project's folder holds, approved or not; one that lacks its
- *  words or its program, or has a part that cannot be read, is not one yet. */
+/** One, of what its files hold; null when it lacks its words or its program. */
+export function build(id: string, folder: string, sources: Map<string, string>): Action | null {
+  const words = sources.get("ACTION.md");
+  if (!words || !sources.has("action.js")) return null;
+  const h = head(words), title = (h.name || folder).slice(0, 80), slug = slugOf(title);
+  if (!slug || !h.description) return null;
+  const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex");
+  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app" };
+}
+
+/** The actions its folder holds now, to its owner alone, published so or not;
+ *  one with a part that cannot be read is not one yet. */
 export function allActions(memberId: string, project: Project, provider: string | null = null): Action[] {
-  if (!project.folder || project.state !== "active") return [];
+  if (!project.mine || !project.folder || project.state !== "active") return [];
   const { items } = visibleTo(memberId, provider), at = actionsFolder(items, project.folder.id);
   if (!at) return [];
-  const yes = new Map((db.query(`SELECT folder_id, hash FROM project_action_approvals WHERE project_id = ?`).all(project.id) as { folder_id: string; hash: string }[]).map((r) => [r.folder_id, r.hash]));
-  const out: Action[] = [], all = [...items.values()];
-  for (const f of all.filter((x) => x.kind === "folder" && x.up === at.id).sort((a, b) => a.name.localeCompare(b.name))) {
+  const was = new Map((latest(project.id, build)?.actions ?? []).map((a) => [a.id, a.hash]));
+  const all = [...items.values()];
+  return all.filter((x) => x.kind === "folder" && x.up === at.id).sort((a, b) => a.name.localeCompare(b.name)).flatMap((f) => {
     const parts = all.filter((x) => x.kind === "file" && x.up === f.id && PART.test(x.name)).sort((a, b) => (a.name < b.name ? -1 : 1));
     const read = parts.map((x) => [x.name, source(memberId, x.id)] as const);
-    if (read.some(([, text]) => text === null)) continue;
-    const sources = new Map(read as [string, string][]), words = sources.get("ACTION.md");
-    if (!words || !sources.has("action.js")) continue;
-    const h = head(words), title = (h.name || f.name).slice(0, 80), slug = slugOf(title);
-    if (!slug || !h.description) continue;
-    const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex"), was = yes.get(f.id);
-    out.push({ id: f.id, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: was === hash ? "yes" : was ? "changed" : "new", viewOnly: h.visibility === "app" });
-  }
-  return out;
+    const a = read.some(([, text]) => text === null) ? null : build(f.id, f.name, new Map(read as [string, string][]));
+    return a ? [{ ...a, approved: !was.has(f.id) ? "new" as const : was.get(f.id) === a.hash ? "yes" as const : "changed" as const }] : [];
+  });
 }
 
-/** Those that may run: approved as they are now, one of each name. */
+/** Those of the latest version, to who said yes to it. One whose folder was
+ *  taken away since runs no more, for anyone: that waits for no version. */
+function published(memberId: string, project: Project, provider: string | null): Action[] {
+  if (!project.folder || project.state !== "active") return [];
+  if (!project.mine && (waits(project.id, memberId) !== null || (provider !== null && !aiAllowed(project.owner.id, provider)))) return [];
+  const there = db.query(`SELECT 1 FROM folders a JOIN folders b ON b.id = a.parent_id WHERE a.id = ? AND b.parent_id = ? AND lower(b.name) = lower('${ACTIONS_FOLDER}')
+      AND a.trashed_at IS NULL AND a.missing_at IS NULL AND b.trashed_at IS NULL AND b.missing_at IS NULL`);
+  return (latest(project.id, build)?.actions ?? []).filter((a) => there.get(a.id, project.folder!.id)).map((a) => ({ ...a, approved: "yes" as const }));
+}
+
+/** Those that may run, one of each name: as they were published, or as the
+ *  files are for its owner while they make them. */
 export function actionsOf(memberId: string, project: Project, provider: string | null = null): Action[] {
-  const out: Action[] = [];
-  for (const a of allActions(memberId, project, provider)) if (a.approved === "yes" && out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(a);
+  const live = project.mine && !!developingUntil(project.id), trial = live && isShared(project.id), out: Action[] = [];
+  for (const a of live ? allActions(memberId, project, provider) : published(memberId, project, provider)) if (out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(trial ? { ...a, trial } : a);
   return out;
 }
 
-/** The member's yes to actions as they were shown them, all at once. False,
- *  and a yes to none, when one is no longer that: it changed while they were
- *  reading. One that came meanwhile is not in the list, and waits. */
-export function approveActions(memberId: string, project: Project, shown: { id: string; hash: string }[], provider: string | null): boolean {
-  const now = new Map(allActions(memberId, project, provider).map((a) => [a.id, a.hash]));
-  if (!shown.length || !shown.every((a) => now.get(a.id) === a.hash)) return false;
-  db.transaction(() => {
-    for (const a of shown) db.run(`INSERT INTO project_action_approvals (project_id, folder_id, hash) VALUES (?, ?, ?)
-          ON CONFLICT(project_id, folder_id) DO UPDATE SET hash = excluded.hash, approved_at = datetime('now')`, [project.id, a.id, a.hash]);
-  })();
-  return true;
+/** What waits to be published, as it is to be shown to its owner. */
+export const toPublish = (memberId: string, project: Project) => (project.mine && project.state === "active" ? pending(project, allActions(memberId, project), build) : null);
+export const publishNow = (memberId: string, project: Project, hash: string, note: string) => publish(project, allActions(memberId, project), hash, note);
+/** The way of the app's build 102, which shows actions with their hashes and
+ *  takes no note: all that changed, or nothing. */
+export function approveActions(memberId: string, project: Project, shown: { id: string; hash: string }[]): boolean {
+  const now = allActions(memberId, project), by = new Map(shown.map((a) => [a.id, a.hash])), p = pending(project, now, build);
+  if (!shown.length || !shown.every((s) => now.some((a) => a.id === s.id && a.hash === s.hash)) || !now.every((a) => a.approved === "yes" || by.has(a.id))) return false;
+  return !p || typeof publish(project, now, p.hash, "") === "number";
 }
 
 function source(memberId: string, fileId: string): string | null {
@@ -190,12 +209,18 @@ export function actionToolsFor(memberId: string, conversationId: string, provide
 export const ACTIONS_NOTICE =
   "\n\n## Actions\nThe tools whose name begins with action__ were made for a project of the member's, which each one names; it may be another than this conversation's. When one answers what the member asks, call it rather than looking through the files yourself; call it again when they ask again, as the files may have changed. Its figures are shown to the member under your answer, exactly as it worked them out: say in a sentence or two what matters in them, and do not list them again, round them or work out others. What you give one comes from the member, from the files or from another action's answer, never from a guess: ask when something is missing. What you give one of a shared project is seen by those it is shared with: nothing from the member's own notes, mail or memory unless they ask for just that. Some keep things in their project's database or write files: use those when the member asks for it, and tell them what was kept. When one fails, nothing it kept remains: say so and why; do not answer in its place from memory.";
 
-/** Said to Maurice when some wait for the member's yes: how many, and not a word of theirs. */
+/** Said to Maurice when something waits for the member: how many, and not a word of theirs. */
 export function waitingNotice(memberId: string, conversationId: string, provider: string): string {
-  const all = projectsFor(memberId, conversationId), held = all.filter((p) => notAgreed(p, provider, memberId).length);
-  const holds = held.length ? `\n\n## Actions held back\nYou have none of the actions of ${held.map((p) => `${p.mine || aiAllowed(p.owner.id, provider) ? `the shared project "${p.name}"` : "a project shared with the member"} (${notAgreed(p, provider, memberId).join(", ")})`).join(", ")}: the people named have not agreed to this model's provider, which would read what they note there. They can, in the Maurice app: Settings. Say so if the member asks for one.` : "";
-  const n = all.filter((p) => p.mine && !held.includes(p)).reduce((s, p) => s + allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length, 0);
-  return n ? `\n\n## Actions waiting for approval\n${n} action(s) in the Actions folder of the member's projects are new or have changed since they approved them, and do not run. Only the member can approve them, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why an action is missing.${holds}` : holds;
+  const all = projectsFor(memberId, conversationId), held = all.filter((p) => notAgreed(p, provider, memberId).length), rest = all.filter((p) => !held.includes(p)), out: string[] = [];
+  const called = (p: Project) => (p.mine || aiAllowed(p.owner.id, provider) ? `the shared project "${p.name}"` : "a project shared with the member");
+  const n = rest.filter((p) => p.mine && !developingUntil(p.id)).reduce((s, p) => s + allActions(memberId, p, provider).filter((a) => a.approved !== "yes").length, 0);
+  if (n) out.push(`\n\n## Actions waiting to be published\n${n} action(s) in the Actions folder of the member's projects are new or have changed since they published the project: the new ones do not run, the others run as they were then. Only the member can publish, on the project's page in the Maurice app. Say so if they ask for something no tool of yours does, or why a change does not show.`);
+  const made = rest.filter((p) => p.mine && developingUntil(p.id));
+  if (made.length) out.push(`\n\n## Projects being made\nThe member is working on the actions of ${made.map((p) => `"${p.name}"`).join(", ")}, which run as their files are now.${made.some((p) => isShared(p.id)) ? " In a shared one these are tries: what they keep is kept apart, no file is written, and nobody else sees any of it. Say so when you report what one did." : ""}`);
+  const waiting = rest.filter((p) => p.waiting);
+  if (waiting.length) out.push(`\n\n## A version waiting for the member's yes\nYou have none of the actions of ${waiting.map(called).join(", ")}: its owner published a version the member has not accepted yet. They see what changed and accept it on the project's page, in the Maurice app; you cannot. Say so if they ask for one.`);
+  if (held.length) out.push(`\n\n## Actions held back\nYou have none of the actions of ${held.map((p) => `${called(p)} (${notAgreed(p, provider, memberId).join(", ")})`).join(", ")}: the people named have not agreed to this model's provider, which would read what they noted there. They can, in the Maurice app: Settings. When one of them has left the project, its owner can also take their notes out, on the project's page. Say so if the member asks for one.`);
+  return out.join("");
 }
 
 // ── What a program may ask ──────────────────────────────────────
@@ -224,7 +249,7 @@ const weighs = (folderId: string) => (db.query(
         + COALESCE((SELECT SUM(v.size_bytes) FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.folder_id = ?1), 0) AS n`).get(folderId) as { n: number }).n;
 
 /** The project tools, for one call of an action. */
-export function projectTools(memberId: string, project: Project, provider: string | null): (name: string, args: any) => unknown {
+export function projectTools(memberId: string, project: Project, provider: string | null, trial = false): (name: string, args: any) => unknown {
   const { items } = visibleTo(memberId, provider), all = under(items, project.folder!.id);
   const actions = actionsFolder(items, project.folder!.id), closed = closedFolders(memberId);
   const apart = actions ? under(items, actions.id) : new Map();
@@ -258,6 +283,8 @@ export function projectTools(memberId: string, project: Project, provider: strin
       const clean = cleanName(args?.name), bytes = typeof args?.base64 === "string" ? Buffer.from(args.base64, "base64") : typeof args?.text === "string" ? Buffer.from(args.text) : null;
       if (!clean || !bytes) throw new Error("project_write takes { name, text } or { name, base64 }");
       if ((room -= bytes.length) < 0 || --writes < 0) throw new Error("too much was written in one call");
+      // Tried by its owner, in a folder others look into: nothing of it is put there.
+      if (trial) return { id: null, name: clean, trial: true };
       const folder = producedFolder(memberId, project);
       if (weighs(folder) + bytes.length > KEPT()) throw new Error(`the files this project's actions wrote are too large in all (${KEPT() >> 20} MB at most, former contents included)`);
       // A member's own former contents and trash never go to make room for a program's files.
@@ -284,7 +311,7 @@ function checked(json: string): Result {
   return { content: texts.map((c: any) => ({ type: "text", text: c.text })), ...(data ? { structuredContent: data } : {}), ...(r.isError === true ? { isError: true } : {}) };
 }
 
-export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: { tables: boolean } }> {
+export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: Left }> {
   return new Promise((resolve, reject) => {
     let over = false;
     const end = (f: () => void) => { if (over) return; over = true; clearTimeout(timer); signal?.removeEventListener("abort", stop); child.kill(9); f(); };
@@ -313,19 +340,25 @@ export function runAction(memberId: string, project: Project, action: Action, in
   return inTurn(project.id, async () => {
     const modules = Object.fromEntries([...action.sources].filter(([file]) => file.endsWith(".js")));
     // One database for all of its people, kept where its owner's are.
-    const at = databasePath(project.owner.id, project.id), to = incomingDatabase(project.owner.id, project.id), tools = projectTools(memberId, project, provider);
+    const owner = project.owner.id, trial = !!action.trial, at = trial ? trialDatabase(owner, project.id) : databasePath(owner, project.id);
+    const to = incomingDatabase(owner, project.id), tools = projectTools(memberId, project, provider, trial);
+    // A try that is over leaves nothing, the notes of others in it least of all.
+    if (!trial) dropTrial(owner, project.id);
     let wrote = false;
     try {
-      const given = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+      const given = input && typeof input === "object" && !Array.isArray(input) ? input : {}, authors = trial ? {} : authorsIn(at);
       const { result, database } = await runProgram(
-        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given }, database: { from: existsSync(at) ? at : null, to } },
+        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given }, database: { from: existsSync(at) ? at : null, to }, trace: !trial && (isShared(project.id) || Object.keys(authors).length > 0) },
         (name, args) => { const r = tools(name, args); wrote ||= name === "project_write"; return r; },
       );
-      // Taken out while it ran: what it was to keep is not kept.
-      if (!getProject(project.id, memberId)) throw new Error("the project is no longer shared with you");
-      if (database) { takeDatabase(project.owner.id, project.id, to, database.tables); wrote = true; }
-      return result;
-    } finally { rmSync(to, { force: true }); if (wrote && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
+      // Taken out while it ran, or another version published: what it was to keep is not kept.
+      const now = getProject(project.id, memberId);
+      if (!now) throw new Error("the project is no longer shared with you");
+      if (now.waiting) throw new Error("a new version of the project was published: accept it first");
+      if (database && trial) takeTrial(owner, project.id, to);
+      else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId === owner ? null : memberId)); wrote = true; }
+      return trial ? { ...result, content: [...result.content, { type: "text", text: "(A try, on a copy: nobody else sees it, and no file was written.)" }] } : result;
+    } finally { rmSync(to, { force: true }); if (wrote && !trial && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
   });
 }
 

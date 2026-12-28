@@ -11,9 +11,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { getQuickJS, type QuickJSHandle } from "quickjs-emscripten";
 // @ts-ignore no types are published with it
 import initSql from "sql.js";
+import { takeOutRows, trace, type Traced } from "./authors";
 
-export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown }; database: { from: string | null; to: string } }
-export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: { tables: boolean } } | { failed: string };
+export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown }; database: { from: string | null; to: string }; /** Whose each row is matters: some of its people are not its owner. */ trace?: boolean; /** No program then: these rows are taken out of the database. */ erase?: Record<string, string[]> }
+/** What its tables became, and which rows are new, moved or gone (authors.ts). */
+export interface Left { tables: boolean; rows: Traced }
+const NONE: Traced = { fresh: [], moved: [], gone: [] };
+const ERASED = JSON.stringify({ content: [{ type: "text", text: "done" }] });
+export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: Left } | { failed: string };
 export type ToRunner = { job: Job } | { answer: number; value?: string; error?: string };
 
 const MEMORY = 512 << 20, STACK = 1 << 20, DATABASE = 50 << 20, ROWS = 100_000;
@@ -39,17 +44,20 @@ if (typeof action !== "function") throw new Error("action.js must export a funct
 globalThis.__result = Promise.resolve(action({ input, db, callTool, today, locale, member })).then((r) => JSON.stringify(r) ?? "null");`;
 
 /** The database, opened when it is first asked for. */
-async function database(at: Job["database"]) {
+async function database(at: Job["database"], tracing: boolean) {
   const SQL = await initSql(), was = at.from ? new Uint8Array(readFileSync(at.from)) : null;
   const schema = (d: any) => JSON.stringify(d.exec("SELECT type, name, sql FROM sqlite_master ORDER BY type, name"));
   let d: any = null, tables = "";
+  const inserted = new Set<string>();
   const open = () => {
     if (d) return d;
     d = new SQL.Database(was ?? undefined);
     d.run(`PRAGMA foreign_keys = ON`);
+    d.run(`PRAGMA secure_delete = ON`); // what is taken out is not left readable in the file
     d.run(`PRAGMA hard_heap_limit = ${SQLITE}`); // cannot be raised again
     d.run(`PRAGMA max_page_count = ${DATABASE / 4096}`);
     tables = schema(d);
+    if (tracing) d.updateHook((op: string, _: string, table: string, row: number | bigint) => { if (op === "insert") inserted.add(`${table}\0${row}`); });
     return d;
   };
   return {
@@ -77,20 +85,33 @@ async function database(at: Job["database"]) {
       }
       return { changes: base.getRowsModified(), lastId: base.exec("SELECT last_insert_rowid()")[0].values[0][0] };
     },
+    erase(rows: Record<string, string[]>): void { takeOutRows(open(), rows); },
     /** What it became, written out; null when nothing changed. */
-    leave(): { tables: boolean } | null {
+    leave(): Left | null {
       if (!d) return null;
       const changed = schema(d) !== tables, now: Uint8Array = d.export();
       if (now.length > DATABASE) throw new Error(`the database is too large (${DATABASE >> 20} MB at most)`);
       if (was ? Buffer.compare(now, was) === 0 : !now.length || (!changed && now.length <= 4096)) return null;
+      let rows = NONE;
+      if (tracing) {
+        d.close();
+        const old = was ? new SQL.Database(was) : null, after = new SQL.Database(now);
+        rows = trace(old, after, inserted);
+        old?.close(); after.close();
+      }
       writeFileSync(at.to, now, { mode: 0o600 });
-      return { tables: changed };
+      return { tables: changed, rows };
     },
   };
 }
 
-async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer: number }>) => void>): Promise<{ done: string; database?: { tables: boolean } }> {
-  const base = await database(job.database);
+async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer: number }>) => void>): Promise<{ done: string; database?: Left }> {
+  const base = await database(job.database, job.trace === true);
+  if (job.erase) {
+    base.erase(job.erase);
+    const left = base.leave();
+    return { done: ERASED, ...(left ? { database: left } : {}) };
+  }
   const rt = (await getQuickJS()).newRuntime();
   rt.setMemoryLimit(MEMORY);
   rt.setMaxStackSize(STACK);

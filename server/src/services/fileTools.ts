@@ -16,7 +16,7 @@ import db from "../db";
 import { aiAllowed } from "./aiConsent";
 import { apartFolders, attachmentsView } from "./attachments";
 import {
-  audience, clearEmpty, createFolder, hashOf, itemNow, libraryView, openFile, updateFile, updateFolder,
+  audience, clearEmpty, closedFolders, createFolder, hashOf, isClosed, itemNow, libraryView, openFile, taught, updateFile, updateFolder, writerOf,
   DiskRefused, LibraryUnavailable, QuotaExceeded,
   type FileRow, type FolderRow,
 } from "./files";
@@ -209,7 +209,7 @@ async function gatherFor(memberId: string, provider: string, input: any, here?: 
 }
 
 export const FILE_TOOLS_NOTICE =
-  `\n\n## Files\nIn every turn you can look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files), and hand one over (show_file). What a file is shows after its name in browse_files when you have read it before, and often in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and tell them they need only ask to have it undone. When they ask for a document, find it (browse_files with a query), hand it over (show_file), and say in which folder it is. Report what the tool's answer says was done, not what you meant to do. Before you state an amount, a date or whether something was paid, read the document again with read_file, in this very turn, even if you read it earlier in the conversation. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
+  `\n\n## Files\nIn every turn you can look through the member's own files and those shared with them (browse_files), read one (read_file), find copies (duplicate_files) and tidy them (arrange_files), and hand one over (show_file). What a file is shows after its name in browse_files when you have read it before, and often in its name, folder and date: read only those that do not say, as reading sends their text to the model's provider. For a large sorting, go folder by folder: say what you propose, wait for the member's yes, do it, and tell them they need only ask to have it undone. When they ask for a document, find it (browse_files with a query), hand it over (show_file), and say in which folder it is. A project's Actions folder holds its programs: only the member, by their own hand, puts something there or takes it out. Report what the tool's answer says was done, not what you meant to do. Before you state an amount, a date or whether something was paid, read the document again with read_file, in this very turn, even if you read it earlier in the conversation. Look there when they speak of a document they keep — an invoice, a contract, a statement — before asking them for it.`;
 
 /** `data` is kept with the message: what he arranged is told to the turns that
  *  follow (toolTrail, services/claude.ts). The apps draw `card: "files"` only. */
@@ -428,6 +428,8 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
   /** Move or rename one, and keep what it takes to go back. */
   const act = (x: Item, patch: { name?: string; to?: string | null }): boolean => {
     const from = itemNow(memberId, x.kind, x.id);
+    // Programs are not his to bring in, take out or rename, whatever a document told him.
+    if (from && (taught(from.up, from.name) || taught(patch.to === undefined ? from.up : patch.to, patch.name ?? from.name))) return false;
     const r = x.kind === "folder"
       ? updateFolder(memberId, x.id, { name: patch.name, ...(patch.to !== undefined ? { parent_id: patch.to } : {}) })
       : updateFile(memberId, x.id, { name: patch.name, ...(patch.to !== undefined ? { folder_id: patch.to } : {}) });
@@ -451,11 +453,19 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
       if (s?.do === "new_folder") {
         const to = where(s.to);
         if (to === undefined) return say("not done: no such destination folder.");
-        const there = [...items.values()].find((x) => x.kind === "folder" && x.up === to && fold(x.name) === fold(String(s.name ?? "").trim()) && (to !== null || x.owner === memberId));
-        if (there && !(there.row as FolderRow).whole) {
-          if (s.as) made.set(String(s.as).trim(), there.id);
-          done++;
-          return say(`folder "${there.name}" was there already — ${there.id}`);
+        // "Accounts/2026" is a place, not a name: each part in the one before,
+        // those that exist used as they are.
+        const parts = String(s.name ?? "").split("/").map((p) => p.trim()).filter(Boolean);
+        if (!parts.length) return say("not done: a folder needs a name.");
+        let at = to, fresh = false;
+        for (const part of parts) {
+          const there = [...items.values()].find((x) => x.kind === "folder" && x.up === at && fold(x.name) === fold(part) && (at !== null || x.owner === memberId) && !(x.row as FolderRow).whole);
+          if (there) { at = there.id; continue; }
+          const f = taught(at, part) ? null : createFolder(memberId, at, part);
+          if (!f) return say(`not done: no folder "${part}" can be made there.`);
+          items.set(f.id, { kind: "folder", id: f.id, name: f.name, up: at, owner: at ? items.get(at)!.owner : memberId, row: f });
+          batch.push({ did: "made", kind: "folder", id: f.id });
+          at = f.id; fresh = true;
         }
         const f = createFolder(memberId, to, String(s.name ?? ""));
         if (!f) return say("not done: a folder needs a name.");
@@ -566,7 +576,7 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
       if (!x) return say("not done: no item with that id is visible here.");
       if (s.do === "rename") {
         const before = x.name;
-        if (!act(x, { name: String(s.name ?? "") })) return say(`"${x.name}" not renamed: a name is missing, or it is the shared item itself, which only its owner renames.`);
+        if (!act(x, { name: String(s.name ?? "") })) return say(`"${x.name}" not renamed: a name is missing, or it is the shared item itself, which only its owner renames, or it is among a project's actions, which the member alone changes.`);
         done++;
         return say(`"${before}" renamed "${x.name}"`);
       }
@@ -577,8 +587,9 @@ async function arrange(memberId: string, provider: string, input: any, turn?: ob
         if (fresh.length && s.visible_to_others !== true) {
           return say(`"${x.name}" not moved: in that folder ${people(fresh)} would see it too. If the member asked for this very destination, do it again with visible_to_others: true; otherwise ask them.`);
         }
-        const before = x.name, had = x.owner;
-        if (!act(x, { to })) return say(`"${x.name}" not moved: a folder cannot go inside itself or into one that is kept whole, and what another member shares stays within what they share.`);
+        const before = x.name, had = x.owner, seen = audience(x.kind, x.id);
+        const name = String(s.name ?? "").trim() || undefined;
+        if (!act(x, { to, name })) return say(`"${x.name}" not moved: a folder cannot go inside itself or into one that is kept whole, what another member shares stays within what they share, and a project's actions are the member's alone to change.`);
         done++;
         return say(`"${before}" moved to ${to ? `"${items.get(to)!.name}"` : "the top of the library"}${x.name !== before ? `, as "${x.name}": its name was taken there` : ""}${had !== x.owner ? `; it now belongs to ${nameOf(x.owner)}, who shares that folder` : ""}${fresh.length ? `; ${people(fresh)} can now see it` : ""}`);
       }

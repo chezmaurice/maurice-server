@@ -208,8 +208,9 @@ export function audience(kind: Kind, id: string): string[] {
 
 /** Whether a place is where a project keeps its actions: programs, which run
  *  with the rights of whoever the project is (services/actions). They write
- *  them, and nobody they share the folder with. */
-function taught(up: string | null, name: string): boolean {
+ *  them — in the app or on the disk — and nobody they share the folder with,
+ *  nor Maurice when he arranges files (fileTools.ts, fileBatches.ts). */
+export function taught(up: string | null, name: string): boolean {
   for (let hops = 0; up && hops < 1000; hops++) {
     if (name.toLowerCase() === "actions" && db.query(`SELECT 1 FROM projects WHERE folder_id = ?`).get(up)) return true;
     const f = folderRow(up);
