@@ -1,6 +1,6 @@
 import db from "../../db";
 import { isParticipant } from "../conversations";
-import { resolveSubtree, readNoteBody, estimateTokens } from "./notes";
+import { getNote, resolveSubtree, readNoteBody, estimateTokens } from "./notes";
 import { readChapters, listChapters } from "./calibre";
 import { resolveFileItem, resolveFolderItem, fileText, fileBinary, withheldNote, type FileAttachment } from "./files";
 import { ficheText, resolveFicheItem } from "./fiches";
@@ -45,6 +45,13 @@ export interface SpecItemSnapshot {
   summary?: SummaryStatus;
   encrypted?: boolean;
   archivedWithheld?: number;
+  /** note, in a project: linked since the member last chose the project's
+   *  sources, and loaded with the rest (`followLinks`). */
+  arrived?: NoteRef[];
+  /** note, in a project: linked since then too, and left out for its weight. */
+  held?: NoteRef[];
+  /** note, in a project: its page in the member's garden. */
+  web_path?: string;
   // file/folder
   kind?: string; // file: its kind (text/img/pdf/file)
   na?: boolean; // file: binary (rides along as an attachment, weight 0)
@@ -52,6 +59,7 @@ export interface SpecItemSnapshot {
   binaryIds?: string[]; // file (self) or folder: frozen binary attachments
   resolved_at: string;
 }
+export interface NoteRef { id: string; title: string; weight: number }
 export interface SpecItem {
   type: "note" | "book" | "conversation" | "file" | "folder" | "fiche";
   id: string | number;
@@ -151,6 +159,40 @@ function freeze(memberId: string, it: any): SpecItem {
       fullWeight: r.fullWeight, summary: r.summary, resolved_at: at,
     },
   };
+}
+
+/** What notes linked since the member chose them may add to every message of a
+ *  project, per item, in tokens. One link to a hub can bring a whole garden:
+ *  past this they are named and left out until the member takes them. */
+export const ARRIVAL_BUDGET = 30_000;
+
+/** The notes of a project follow their links: each item's frozen set is
+ *  replaced by what it resolves to now. What the member chose stays whatever it
+ *  weighs, less what is no longer linked; a note linked since comes in by
+ *  itself, unless it sits under one they left out. A conversation's own context
+ *  is not concerned: there the frozen set holds until it is refreshed. */
+export function followLinks(memberId: string, items: SpecItem[]): SpecItem[] {
+  return items.map((it) => {
+    if (it.type !== "note") return it;
+    const chosen = new Set(it.snapshot?.slugs ?? []);
+    const now = freeze(memberId, it);
+    const slugs: string[] = [], arrived: NoteRef[] = [], held: NoteRef[] = [];
+    let weight = 0, room = ARRIVAL_BUDGET, encrypted = false;
+    for (const slug of now.snapshot.slugs ?? []) {
+      const note = getNote(memberId, slug);
+      if (!note) continue;
+      if (!chosen.has(slug)) {
+        const ref = { id: slug, title: note.title, weight: note.weight };
+        if (note.weight > room) { held.push(ref); continue; }
+        room -= note.weight;
+        arrived.push(ref);
+      }
+      slugs.push(slug);
+      weight += note.weight;
+      encrypted ||= note.isEncrypted;
+    }
+    return { ...it, snapshot: { ...now.snapshot, slugs, weight, count: slugs.length, encrypted, arrived, held, resolved_at: it.snapshot?.resolved_at ?? now.snapshot.resolved_at } };
+  });
 }
 
 export function getSpec(memberId: string, conversationId: string): ContextSpec {

@@ -20,7 +20,7 @@ import { resolveBookItem } from "./composer/weights";
 import { type FileAttachment } from "./composer/files";
 import { getConversationMaurice, resolveMauriceContext, resolveMauriceAttachments } from "./maurices";
 import { tellAdmins } from "./providerAlert";
-import { projectForTurn, projectPromptSection, resolveProjectAttachments, resolveProjectContext } from "./projects";
+import { projectForTurn, projectNotesSection, projectPromptSection, resolveProjectAttachments, resolveProjectContext } from "./projects";
 import { briefsForPrompt, memberLocale } from "./domainBriefs";
 import { domainBriefTool, isDomainBriefTool, runDomainBriefTool } from "./domainTools";
 import { documentTools, documentsNote, handAuthors, isDocumentTool, listDocuments, runDocumentTool } from "./conversationDocuments";
@@ -1960,6 +1960,7 @@ function trackedBooks(
             `\n\n## Loaded context\nThe following material has been loaded into this conversation${maurice ? ` (some baked into ${maurice.name})` : ""}. Treat it as authoritative background and draw on it when relevant.\n\n${block}`;
         }
       }
+      if (project) systemPrompt += projectNotesSection(memberId, project);
       // The table moved since Maurice last replied here: said, because the
       // thread the model reads shows no trace of it — its own earlier "I have
       // nothing on this" would otherwise stand (the room's events are lines

@@ -6,8 +6,10 @@ import { IN_IT, peopleOf, takeOut, type ProjectPerson } from "./projectMembers";
 import { defangMarkers } from "./thirdParty";
 import { developingUntil, nameFor, waits, wordsFor } from "./projectVersions";
 import { getUser, guestCanReach } from "./users";
-import { budgetOf, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
+import { budgetOf, followLinks, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
+import { getNote, invalidateNotes } from "./composer/notes";
+import { noteWebPath } from "./gardens";
 
 // A project: something the member is working towards (25 December 2026) — a
 // name, the result they want, instructions for Maurice and documents every
@@ -112,8 +114,12 @@ const oneLine = (s: string) => defangMarkers(s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp
 
 function toProject(row: ProjectRow, memberId: string): Project {
   // The documents its owner joined to it are their own, and not in its folder.
-  const mine = row.member_id === memberId, { items } = mine ? parseSpec(row.context_json) : { items: [] };
-  const owner = { id: row.member_id, name: getUser(row.member_id)?.display_name ?? "?" };
+  const mine = row.member_id === memberId, items = mine ? followLinks(memberId, parseSpec(row.context_json).items) : [];
+  const theirs = getUser(row.member_id), owner = { id: row.member_id, name: theirs?.display_name ?? "?" };
+  for (const it of items) {
+    const note = it.type === "note" && getNote(memberId, String(it.id));
+    if (note && theirs) it.snapshot = { ...it.snapshot, web_path: noteWebPath(theirs.username, note) };
+  }
   const people = peopleOf(row.id).filter((x) => mine || (x.state === "in" && guestCanReach(memberId, x.id)));
   const folder = projectFolder(row.member_id, row.folder_id);
   const { goal, instructions } = mine ? row : wordsFor(row.id, memberId);
@@ -270,7 +276,10 @@ export function projectForTurn(memberId: string, conversationId: string): Projec
   const row = db.query(
     `${seenBy()} AND p.state IN ('active', 'done') AND p.id IN (SELECT project_id FROM project_conversations WHERE conversation_id = ?1 AND member_id = ?2)`,
   ).get(conversationId, memberId) as ProjectRow | null;
-  return row ? toProject(row, memberId) : null;
+  if (!row) return null;
+  // A note linked a moment ago is in the very next answer.
+  if (row.member_id === memberId && parseSpec(row.context_json).items.some((it) => it.type === "note")) invalidateNotes(memberId);
+  return toProject(row, memberId);
 }
 
 /** The member's other projects whose actions are not kept to their own conversations, the oldest first. */
@@ -297,7 +306,26 @@ export function projectPromptSection(p: Project, may: (authorId: string) => bool
   return parts.join("\n\n");
 }
 
-export const resolveProjectContext = (memberId: string, p: Project) =>
-  resolveSpecToText(memberId, { items: p.context, resolved_at: "" });
-export const resolveProjectAttachments = (memberId: string, p: Project) =>
-  resolveSpecAttachments(memberId, { items: p.context, resolved_at: "" });
+/** Where each of the project's notes is, for Maurice to change the right one:
+ *  the text loaded in the turn says what a note holds, not which it is. */
+export function projectNotesSection(memberId: string, p: Project): string {
+  const line = (slug: string) => {
+    const n = getNote(memberId, slug);
+    return n && `- ${oneLine(n.title)} — id "${slug}", locale "${n.locale}"`;
+  };
+  const list = (slugs: string[]) => [...new Set(slugs)].map(line).filter(Boolean).join("\n");
+  const notes = p.context.filter((it) => it.type === "note");
+  const loaded = new Set(notes.flatMap((it) => it.snapshot.slugs ?? []));
+  const held = notes.flatMap((it) => (it.snapshot.held ?? []).map((n) => n.id)).filter((id) => !loaded.has(id));
+  if (!loaded.size) return "";
+  return `\n\n## The project's notes\nThese notes of the member's are the project's sources. Their text, as it is now, is loaded above:\n${list([...loaded])}\n` +
+    `They live in the member's garden: the member edits them too, and earlier versions are kept. ` +
+    `When the member asks you to add, change or tick off something that belongs in one of them, change that note, with this id and locale, rather than writing a new one or looking for it elsewhere: read it again first, since writing its body replaces it whole. ` +
+    `If you write a new note for the project, link it from one of these ([[its-id]]): it then becomes a source of the project too.` +
+    (held.length ? `\nLinked from them but too long to load by themselves; read one when the question calls for it:\n${list(held)}` : "");
+}
+
+export const resolveProjectContext = (memberId: string, p: Project, may?: (authorId: string) => boolean) =>
+  resolveSpecToText(memberId, { items: p.context, resolved_at: "" }, may);
+export const resolveProjectAttachments = (memberId: string, p: Project, may?: (authorId: string) => boolean) =>
+  resolveSpecAttachments(memberId, { items: p.context, resolved_at: "" }, may);

@@ -205,7 +205,7 @@ function noteMtime(ownerUsername: string, note: NoteMeta): string | null {
   return null;
 }
 
-function noteWebPath(ownerUsername: string, note: NoteMeta): string {
+export function noteWebPath(ownerUsername: string, note: Pick<NoteMeta, "locale" | "slug">): string {
   const prefix = note.locale === "en" ? "" : `/${note.locale}`;
   return `/g/${ownerUsername}${prefix}/notes/${note.slug}`;
 }
