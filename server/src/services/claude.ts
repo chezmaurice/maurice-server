@@ -42,6 +42,7 @@ import { resolveModelId, getModel } from "./models";
 import { resolveUsableModel, getEverydayModel } from "./modelAccess";
 import { ollamaTurn, OLLAMA_NUM_CTX, type OllamaToolCall } from "./ollama";
 import { openaiTurn, PROMPT_CACHE_KEY_PROVIDERS, type OpenAIToolCall } from "./openaiChat";
+import { trashing } from "./noteTrash";
 import { everydayNoteInput, noteCallInput, notesChosenHere, resolveFamilies, toolInFamilies, canUseExperimental, isExperimentalTool, roomToolAllowed, roomChoice, isServerOnlyTool, corpusToolAllowed, notesToolAllowed, notesExplicit, selectedFamilies, familyTitles } from "./toolFamilies";
 import { t, userLocale } from "./i18n";
 import { newUsage, priceUsage, hasUsage, type TurnUsage } from "./pricing";
@@ -844,7 +845,12 @@ export async function executeTool(
         const note = name === "garden__create_note" || name === "garden__update_note"
           ? everydayNoteInput(name, input, notesChosenHere(ctx.conversationId))
           : { input, withheld: false };
-        const r = await mcp.callTool(name, noteCallInput(name, note.input || {}, countParticipants(ctx.conversationId) === 1), waiting);
+        const call = () => mcp.callTool(name, noteCallInput(name, note.input || {}, countParticipants(ctx.conversationId) === 1), waiting);
+        // What Maurice deletes for the member waits in their trash like the
+        // rest (services/noteTrash.ts).
+        const r = name === "garden__delete_note" && ctx.memberId
+          ? await trashing(ctx.memberId, String(input?.id ?? ""), String(input?.locale ?? "en"), call, (d) => !d.isError && !d.text.startsWith("Error"))
+          : await call();
         if (note.withheld && !r.isError) {
           r.text += "\n\n(The note's visibility was left as it was: making a note public, or changing its flags, is done by the member in the app, or in a conversation where they turned the notes tools on.)";
         }

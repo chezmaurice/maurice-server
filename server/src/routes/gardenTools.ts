@@ -32,6 +32,8 @@ import {
 } from "../services/gardenTools";
 
 import { dropShares } from "../services/gardens";
+import { trashing } from "../services/noteTrash";
+import { unindexGardenPath } from "../../data-api/services/gardenIndex";
 import { invalidateNotes } from "../services/composer/notes";
 
 const tools = new Hono();
@@ -85,7 +87,13 @@ tools.post("/delete-note", async (c) => {
   const p = await urlPath(c);
   if (p === null) return c.json({ error: "path required" }, 400);
   try {
-    const result = deleteNote(garden, p);
+    const file = resolveContentFile(garden, p)?.filePath, me = c.get("userId") as string;
+    const at = file ? path.relative(path.resolve(garden.root), file).split(path.sep) : [];
+    const remove = () => deleteNote(garden, p);
+    const result = at.length === 3 && at[0] === "notes"
+      ? await trashing(me, path.basename(at[2]!, path.extname(at[2]!)), at[1]!, remove, (r) => !!r)
+      : remove();
+    if (result && file) unindexGardenPath(me, file);
     if (!result) return c.json({ error: "Not a notes page" }, 404);
     dropShares(c.get("userId"), result.deleted);
     invalidateNotes(c.get("userId"));

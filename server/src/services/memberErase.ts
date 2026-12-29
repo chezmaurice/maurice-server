@@ -108,6 +108,7 @@ const OWNED: [table: string, column: string][] = [
   ["library_shares", "member_id"],
   ["note_shares", "owner_id"],
   ["note_shares", "member_id"],
+  ["note_trash", "member_id"],
   ["domain_briefs", "member_id"],
   ["life_facts", "member_id"],
   ["mail_accounts", "member_id"],

@@ -108,6 +108,7 @@ const TABLES: [table: string, column: string, secret?: string[]][] = [
   ["contact_cards", "member_id"],
   ["calibre_libraries", "account_id"],
   ["note_shares", "owner_id"],
+  ["note_trash", "member_id"],
   ["library_shares", "owner_id"],
   ["blocks", "member_id"],
   ["reports", "reporter_member_id"],

@@ -217,3 +217,74 @@ describe("a note deleted in the app", () => {
     expect((await app(BEN).request(`/note/${ADA}/${n.id}`)).status).toBe(200);
   });
 });
+
+describe("the trash", () => {
+  const call = (as: string, method: string, url: string) => app(as).request(url, { method });
+  const make = async (title: string, more = {}) => (await (await post(ADA, { title, text: "Un.", ...more })).json() as any).note as { id: string; locale: string };
+  const file = (n: { id: string; locale: string }) => path.join(GARDENS, ADA, "notes", n.locale, `${n.id}.md`);
+  const del = (n: { id: string }) => call(ADA, "DELETE", `/note/${ADA}/${n.id}`);
+  const list = async (as = ADA) => (await (await call(as, "GET", "/trash")).json() as any).notes as any[];
+  const count = async () => (await (await call(ADA, "GET", "/")).json() as any).trash;
+
+  test("a deleted note waits there, and comes back whole, for those who were reading it", async () => {
+    await call(ADA, "DELETE", "/trash");
+    const n = await make("Revenir", { with: [BEN], can_write: true });
+    const before = fs.readFileSync(file(n), "utf8");
+    const frag = path.join(path.dirname(file(n)), n.id, "_fragments", "001.frag"), pic = path.join(GARDENS, ADA, "images", "notes", `${n.id}.png`);
+    for (const [f, data] of [[frag, Buffer.from("bout")], [pic, Buffer.from([0, 255, 137, 10])]] as const) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); }
+    await del(n);
+    fs.rmSync(path.join(path.dirname(file(n)), n.id), { recursive: true }); fs.rmSync(pic);
+    expect(await list()).toMatchObject([{ title: "Revenir", days_left: 30, shared: true }]);
+    expect(await count()).toBe(1);
+    expect((await call(BEN, "GET", `/note/${ADA}/${n.id}`)).status).toBe(404);
+    const back = await call(ADA, "POST", `/trash/${(await list())[0].id}/restore`);
+    expect((await back.json() as any).note.slug).toBe(n.id);
+    expect(fs.readFileSync(file(n), "utf8")).toBe(before);
+    expect(fs.readFileSync(frag, "utf8")).toBe("bout");
+    expect([...fs.readFileSync(pic)]).toEqual([0, 255, 137, 10]);
+    expect((await (await call(BEN, "GET", `/note/${ADA}/${n.id}`)).json() as any).can_write).toBe(true);
+    expect(await count()).toBe(0);
+  });
+
+  test("its name taken since: it comes back beside, and the new note's readers do not change", async () => {
+    const old = await make("Doublon", { with: [BEN] });
+    await del(old);
+    const fresh = await make("Doublon");
+    expect(fresh.id).toBe(old.id);
+    const { note } = await (await call(ADA, "POST", `/trash/${(await list())[0].id}/restore`)).json() as any;
+    expect(note.slug).toBe(`${old.id}-2`);
+    expect((await call(BEN, "GET", `/note/${ADA}/${fresh.id}`)).status).toBe(404);
+    expect((await call(BEN, "GET", `/note/${ADA}/${note.slug}`)).status).toBe(200);
+  });
+
+  test("it is its owner's alone", async () => {
+    const n = await make("Secret", { with: [BEN], can_write: true });
+    await del(n);
+    const id = (await list())[0].id;
+    expect(await list(BEN)).toEqual([]);
+    expect((await call(BEN, "POST", `/trash/${id}/restore`)).status).toBe(404);
+    expect((await call(BEN, "DELETE", `/trash/${id}`)).status).toBe(404);
+    await call(BEN, "DELETE", "/trash");
+    expect((await call(GUEST, "GET", "/trash")).status).toBe(403);
+    expect((await list()).some((t) => t.id === id)).toBe(true);
+    expect((await call(ADA, "DELETE", `/trash/${id}`)).status).toBe(200);
+    expect((await list()).some((t) => t.id === id)).toBe(false);
+  });
+
+  test("a deletion that fails leaves nothing in it", async () => {
+    const n = await make("Reste"), had = (await list()).length;
+    down = true;
+    try { await del(n); } finally { down = false; }
+    expect((await list()).length).toBe(had);
+  });
+
+  test("thirty days, then gone", async () => {
+    await del(await make("Vieille"));
+    const id = (await list())[0].id;
+    db.run(`UPDATE note_trash SET deleted_at = datetime('now', '-29 days') WHERE id = ?`, [id]);
+    expect((await list()).find((t) => t.id === id).days_left).toBe(1);
+    db.run(`UPDATE note_trash SET deleted_at = datetime('now', '-30 days') WHERE id = ?`, [id]);
+    expect((await list()).some((t) => t.id === id)).toBe(false);
+    expect(db.query(`SELECT 1 FROM note_trash WHERE id = ?`).get(id)).toBeNull();
+  });
+});

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUser, listUsers, isGuest } from "../services/users";
 import { getNote } from "../services/composer/notes";
+import { emptyNoteTrash, restoreNote, trashCount, trashedNotes, TRASH_DAYS } from "../services/noteTrash";
 import { changeNote, keepNote, readNote, removeNote, type NoteText } from "../services/noteKeeper";
 import {
   gardensFor,
@@ -23,6 +24,9 @@ import {
 //   PATCH  /api/v1/gardens/:id                     → set its web theme (any gardener)
 //   POST   /api/v1/gardens/notes                   → 201 { note }: a note written by hand, in my own garden,
 //                                                    { title?, text, with?: [member ids], can_write? } — shared from the start
+//   GET    /api/v1/gardens/trash                    → { days, notes }: what the member deleted, kept thirty days
+//   POST   /api/v1/gardens/trash/:id/restore        → { note }: back, for those who were reading it
+//   DELETE /api/v1/gardens/trash[/:id]              for good: all of it, or one
 //   DELETE /api/v1/gardens/note/:owner/:slug        its owner only: the note, its audience, the index lines to it
 //   GET    /api/v1/gardens/note/:owner/:slug        → { note, can_write, is_owner, members }: for its audience
 //   PUT    /api/v1/gardens/note/:owner/:slug        { title, text, base } → { note }: its owner, or someone who may
@@ -40,11 +44,38 @@ gardens.get("/", (c) => {
   // Guests have no garden — the section simply doesn't exist for them.
   if (isGuest(memberId)) return c.json({ gardens: [] });
   // `can_write`: this server takes a note written by hand (POST /notes).
-  return c.json({ gardens: gardensFor(memberId), can_write: true });
+  // `trash`: it keeps what is deleted, and holds that many.
+  return c.json({ gardens: gardensFor(memberId), can_write: true, trash: trashCount(memberId) });
 });
 
 /** Longer than any note written by hand; short of what would stall the index. */
 const NOTE_MAX = 200_000;
+
+gardens.get("/trash", (c) => {
+  const memberId = c.get("userId") as string;
+  if (isGuest(memberId)) return c.json({ error: "Forbidden" }, 403);
+  return c.json({ days: TRASH_DAYS, notes: trashedNotes(memberId) });
+});
+
+gardens.post("/trash/:id/restore", (c) => {
+  const memberId = c.get("userId") as string;
+  if (isGuest(memberId)) return c.json({ error: "Forbidden" }, 403);
+  try {
+    const note = restoreNote(memberId, c.req.param("id"));
+    return note ? c.json({ ok: true, note }) : c.json({ error: "Note not found" }, 404);
+  } catch (err) {
+    console.error("[notes] a note could not be restored:", (err as Error).message);
+    return c.json({ error: "write_failed" }, 502);
+  }
+});
+
+gardens.delete("/trash/:id", (c) =>
+  emptyNoteTrash(c.get("userId") as string, c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: "Note not found" }, 404));
+
+gardens.delete("/trash", (c) => {
+  emptyNoteTrash(c.get("userId") as string);
+  return c.json({ ok: true });
+});
 
 gardens.post("/notes", async (c) => {
   const memberId = c.get("userId") as string;

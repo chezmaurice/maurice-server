@@ -12,6 +12,7 @@ import { getNote, invalidateNotes } from "./composer/notes";
 import { gardensRoot } from "./gardensRoot";
 import { getUser } from "./users";
 import { dropShares } from "./gardens";
+import { trashing } from "./noteTrash";
 import { forgetNoteLinks } from "./gardenTools";
 import { gardenFor } from "../../data-api/services/gardenFiche";
 import { staysInside } from "../../lib/pathInside";
@@ -167,13 +168,14 @@ export function setNoteRemover(fn: Remover | null): void {
   remover = fn ?? removeViaGardenTool;
 }
 
-/** Deletes a note, and with it its audience and the index lines that led to it. */
+/** Deletes a note, and with it its audience and the index lines that led to it.
+ *  It waits in the trash (noteTrash.ts). */
 export async function removeNote(ownerId: string, slug: string): Promise<"ok" | "gone" | "write_failed"> {
   return inTurn(ownerId, slug, async () => {
     const now = readNote(ownerId, slug);
     if (!now) return "gone";
     try {
-      const done = await remover(ownerId, { id: slug, locale: now.locale });
+      const done = await trashing(ownerId, slug, now.locale, () => remover(ownerId, { id: slug, locale: now.locale }), (r) => r.ok);
       if (!done.ok) throw new Error(done.error);
     } catch (err) {
       console.error("[notes] a note could not be deleted:", (err as Error)?.message);
