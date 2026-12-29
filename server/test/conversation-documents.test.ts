@@ -34,7 +34,7 @@ const { setRoomPublisher } = await import("../src/services/roomBus");
 const docs = await import("../src/services/conversationDocuments");
 const { parseDocument, fileName } = await import("../src/services/documentExport");
 const routes = (await import("../src/routes/conversationDocuments")).default;
-const { setDocumentKeeper } = await import("../src/routes/conversationDocuments");
+const { setNoteKeeper } = await import("../src/services/noteKeeper");
 const conversationRoutes = (await import("../src/routes/conversations")).default;
 
 const ANNA = "cd-anna";
@@ -88,13 +88,13 @@ beforeEach(() => {
   told.length = 0;
   spy.script.length = 0;
   spy.handed.length = 0;
-  setDocumentKeeper(null);
+  setNoteKeeper(null);
 });
 
 afterAll(() => {
   globalThis.fetch = realFetch;
   setRoomPublisher(() => {});
-  setDocumentKeeper(null);
+  setNoteKeeper(null);
   _resetProviderPlugins();
   delete (globalThis as any).__docSpy;
   fs.rmSync(dir, { recursive: true, force: true });
@@ -412,7 +412,7 @@ test("anyone in the conversation keeps a copy in their own notes, under the next
   const made = docs.createDocument(id, ANNA, { title: "Lettre à l'école", content: "Madame," }, "maurice");
   const docId = made.ok ? made.value.id : "";
   const written: Array<{ memberId: string; id: string; title: string; locale: string; body: string }> = [];
-  setDocumentKeeper(async (memberId, note) => {
+  setNoteKeeper(async (memberId, note) => {
     if (written.some((w) => w.memberId === memberId && w.id === note.id)) return { ok: false, exists: true, error: "already exists" };
     written.push({ memberId, ...note });
     return { ok: true };
@@ -425,7 +425,7 @@ test("anyone in the conversation keeps a copy in their own notes, under the next
   expect(written.map((w) => [w.memberId, w.id, w.body])).toEqual([[BEN, "lettre-a-l-ecole", "Madame,"], [BEN, "lettre-a-l-ecole-2", "Madame,"]]);
   expect(docs.getDocument(id, docId)!.version).toBe(1);
   // The garden tool failing is said, not hidden.
-  setDocumentKeeper(async () => ({ ok: false, error: "gateway down" }));
+  setNoteKeeper(async () => ({ ok: false, error: "gateway down" }));
   expect((await call(BEN, "POST", `/${id}/documents/${docId}/keep`)).status).toBe(502);
 });
 

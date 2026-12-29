@@ -1,0 +1,91 @@
+/** A note written by hand in the app: in one's own garden, shared from the start or with nobody. */
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Hono } from "hono";
+
+process.env.MAURICE_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "maurice-note-hand-"));
+const GARDENS = fs.mkdtempSync(path.join(os.tmpdir(), "maurice-note-hand-gardens-"));
+const before = process.env.MAURICE_GARDENS_DIR;
+process.env.MAURICE_GARDENS_DIR = GARDENS;
+
+const db = (await import("../src/db")).default;
+const { sharesFor, addShare } = await import("../src/services/gardens");
+const { invalidateNotes } = await import("../src/services/composer/notes");
+const { setNoteKeeper } = await import("../src/services/noteKeeper");
+const routes = (await import("../src/routes/gardens")).default;
+
+const ADA = "nbh-ada", BEN = "nbh-ben", GUEST = "nbh-guest";
+let written = 0;
+const app = (as: string) => new Hono<any>().use("*", async (c, next) => { c.set("userId", as); await next(); }).route("/", routes);
+const post = (as: string, body: unknown) => app(as).request("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+beforeAll(() => {
+  for (const [id, role] of [[ADA, "standard"], [BEN, "standard"], [GUEST, "guest"]]) db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, ?)`, [id, id, id, role]);
+});
+beforeEach(() => {
+  written = 0;
+  // What the garden tool does, without its gateway.
+  setNoteKeeper(async (member, n) => {
+    const file = path.join(GARDENS, member, "notes", n.locale, `${n.id}.md`);
+    if (fs.existsSync(file)) return { ok: false, exists: true };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `---\ntitle: ${n.title}\n---\n\n${n.body}\n`);
+    written++;
+    return { ok: true };
+  });
+});
+afterAll(() => {
+  setNoteKeeper(null);
+  for (const id of [ADA, BEN, GUEST]) { db.run(`DELETE FROM note_shares WHERE owner_id = ?`, [id]); db.run(`DELETE FROM users WHERE id = ?`, [id]); }
+  if (before === undefined) delete process.env.MAURICE_GARDENS_DIR; else process.env.MAURICE_GARDENS_DIR = before;
+  invalidateNotes();
+});
+
+describe("a note written by hand", () => {
+  test("with nobody: it is among one's own notes at once", async () => {
+    const r = await post(ADA, { title: "Été à la mer", text: "Prendre le train." });
+    expect(r.status).toBe(201);
+    const { note } = await r.json() as any;
+    expect(note.id).toBe("ete-a-la-mer");
+    expect(sharesFor(ADA, note.id)).toEqual([]);
+    const list = await (await app(ADA).request("/")).json() as any;
+    expect(list.can_write).toBe(true);
+    expect(list.gardens[0].notes.map((n: any) => n.slug)).toContain("ete-a-la-mer");
+  });
+
+  test("in a shared set: the other sees it, in the same set", async () => {
+    const { note } = await (await post(ADA, { title: "Films", text: "", with: [BEN, ADA] })).json() as any;
+    expect(sharesFor(ADA, note.id)).toEqual([BEN]);
+    const list = await (await app(BEN).request("/")).json() as any;
+    expect(list.gardens.find((g: any) => !g.mine).notes.map((n: any) => n.slug)).toContain(note.id);
+  });
+
+  test("no title: the first line is one; a taken name gets the next", async () => {
+    const a = await (await post(ADA, { text: "# Pain\nFarine, eau." })).json() as any;
+    const b = await (await post(ADA, { title: "Pain", text: "Autre." })).json() as any;
+    expect([a.note.title, a.note.id, b.note.id]).toEqual(["Pain", "pain", "pain-2"]);
+  });
+
+  test("an audience left behind by an older note of that name is not taken over", async () => {
+    addShare(ADA, "secret", BEN);
+    const { note } = await (await post(ADA, { title: "Secret", text: "x" })).json() as any;
+    expect(note.id).toBe("secret");
+    expect(sharesFor(ADA, "secret")).toEqual([]);
+  });
+
+  test("refused before anything is written: empty, unknown person, guest", async () => {
+    expect((await post(ADA, { title: " ", text: "" })).status).toBe(400);
+    expect((await post(ADA, { title: "A", text: "a", with: [BEN, "nobody"] })).status).toBe(400);
+    expect((await post(ADA, { title: "A", text: "a", with: [GUEST] })).status).toBe(400);
+    expect((await post(GUEST, { title: "A", text: "a" })).status).toBe(403);
+    expect(written).toBe(0);
+  });
+
+  test("the garden tool is down: said, and nothing shared", async () => {
+    setNoteKeeper(async () => ({ ok: false, error: "gateway down" }));
+    expect((await post(ADA, { title: "Perdue", text: "x", with: [BEN] })).status).toBe(502);
+    expect(sharesFor(ADA, "perdue")).toEqual([]);
+  });
+});

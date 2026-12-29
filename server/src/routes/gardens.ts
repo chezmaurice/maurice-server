@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { getUser, listUsers, isGuest } from "../services/users";
 import { getNote } from "../services/composer/notes";
+import { keepNote } from "../services/noteKeeper";
 import {
   gardensFor,
   gardenFor,
@@ -8,6 +9,7 @@ import {
   sharesFor,
   tendsNote,
   addShare,
+  dropShares,
   removeSelf,
   removeShare,
 } from "../services/gardens";
@@ -16,6 +18,8 @@ import {
 //
 //   GET    /api/v1/gardens                         → every garden I belong to
 //   PATCH  /api/v1/gardens/:id                     → set its web theme (any gardener)
+//   POST   /api/v1/gardens/notes                   → 201 { note }: a note written by hand, in my own garden,
+//                                                    { title?, text, with?: [member ids] } — shared from the start
 //   GET    /api/v1/gardens/note/:owner/:slug/access → who tends a note
 //   POST   /api/v1/gardens/note/:owner/:slug/share  → share wider (any tender)
 //   POST   /api/v1/gardens/note/:owner/:slug/leave  → remove yourself — never others
@@ -28,7 +32,34 @@ gardens.get("/", (c) => {
   const memberId = c.get("userId") as string;
   // Guests have no garden — the section simply doesn't exist for them.
   if (isGuest(memberId)) return c.json({ gardens: [] });
-  return c.json({ gardens: gardensFor(memberId) });
+  // `can_write`: this server takes a note written by hand (POST /notes).
+  return c.json({ gardens: gardensFor(memberId), can_write: true });
+});
+
+/** Longer than any note written by hand; short of what would stall the index. */
+const NOTE_MAX = 200_000;
+
+gardens.post("/notes", async (c) => {
+  const memberId = c.get("userId") as string;
+  if (isGuest(memberId)) return c.json({ error: "Forbidden" }, 403);
+  const body = (await c.req.json().catch(() => null)) as { title?: unknown; text?: unknown; with?: unknown } | null;
+  const text = typeof body?.text === "string" ? body.text.trim() : "";
+  // No title given: the first line of the text is one.
+  const title = ((typeof body?.title === "string" && body.title.trim()) || (text.split("\n")[0] ?? "").replace(/^#+\s*/, "")).replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!title) return c.json({ error: "empty" }, 400);
+  if (text.length > NOTE_MAX) return c.json({ error: "too_long", max: NOTE_MAX }, 413);
+  // Everyone is checked before anything is written: a note is never left
+  // shared with half of the people it was meant for.
+  const wanted = body?.with ?? [];
+  if (!Array.isArray(wanted) || !wanted.every((id) => typeof id === "string")) return c.json({ error: "Bad members" }, 400);
+  const others = [...new Set(wanted as string[])].filter((id) => id !== memberId);
+  if (others.some((id) => { const u = getUser(id); return !u || u.role === "guest"; })) return c.json({ error: "Unknown member" }, 400);
+  const note = await keepNote(memberId, title, text);
+  if (!note) return c.json({ error: "write_failed" }, 502);
+  // A note of that name may have left its audience behind.
+  dropShares(memberId, note.id);
+  for (const id of others) addShare(memberId, note.id, id);
+  return c.json({ note: { ...note, owner_id: memberId } }, 201);
 });
 
 gardens.patch("/:id", async (c) => {

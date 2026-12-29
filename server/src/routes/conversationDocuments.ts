@@ -32,7 +32,7 @@ import { requireAuth } from "../middleware/auth";
 import { getConversation } from "../services/conversations";
 import { providerInfo } from "../services/aiConsent";
 import { providerBarringHandWriting } from "../services/claude";
-import { memberLocale } from "../services/domainBriefs";
+import { keepNote } from "../services/noteKeeper";
 import {
   createDocument, deleteDocument, getDocument, getVersion, listDocuments, listVersions,
   releaseEditing, restoreVersion, saveDocument, takeEditing,
@@ -191,52 +191,15 @@ documents.get("/:id/documents/:doc/export", async (c) => {
 
 // ── A copy in one's own notes ───────────────────────────────────
 //
-// Through the garden tool, as the member: it is what writes a note, commits it
-// and has it indexed. The note is the document as it reads now; it does not
-// follow the document afterwards.
-
-type Keeper = (memberId: string, note: { id: string; title: string; locale: string; body: string }) => Promise<{ ok: boolean; exists?: boolean; error?: string }>;
-
-async function viaGardenTool(memberId: string, note: { id: string; title: string; locale: string; body: string }) {
-  const { McpSession } = await import("../services/mcpClient");
-  const session = await McpSession.open(memberId);
-  const { text, isError } = await session.callTool("garden__create_note", note);
-  if (!isError && !text.startsWith("Error")) return { ok: true };
-  return { ok: false, exists: /already exists/i.test(text), error: text };
-}
-
-let keeper: Keeper = viaGardenTool;
-/** Tests replace the garden tool. */
-export function setDocumentKeeper(fn: Keeper | null): void {
-  keeper = fn ?? viaGardenTool;
-}
-
-const slug = (title: string) =>
-  title.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "document";
+// The note is the document as it reads now; it does not follow the document
+// afterwards.
 
 documents.post("/:id/documents/:doc/keep", async (c) => {
   const convo = mine(c);
   const doc = convo && getDocument(convo.id, c.req.param("doc"));
   if (!doc) return c.json({ error: "Not found" }, 404);
-  const memberId = c.get("userId") as string;
-  const locale = memberLocale(memberId) === "fr" ? "fr" : "en";
-  const base = slug(doc.title);
-  try {
-    // A note of that name may be there already — an earlier copy: the next free name.
-    for (let n = 1; n <= 20; n++) {
-      const id = n === 1 ? base : `${base}-${n}`;
-      const kept = await keeper(memberId, { id, title: doc.title || "Document", locale, body: doc.content });
-      if (kept.ok) return c.json({ note: { id, locale, title: doc.title || "Document" } }, 201);
-      if (!kept.exists) {
-        console.error(`[documents] keeping ${doc.id} in notes failed:`, kept.error);
-        return c.json({ error: "keep_failed" }, 502);
-      }
-    }
-    return c.json({ error: "keep_failed" }, 502);
-  } catch (err) {
-    console.error(`[documents] keeping ${doc.id} in notes failed:`, (err as Error)?.message);
-    return c.json({ error: "keep_failed" }, 502);
-  }
+  const note = await keepNote(c.get("userId") as string, doc.title || "Document", doc.content, "document");
+  return note ? c.json({ note }, 201) : c.json({ error: "keep_failed" }, 502);
 });
 
 export default documents;
