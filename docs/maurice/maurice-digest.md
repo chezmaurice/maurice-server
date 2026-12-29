@@ -25,11 +25,11 @@ covers:
   maurice-domains: '2026-11-27'
   maurice-files: '2026-12-27'
   maurice-households-rooms: '2026-12-22'
-  maurice-knowledge: '2026-12-17'
+  maurice-knowledge: '2026-12-30'
   maurice-personas-hats: '2026-09-19'
   maurice-server: '2026-12-27'
   maurice-shared-gardens: '2026-11-29'
-  maurice-tools: '2026-12-14'
+  maurice-tools: '2026-12-30'
   maurice-web-garden: '2026-12-23'
 ---
 
