@@ -89,8 +89,8 @@ function theirs(c: any): { ownerId: string; slug: string; note: NoteText } | Res
   if (isGuest(memberId) || !tendsNote(ownerId, slug, memberId)) return c.json({ error: "Note not found" }, 404);
   const note = readNote(ownerId, slug);
   if (!note) return c.json({ error: "Note not found" }, 404);
-  // Its password is the owner's to give: the web page asks for it.
-  if (note.encrypted && memberId !== ownerId) return c.json({ error: "encrypted" }, 403);
+  // Behind a password, for its owner too: the web page is what asks for it.
+  if (note.encrypted) return c.json({ error: "encrypted" }, 403);
   return { ownerId, slug, note };
 }
 

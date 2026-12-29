@@ -159,13 +159,16 @@ describe("a note opened and changed in the app", () => {
     expect(lost.note).toEqual(now);
   });
 
-  test("an encrypted note opens for its owner alone", async () => {
+  test("a note behind a password is opened by the web page, which asks for it", async () => {
     const id = await make("Coffre", { with: [BEN], can_write: true });
     const file = path.join(GARDENS, ADA, "notes", (await get(ADA, id)).body.note.locale, `${id}.md`);
     fs.writeFileSync(file, "---\ntitle: Coffre\nflags: [encrypted]\n---\n\nSecret.\n");
     invalidateNotes(ADA);
-    expect((await get(BEN, id)).status).toBe(403);
-    expect((await put(BEN, id, { title: "x", text: "x", base: "x" })).status).toBe(403);
-    expect((await get(ADA, id)).body.note.text).toBe("Secret.");
+    for (const who of [ADA, BEN]) {
+      const seen = await get(who, id);
+      expect(seen.status).toBe(403);
+      expect(JSON.stringify(seen.body)).not.toContain("Secret");
+      expect((await put(who, id, { title: "x", text: "x", base: "x" })).status).toBe(403);
+    }
   });
 });
