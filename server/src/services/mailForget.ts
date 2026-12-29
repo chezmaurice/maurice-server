@@ -239,12 +239,28 @@ export function pruneGarden(garden: GardenRef, locale: string, gone: Set<string>
 
 const HISTORY_SCRIPT = path.resolve(import.meta.dir, "../../scripts/garden_prune_history.py");
 
+/** The history cannot be rewritten now. Said before anything is forgotten. */
+export class HistoryBlocked extends Error {}
+
+const repoRoot = (garden: GardenRef): string | null => {
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: garden.root, encoding: "utf8" });
+  return top.status === 0 ? top.stdout.trim() : null;
+};
+
+/** Why the history cannot be rewritten now, or null when it can. */
+export function historyBlocked(garden: GardenRef): string | null {
+  const root = repoRoot(garden);
+  if (!root) return "the notes are not a git repository";
+  const status = spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" });
+  if (status.status !== 0) return "the state of the notes could not be read";
+  return status.stdout.trim() ? "the notes have uncommitted changes" : null;
+}
+
 /** Prune every past version (step 3). Returns null when done, else why not. */
 export function pruneHistory(garden: GardenRef, gone: Set<string>): string | null {
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: garden.root, encoding: "utf8" });
-  if (top.status !== 0) return "the notes are not a git repository";
-  const root = top.stdout.trim();
-  if (spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).stdout.trim()) return "the notes have uncommitted changes";
+  const blocked = historyBlocked(garden);
+  if (blocked) return blocked;
+  const root = repoRoot(garden)!;
   const idsFile = path.join(root, ".git", "forgotten-mail-ids");
   fs.writeFileSync(idsFile, [...gone].join("\n"));
   const r = spawnSync("python3", [HISTORY_SCRIPT, root, idsFile], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -267,6 +283,13 @@ export interface ForgetResult {
 export async function forgetMailbox(memberId: string, address: string, opts: { history?: boolean; locale?: string } = {}): Promise<ForgetResult> {
   const garden = gardenFor(memberId);
   if (!garden) throw new Error("the member has no notes");
+  // Asked for the history and unable to give it: nothing is forgotten, and
+  // the member decides again. Found out at the end, the mailbox was gone and
+  // its history was not.
+  if (opts.history) {
+    const blocked = historyBlocked(garden);
+    if (blocked) throw new HistoryBlocked(blocked);
+  }
   const label = mailboxLabels(listMailAccounts(memberId)).get(address.toLowerCase()) ?? null;
   const r = await mailToolCall(memberId, "forget_mailbox", { address });
   if (r?.error || r?.raw) throw new Error(String(r.error ?? r.raw));

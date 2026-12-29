@@ -19,7 +19,7 @@ import { mailReadingStatus, readingWanted, startMailReading } from "../services/
 import { mailDocumentsProgress, startMailDocuments } from "../services/mailDocuments";
 import { getUser } from "../services/users";
 import { decideReading, deepenReading, widenReading, type ReadingAction } from "../services/mailApproval";
-import { forgetMailbox } from "../services/mailForget";
+import { forgetMailbox, HistoryBlocked } from "../services/mailForget";
 import { memberLocale } from "../services/domainBriefs";
 
 // The signed-in member's own mail accounts (services/mailAccounts.ts). Every
@@ -265,7 +265,9 @@ accounts.post("/:id/check", async (c) => {
 /** Forget the mailbox itself (lot 6 of specs/contacts.md): what was read
  *  from it and only it leaves the store, the lines drawn from it leave the
  *  garden — and, with `history: true`, every past version of the garden —
- *  then the account goes. `{ history? }`. Answers what was forgotten. */
+ *  then the account goes. `{ history? }`. Answers what was forgotten; 409
+ *  `history_blocked`, with nothing forgotten, when the history cannot be
+ *  rewritten now. */
 accounts.post("/:id/forget", async (c) => {
   const uid = c.get("userId");
   const account = listMailAccounts(uid).find((a) => a.id === c.req.param("id"));
@@ -276,6 +278,7 @@ accounts.post("/:id/forget", async (c) => {
     deleteMailAccount(uid, account.id);
     return c.json(r);
   } catch (err) {
+    if (err instanceof HistoryBlocked) return c.json({ error: err.message, code: "history_blocked" }, 409);
     return c.json({ error: (err as Error).message }, 422);
   }
 });

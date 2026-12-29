@@ -151,3 +151,21 @@ test("the route forgets the store, then the garden, then the account", async () 
   expect(db.query(`SELECT count(*) AS n FROM mail_accounts WHERE member_id = ?`).get(ANNA)).toEqual({ n: 0 });
   expect(fs.existsSync(path.join(people, "jean-fiche.md"))).toBe(false);
 });
+
+test("the history asked for and out of reach: 409, and nothing is forgotten", async () => {
+  const auth = `Bearer ${createSession(ANNA).token}`;
+  db.run(`DELETE FROM mail_accounts WHERE member_id = ?`, [ANNA]);
+  db.run(`INSERT INTO mail_accounts (id, member_id, address, secret) VALUES ('mf-acc', ?, 'anna.example@gmail.com', 'v1:x')`, [ANNA]);
+  const git = (...a: string[]) => spawnSync("git", a, { cwd: root, encoding: "utf8" });
+  git("init", "-q", "-b", "main"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+  git("add", "-A"); git("commit", "-qm", "v1");
+  fs.writeFileSync(path.join(root, "stray.jpg"), "x");
+  const calls: string[] = [];
+  scan.setMailScanDeps({ call: async (_m: string, tool: string) => { calls.push(tool); return { gone: ["g1", "g2"], kept: 0 }; } });
+  const res = await routes.request("/mf-acc/forget", { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify({ history: true }) });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({ error: "the notes have uncommitted changes", code: "history_blocked" });
+  expect(calls).toEqual([]);
+  expect(db.query(`SELECT count(*) AS n FROM mail_accounts WHERE member_id = ?`).get(ANNA)).toEqual({ n: 1 });
+  expect(fs.existsSync(path.join(people, "jean-fiche.md"))).toBe(true);
+});
