@@ -69,7 +69,8 @@ describe("INV-IA-05: applied where the tool runs", () => {
     expect(made.sent).toEqual({ id: "n", title: "N", flags: [] });
     expect(made.text).toContain("visibility was left as it was");
     const updated = await run(convo.id, "garden__update_note", { id: "n", flags: ["public"] });
-    expect(updated.sent).toEqual({ id: "n" });
+    // `alone` is the server's own word (toolFamilies.noteCallInput).
+    expect(updated.sent).toEqual({ id: "n", alone: true });
     // Nothing withheld, nothing said.
     expect((await run(convo.id, "garden__create_note", { id: "m", title: "M" })).text).not.toContain("visibility");
   });
