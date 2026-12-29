@@ -11,6 +11,7 @@ import { memberLocale } from "./domainBriefs";
 import { getNote, invalidateNotes } from "./composer/notes";
 import { gardensRoot } from "./gardensRoot";
 import { getUser } from "./users";
+import { staysInside } from "../../lib/pathInside";
 
 type NewNote = { id: string; title: string; locale: string; body: string };
 export type Keeper = (memberId: string, note: NewNote) => Promise<{ ok: boolean; exists?: boolean; error?: string }>;
@@ -74,9 +75,12 @@ export function readNote(ownerId: string, slug: string): NoteText | null {
   const owner = getUser(ownerId), meta = getNote(ownerId, slug);
   if (!owner || !meta) return null;
   for (const ext of [".md", ".mdx"]) {
+    const garden = path.join(gardensRoot(), owner.username), file = path.join(garden, "notes", meta.locale, slug + ext);
+    // A link pushed into the notes is not followed out of them.
+    if (!staysInside(garden, file)) continue;
     let raw: string;
     try {
-      raw = fs.readFileSync(path.join(gardensRoot(), owner.username, "notes", meta.locale, slug + ext), "utf8");
+      raw = fs.readFileSync(file, "utf8");
     } catch {
       continue;
     }
