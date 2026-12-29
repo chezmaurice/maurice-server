@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getUser, listUsers, isGuest } from "../services/users";
 import { getNote } from "../services/composer/notes";
-import { keepNote } from "../services/noteKeeper";
+import { changeNote, keepNote, readNote, type NoteText } from "../services/noteKeeper";
 import {
   gardensFor,
   gardenFor,
@@ -10,6 +10,9 @@ import {
   tendsNote,
   addShare,
   dropShares,
+  mayWriteNote,
+  noteAudience,
+  writersOf,
   removeSelf,
   removeShare,
 } from "../services/gardens";
@@ -19,9 +22,12 @@ import {
 //   GET    /api/v1/gardens                         → every garden I belong to
 //   PATCH  /api/v1/gardens/:id                     → set its web theme (any gardener)
 //   POST   /api/v1/gardens/notes                   → 201 { note }: a note written by hand, in my own garden,
-//                                                    { title?, text, with?: [member ids] } — shared from the start
+//                                                    { title?, text, with?: [member ids], can_write? } — shared from the start
+//   GET    /api/v1/gardens/note/:owner/:slug        → { note, can_write, is_owner, members }: for its audience
+//   PUT    /api/v1/gardens/note/:owner/:slug        { title, text, base } → { note }: its owner, or someone who may
+//                                                    write in it; 409 { error: "stale", note } when it moved since `base`
 //   GET    /api/v1/gardens/note/:owner/:slug/access → who tends a note
-//   POST   /api/v1/gardens/note/:owner/:slug/share  → share wider (any tender)
+//   POST   /api/v1/gardens/note/:owner/:slug/share  → { member_id, can_write? }: the owner brings someone in, or changes what they may do
 //   POST   /api/v1/gardens/note/:owner/:slug/leave  → remove yourself — never others
 
 const gardens = new Hono();
@@ -42,7 +48,7 @@ const NOTE_MAX = 200_000;
 gardens.post("/notes", async (c) => {
   const memberId = c.get("userId") as string;
   if (isGuest(memberId)) return c.json({ error: "Forbidden" }, 403);
-  const body = (await c.req.json().catch(() => null)) as { title?: unknown; text?: unknown; with?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { title?: unknown; text?: unknown; with?: unknown; can_write?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   // No title given: the first line of the text is one.
   const title = ((typeof body?.title === "string" && body.title.trim()) || (text.split("\n")[0] ?? "").replace(/^#+\s*/, "")).replace(/\s+/g, " ").trim().slice(0, 200);
@@ -58,8 +64,56 @@ gardens.post("/notes", async (c) => {
   if (!note) return c.json({ error: "write_failed" }, 502);
   // A note of that name may have left its audience behind.
   dropShares(memberId, note.id);
-  for (const id of others) addShare(memberId, note.id, id);
+  for (const id of others) addShare(memberId, note.id, id, body?.can_write === true);
   return c.json({ note: { ...note, owner_id: memberId } }, 201);
+});
+
+/** What a reader of the note is told about it. */
+function noteFor(memberId: string, ownerId: string, slug: string, note: NoteText) {
+  const audience = noteAudience(ownerId, slug);
+  return {
+    note: { owner_id: ownerId, slug, title: note.title, locale: note.locale, text: note.text, version: note.version },
+    is_owner: memberId === ownerId,
+    can_write: note.writable && mayWriteNote(ownerId, slug, memberId),
+    members: listUsers().filter((u) => audience.includes(u.id)).map((u) => ({
+      member_id: u.id, username: u.username, display_name: u.display_name, avatar_color: u.avatar_color, avatar_url: u.avatar_url,
+    })),
+  };
+}
+
+/** The note, for someone in its audience; or the answer that refuses. A note
+ *  that is not theirs is not said to exist. */
+function theirs(c: any): { ownerId: string; slug: string; note: NoteText } | Response {
+  const memberId = c.get("userId") as string, ownerId = c.req.param("owner"), slug = c.req.param("slug");
+  if (!SLUG_RE.test(slug)) return c.json({ error: "Bad slug" }, 400);
+  if (isGuest(memberId) || !tendsNote(ownerId, slug, memberId)) return c.json({ error: "Note not found" }, 404);
+  const note = readNote(ownerId, slug);
+  if (!note) return c.json({ error: "Note not found" }, 404);
+  // Its password is the owner's to give: the web page asks for it.
+  if (note.encrypted && memberId !== ownerId) return c.json({ error: "encrypted" }, 403);
+  return { ownerId, slug, note };
+}
+
+gardens.get("/note/:owner/:slug", (c) => {
+  const found = theirs(c);
+  if (found instanceof Response) return found;
+  return c.json(noteFor(c.get("userId"), found.ownerId, found.slug, found.note));
+});
+
+gardens.put("/note/:owner/:slug", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { title?: unknown; text?: unknown; base?: unknown } | null;
+  const found = theirs(c);
+  if (found instanceof Response) return found;
+  const memberId = c.get("userId") as string, { ownerId, slug } = found;
+  if (!found.note.writable || !mayWriteNote(ownerId, slug, memberId)) return c.json({ error: "read_only" }, 403);
+  if (typeof body?.title !== "string" || typeof body.text !== "string" || typeof body.base !== "string") return c.json({ error: "title, text and base required" }, 400);
+  const title = body.title.replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!title) return c.json({ error: "empty" }, 400);
+  if (body.text.length > NOTE_MAX) return c.json({ error: "too_long", max: NOTE_MAX }, 413);
+  const done = await changeNote(ownerId, slug, { title, text: body.text.trimEnd(), base: body.base });
+  if (done.ok) return c.json(noteFor(memberId, ownerId, slug, done.note));
+  if (done.error === "stale") return c.json({ error: "stale", ...noteFor(memberId, ownerId, slug, done.note) }, 409);
+  return done.error === "gone" ? c.json({ error: "Note not found" }, 404) : c.json({ error: "write_failed" }, 502);
 });
 
 gardens.patch("/:id", async (c) => {
@@ -90,7 +144,7 @@ gardens.get("/note/:owner/:slug/access", (c) => {
   const note = getNote(ownerId, slug);
   if (!note) return c.json({ error: "Note not found" }, 404);
 
-  const shared = new Set(sharesFor(ownerId, slug));
+  const shared = new Set(sharesFor(ownerId, slug)), writers = new Set(writersOf(ownerId, slug));
   const members = listUsers()
     .filter((u) => u.role !== "guest")
     .map((u) => ({
@@ -100,6 +154,7 @@ gardens.get("/note/:owner/:slug/access", (c) => {
       avatar_color: u.avatar_color,
       avatar_url: u.avatar_url,
       tends: u.id === ownerId || shared.has(u.id),
+      can_write: u.id === ownerId || writers.has(u.id),
       is_owner: u.id === ownerId,
       is_self: u.id === memberId,
     }));
@@ -118,10 +173,10 @@ gardens.post("/note/:owner/:slug/share", async (c) => {
   if (memberId !== ownerId) return c.json({ error: "Only the note's owner shares it", code: "not_owner" }, 403);
   if (!getNote(ownerId, slug)) return c.json({ error: "Note not found" }, 404);
 
-  const body = (await c.req.json().catch(() => ({}))) as { member_id?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { member_id?: string; can_write?: unknown };
   const target = getUser(body.member_id ?? "");
   if (!target || target.role === "guest") return c.json({ error: "Unknown member" }, 400);
-  addShare(ownerId, slug, target.id);
+  addShare(ownerId, slug, target.id, typeof body.can_write === "boolean" ? body.can_write : undefined);
   return c.json({ ok: true });
 });
 

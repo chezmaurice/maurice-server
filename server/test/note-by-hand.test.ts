@@ -1,4 +1,4 @@
-/** A note written by hand in the app: in one's own garden, shared from the start or with nobody. */
+/** A note written by hand in the app, read there, and changed there by its owner and by those they let write in it. */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,16 +13,16 @@ process.env.MAURICE_GARDENS_DIR = GARDENS;
 const db = (await import("../src/db")).default;
 const { sharesFor, addShare } = await import("../src/services/gardens");
 const { invalidateNotes } = await import("../src/services/composer/notes");
-const { setNoteKeeper } = await import("../src/services/noteKeeper");
+const { setNoteEditor, setNoteKeeper } = await import("../src/services/noteKeeper");
 const routes = (await import("../src/routes/gardens")).default;
 
-const ADA = "nbh-ada", BEN = "nbh-ben", GUEST = "nbh-guest";
+const ADA = "nbh-ada", BEN = "nbh-ben", CLEO = "nbh-cleo", GUEST = "nbh-guest";
 let written = 0;
 const app = (as: string) => new Hono<any>().use("*", async (c, next) => { c.set("userId", as); await next(); }).route("/", routes);
 const post = (as: string, body: unknown) => app(as).request("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 beforeAll(() => {
-  for (const [id, role] of [[ADA, "standard"], [BEN, "standard"], [GUEST, "guest"]]) db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, ?)`, [id, id, id, role]);
+  for (const [id, role] of [[ADA, "standard"], [BEN, "standard"], [CLEO, "standard"], [GUEST, "guest"]] as const) db.run(`INSERT OR IGNORE INTO users (id, username, display_name, role) VALUES (?, ?, ?, ?)`, [id, id, id, role]);
 });
 beforeEach(() => {
   written = 0;
@@ -35,10 +35,17 @@ beforeEach(() => {
     written++;
     return { ok: true };
   });
+  setNoteEditor(async (member, n) => {
+    const file = path.join(GARDENS, member, "notes", n.locale, `${n.id}.md`);
+    const [, front] = fs.readFileSync(file, "utf8").match(/^(---\n[\s\S]*?\n---\n)/)!;
+    await Bun.sleep(5);
+    fs.writeFileSync(file, `${n.title ? front!.replace(/^title: .*$/m, `title: ${n.title}`) : front}\n${n.body}\n`);
+    return { ok: true };
+  });
 });
 afterAll(() => {
-  setNoteKeeper(null);
-  for (const id of [ADA, BEN, GUEST]) { db.run(`DELETE FROM note_shares WHERE owner_id = ?`, [id]); db.run(`DELETE FROM users WHERE id = ?`, [id]); }
+  setNoteKeeper(null); setNoteEditor(null);
+  for (const id of [ADA, BEN, CLEO, GUEST]) { db.run(`DELETE FROM note_shares WHERE owner_id = ?`, [id]); db.run(`DELETE FROM users WHERE id = ?`, [id]); }
   if (before === undefined) delete process.env.MAURICE_GARDENS_DIR; else process.env.MAURICE_GARDENS_DIR = before;
   invalidateNotes();
 });
@@ -87,5 +94,78 @@ describe("a note written by hand", () => {
     setNoteKeeper(async () => ({ ok: false, error: "gateway down" }));
     expect((await post(ADA, { title: "Perdue", text: "x", with: [BEN] })).status).toBe(502);
     expect(sharesFor(ADA, "perdue")).toEqual([]);
+  });
+});
+
+describe("a note opened and changed in the app", () => {
+  const at = (slug: string) => `/note/${ADA}/${slug}`;
+  const get = async (as: string, slug: string) => { const r = await app(as).request(at(slug)); return { status: r.status, body: await r.json() as any }; };
+  const put = async (as: string, slug: string, body: unknown) => {
+    const r = await app(as).request(at(slug), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() as any };
+  };
+  const share = (as: string, slug: string, body: unknown) => app(as).request(`${at(slug)}/share`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const make = async (title: string, more = {}) => (await (await post(ADA, { title, text: "Un.\n\n- deux", ...more })).json() as any).note.id as string;
+
+  test("its owner reads the text without its front matter, and changes it", async () => {
+    const id = await make("Lire");
+    const seen = await get(ADA, id);
+    expect(seen.body).toMatchObject({ is_owner: true, can_write: true, note: { title: "Lire", text: "Un.\n\n- deux" } });
+    const done = await put(ADA, id, { title: "Relire", text: "Trois.\n", base: seen.body.note.version });
+    expect(done.status).toBe(200);
+    expect((await get(ADA, id)).body.note).toMatchObject({ title: "Relire", text: "Trois.", version: done.body.note.version });
+  });
+
+  test("shared: read only, until the owner says otherwise, and again after", async () => {
+    const id = await make("Partage", { with: [BEN] });
+    const seen = await get(BEN, id);
+    expect(seen.body).toMatchObject({ is_owner: false, can_write: false });
+    const change = { title: "Partage", text: "Ben.", base: seen.body.note.version };
+    expect((await put(BEN, id, change)).status).toBe(403);
+    expect((await share(ADA, id, { member_id: BEN, can_write: true })).status).toBe(200);
+    // An older app shares without saying: what was given stays.
+    await share(ADA, id, { member_id: BEN });
+    expect((await put(BEN, id, change)).status).toBe(200);
+    expect((await get(ADA, id)).body.note.text).toBe("Ben.");
+    await share(ADA, id, { member_id: BEN, can_write: false });
+    expect((await put(BEN, id, { ...change, base: (await get(BEN, id)).body.note.version })).status).toBe(403);
+  });
+
+  test("writing is not sharing, and gives nothing over the owner's other notes", async () => {
+    const id = await make("Ecrire", { with: [BEN], can_write: true }), other = await make("Autre");
+    expect((await get(BEN, id)).body.can_write).toBe(true);
+    expect((await share(BEN, id, { member_id: CLEO })).status).toBe(403);
+    expect((await share(BEN, id, { member_id: BEN, can_write: true })).status).toBe(403);
+    for (const who of [BEN, CLEO, GUEST]) {
+      expect((await get(who, other)).status).toBe(404);
+      expect((await put(who, other, { title: "x", text: "x", base: "x" })).status).toBe(404);
+    }
+  });
+
+  test("taken out: neither read nor written, and coming back starts with reading", async () => {
+    const id = await make("Sortie", { with: [BEN], can_write: true });
+    await app(ADA).request(`${at(id)}/unshare`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ member_id: BEN }) });
+    expect((await get(BEN, id)).status).toBe(404);
+    await share(ADA, id, { member_id: BEN });
+    expect((await get(BEN, id)).body.can_write).toBe(false);
+  });
+
+  test("two changes from the same state: one is kept, the other is handed what the note has become", async () => {
+    const id = await make("Course"), base = (await get(ADA, id)).body.note.version;
+    const both = await Promise.all(["A", "B"].map((text) => put(ADA, id, { title: "Course", text, base })));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const lost = both.find((r) => r.status === 409)!.body, now = (await get(ADA, id)).body.note;
+    expect(lost.error).toBe("stale");
+    expect(lost.note).toEqual(now);
+  });
+
+  test("an encrypted note opens for its owner alone", async () => {
+    const id = await make("Coffre", { with: [BEN], can_write: true });
+    const file = path.join(GARDENS, ADA, "notes", (await get(ADA, id)).body.note.locale, `${id}.md`);
+    fs.writeFileSync(file, "---\ntitle: Coffre\nflags: [encrypted]\n---\n\nSecret.\n");
+    invalidateNotes(ADA);
+    expect((await get(BEN, id)).status).toBe(403);
+    expect((await put(BEN, id, { title: "x", text: "x", base: "x" })).status).toBe(403);
+    expect((await get(ADA, id)).body.note.text).toBe("Secret.");
   });
 });

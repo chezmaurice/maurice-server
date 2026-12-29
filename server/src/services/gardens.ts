@@ -132,12 +132,27 @@ export function tendsNote(ownerId: string, slug: string, memberId: string): bool
   return isNoteSharedWith(ownerId, slug, memberId);
 }
 
-export function addShare(ownerId: string, slug: string, memberId: string): void {
+/** Bring someone into a note's audience, or change what they may do in it.
+ *  `canWrite` left out: a new share reads, one already there is left as it is. */
+export function addShare(ownerId: string, slug: string, memberId: string, canWrite?: boolean): void {
   if (memberId === ownerId) return;
   db.run(
-    `INSERT OR IGNORE INTO note_shares (owner_id, slug, member_id) VALUES (?, ?, ?)`,
-    [ownerId, slug, memberId],
+    `INSERT INTO note_shares (owner_id, slug, member_id, can_write) VALUES (?, ?, ?, ?)
+     ON CONFLICT(owner_id, slug, member_id) DO ${canWrite === undefined ? "NOTHING" : "UPDATE SET can_write = excluded.can_write"}`,
+    [ownerId, slug, memberId, canWrite ? 1 : 0],
   );
+}
+
+/** Who, beside its owner, may write in a note. */
+export function writersOf(ownerId: string, slug: string): string[] {
+  return (db.query(`SELECT member_id FROM note_shares WHERE owner_id = ? AND slug = ? AND can_write = 1`)
+    .all(ownerId, slug) as Array<{ member_id: string }>).map((r) => r.member_id);
+}
+
+/** The owner, or someone they gave the right to. Asked at every write. */
+export function mayWriteNote(ownerId: string, slug: string, memberId: string): boolean {
+  if (memberId === ownerId) return true;
+  return isNoteSharedWith(ownerId, slug, memberId) && writersOf(ownerId, slug).includes(memberId);
 }
 
 /** Remove yourself — never others. The owner hosts the note and can't leave. */

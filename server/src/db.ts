@@ -546,6 +546,8 @@ db.run(`
   CREATE INDEX IF NOT EXISTS idx_note_shares_member
     ON note_shares(member_id, owner_id, slug)
 `);
+// Reading is what a share gives; writing is said for each person by the owner.
+try { db.run(`ALTER TABLE note_shares ADD COLUMN can_write INTEGER NOT NULL DEFAULT 0`); } catch {}
 // A media entry shared with other members of the household (Carnet, 11
 // October 2026): the fiche stays one file in its owner's garden; the members
 // named here read it and sign the notes they add to it. One row per member it

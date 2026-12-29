@@ -1,12 +1,16 @@
 /**
- * A new note in a member's own garden, written by the member (by hand in the
- * app, or as a copy of a document) and not by a model.
+ * A member's note, written, read and changed by a person (by hand in the app,
+ * or as a copy of a document) and not by a model.
  *
- * Through the garden tool, as the member: it is what writes a note, commits it
- * and has it indexed.
+ * Written through the garden tool, as the note's owner: it is what writes a
+ * note, commits it and has it indexed.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { memberLocale } from "./domainBriefs";
-import { invalidateNotes } from "./composer/notes";
+import { getNote, invalidateNotes } from "./composer/notes";
+import { gardensRoot } from "./gardensRoot";
+import { getUser } from "./users";
 
 type NewNote = { id: string; title: string; locale: string; body: string };
 export type Keeper = (memberId: string, note: NewNote) => Promise<{ ok: boolean; exists?: boolean; error?: string }>;
@@ -49,4 +53,88 @@ export async function keepNote(memberId: string, title: string, body: string, fa
   }
   console.error("[notes] a new note could not be written:", error);
   return null;
+}
+
+// ── Reading and changing one ────────────────────────────────────
+
+export interface NoteText {
+  title: string;
+  locale: string;
+  /** The Markdown under the front matter, without the blank lines around it. */
+  text: string;
+  /** Which state of the file this is: a change says the one it started from. */
+  version: string;
+  encrypted: boolean;
+  /** The garden tool writes `.md` files only. */
+  writable: boolean;
+}
+
+/** The note as its file is now — never from the scan's cache. */
+export function readNote(ownerId: string, slug: string): NoteText | null {
+  const owner = getUser(ownerId), meta = getNote(ownerId, slug);
+  if (!owner || !meta) return null;
+  for (const ext of [".md", ".mdx"]) {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(path.join(gardensRoot(), owner.username, "notes", meta.locale, slug + ext), "utf8");
+    } catch {
+      continue;
+    }
+    const m = raw.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
+    return {
+      title: meta.title, locale: meta.locale, encrypted: meta.isEncrypted,
+      text: (m ? m[1] ?? "" : raw).replace(/^\s*\n/, "").trimEnd(),
+      version: new Bun.CryptoHasher("sha256").update(raw).digest("hex").slice(0, 32),
+      writable: ext === ".md",
+    };
+  }
+  return null;
+}
+
+type NoteEdit = { id: string; locale: string; title?: string; body: string };
+type Editor = (ownerId: string, note: NoteEdit) => Promise<{ ok: boolean; error?: string }>;
+
+async function editViaGardenTool(ownerId: string, note: NoteEdit) {
+  const { McpSession } = await import("./mcpClient");
+  const session = await McpSession.open(ownerId);
+  const { text, isError } = await session.callTool("garden__update_note", note);
+  return isError || text.startsWith("Error") ? { ok: false, error: text } : { ok: true };
+}
+
+let editor: Editor = editViaGardenTool;
+/** Tests replace the garden tool. */
+export function setNoteEditor(fn: Editor | null): void {
+  editor = fn ?? editViaGardenTool;
+}
+
+/** One change at a time in a note: two saves at once would both find the file as they left it. */
+const busy = new Map<string, Promise<unknown>>();
+
+export type NoteChange = { ok: true; note: NoteText } | { ok: false; error: "gone" | "write_failed" } | { ok: false; error: "stale"; note: NoteText };
+
+/** Changes the note if it is still as `base` says; otherwise hands back what it has become. */
+export async function changeNote(ownerId: string, slug: string, change: { title: string; text: string; base: string }): Promise<NoteChange> {
+  const key = `${ownerId}/${slug}`;
+  const run = (busy.get(key) ?? Promise.resolve()).then(async (): Promise<NoteChange> => {
+    const now = readNote(ownerId, slug);
+    if (!now) return { ok: false, error: "gone" };
+    if (now.version !== change.base) return { ok: false, error: "stale", note: now };
+    try {
+      const done = await editor(ownerId, {
+        id: slug, locale: now.locale, body: change.text,
+        ...(change.title === now.title ? {} : { title: change.title }),
+      });
+      if (!done.ok) throw new Error(done.error);
+    } catch (err) {
+      console.error("[notes] a note could not be changed:", (err as Error)?.message);
+      return { ok: false, error: "write_failed" };
+    }
+    invalidateNotes(ownerId);
+    const note = readNote(ownerId, slug);
+    return note ? { ok: true, note } : { ok: false, error: "gone" };
+  });
+  const settled = run.catch(() => {});
+  busy.set(key, settled);
+  settled.then(() => { if (busy.get(key) === settled) busy.delete(key); });
+  return run;
 }
