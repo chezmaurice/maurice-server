@@ -42,7 +42,7 @@ import { resolveModelId, getModel } from "./models";
 import { resolveUsableModel, getEverydayModel } from "./modelAccess";
 import { ollamaTurn, OLLAMA_NUM_CTX, type OllamaToolCall } from "./ollama";
 import { openaiTurn, PROMPT_CACHE_KEY_PROVIDERS, type OpenAIToolCall } from "./openaiChat";
-import { everydayNoteInput, notesChosenHere, resolveFamilies, toolInFamilies, canUseExperimental, isExperimentalTool, roomToolAllowed, roomChoice, isServerOnlyTool, corpusToolAllowed, notesToolAllowed, notesExplicit, selectedFamilies, familyTitles } from "./toolFamilies";
+import { everydayNoteInput, noteCallInput, notesChosenHere, resolveFamilies, toolInFamilies, canUseExperimental, isExperimentalTool, roomToolAllowed, roomChoice, isServerOnlyTool, corpusToolAllowed, notesToolAllowed, notesExplicit, selectedFamilies, familyTitles } from "./toolFamilies";
 import { t, userLocale } from "./i18n";
 import { newUsage, priceUsage, hasUsage, type TurnUsage } from "./pricing";
 import { verdict as budgetVerdict, recordSearchSpend } from "./budget";
@@ -256,7 +256,8 @@ export function notesNotice(toolNames: string[], locale: string): string {
     `When they ask you to keep, save or write something in their notes, do it: garden__create_note, with what they asked to keep written out in full in \`body\` (Markdown) — the note must stand on its own, without this conversation. ` +
     `Only when they ask: never write a note on your own initiative, and never to remember something for yourself. ` +
     `Give it \`locale\`: "${locale === "fr" ? "fr" : "en"}", a short \`id\` in lowercase with hyphens, a plain \`title\`, and no \`flags\` — a note is private until they say they want it public. ` +
-    (canUpdate ? `To add to or correct a note that exists, find it (garden__list_notes), read it (garden__get_note) and garden__update_note it rather than writing a second one. ` : "") +
+    (canUpdate ? `To add to or correct a note that exists, find it (garden__list_notes), read it (garden__get_note) and garden__update_note it, with the \`version\` you read, rather than writing a second one. ` +
+      (toolNames.includes("garden__list_notes") ? `The notes other people let them edit are in the same list, under \`shared_with_you\`: read and update one with its \`owner\`, and say whose note it is when you have changed it. A note shared with them for reading only is not there: say that its owner can let them edit it, from the note's Share button in the app. ` : "") : "") +
     `Then tell them, in a line, that it is in their notes and under what title.` +
     // 12 December 2026: asked for "a recipe book in Carnet", Maurice wrote
     // notes, sent the member to look for them in Carnet, then described
@@ -843,7 +844,7 @@ export async function executeTool(
         const note = name === "garden__create_note" || name === "garden__update_note"
           ? everydayNoteInput(name, input, notesChosenHere(ctx.conversationId))
           : { input, withheld: false };
-        const r = await mcp.callTool(name, note.input || {}, waiting);
+        const r = await mcp.callTool(name, noteCallInput(name, note.input || {}, countParticipants(ctx.conversationId) === 1), waiting);
         if (note.withheld && !r.isError) {
           r.text += "\n\n(The note's visibility was left as it was: making a note public, or changing its flags, is done by the member in the app, or in a conversation where they turned the notes tools on.)";
         }
@@ -878,6 +879,10 @@ export async function executeTool(
         const mark = r.isError ? "" : noteTool(ctx.conversationId, ctx.memberId, name, input, null);
         // The headers of a person's mail, and the fiche that says what they
         // mean (services/personContext.ts).
+        // Someone else's note is someone else's words (services/thirdParty.ts).
+        if (input?.owner && (name === "garden__get_note" || (r.isError && name === "garden__update_note"))) {
+          return { text: wrapThirdParty(text, "NOTE"), isError: r.isError, data };
+        }
         const fiche = !r.isError && name === "email__exchanges" ? fichesForExchanges(ctx.conversationId, ctx.memberId, data) : "";
         return { text: text + fiche + mark, isError: r.isError, data };
       }

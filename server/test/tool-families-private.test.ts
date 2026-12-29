@@ -156,7 +156,7 @@ test("a turn that can write a note is told when, and in whose language", async (
   const fr = notesNotice(["garden__create_note", "garden__update_note", "garden__get_note", "garden__list_notes"], "fr");
   expect(fr).toContain("Only when they ask");
   expect(fr).toContain('`locale`: "fr"');
-  expect(fr).toContain("garden__update_note it rather than writing a second one");
+  expect(fr).toContain("rather than writing a second one");
   expect(fr).toContain("private until they say");
   expect(notesNotice(["garden__create_note"], "de")).toContain('`locale`: "en"');
   // Where the notes are read, by the name the app gives the place — and that
@@ -183,4 +183,12 @@ test("INV-ISO-04 the gateway keeps back from a connected client every tool the s
   const families = await Bun.file(new URL("../src/services/toolFamilies.ts", import.meta.url)).text();
   const serverSide = [...families.matchAll(/"((?:corpus|email)__[a-z_]+)"/g)].map((m) => m[1]!).filter((n) => isServerOnlyTool(n));
   for (const name of serverSide) expect(gateway).toContain(name);
+});
+
+test("notes others opened are reached alone with Maurice, and only the server says so", async () => {
+  const { noteCallInput } = await import("../src/services/toolFamilies");
+  expect(noteCallInput("garden__get_note", { id: "a", owner: "ben" }, true)).toEqual({ id: "a", owner: "ben", alone: true });
+  expect(noteCallInput("garden__get_note", { id: "a", owner: "ben", alone: true }, false)).toEqual({ id: "a", owner: "ben" });
+  expect(noteCallInput("garden__list_notes", undefined, true)).toEqual({ alone: true });
+  expect(noteCallInput("garden__create_note", { id: "a" }, true)).toEqual({ id: "a" });
 });

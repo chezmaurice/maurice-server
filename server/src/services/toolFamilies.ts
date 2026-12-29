@@ -214,6 +214,17 @@ export function everydayNoteInput(toolName: string, input: any, explicit: boolea
   return { input, withheld: false };
 }
 
+/** Reading, listing and changing notes reach the ones other people let the
+ *  member write in, in a conversation the member holds alone with Maurice.
+ *  That is said by the server, never by the model: `alone` is not in the
+ *  tools' schemas, and what the model puts there is replaced
+ *  (tools/garden/server.py, `_alone_with_maurice`). */
+export function noteCallInput(toolName: string, input: any, alone: boolean): any {
+  if (!["garden__get_note", "garden__list_notes", "garden__update_note"].includes(toolName)) return input;
+  const { alone: _said, ...rest } = input && typeof input === "object" ? input : {};
+  return alone ? { ...rest, alone: true } : rest;
+}
+
 /** Did the turn choose the notes family by name? */
 export function notesExplicit(chosen: "all" | string[]): boolean {
   return chosen === "all" || chosen.includes("garden-notes") || chosen.includes("garden");

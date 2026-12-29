@@ -867,6 +867,7 @@ async def list_tools() -> list[Tool]:
                 "properties": {
                     "id": {"type": "string", "description": "Filename slug (no extension)."},
                     "locale": {"type": "string", "enum": ["en", "fr"], "default": "en"},
+                    "owner": {"type": "string", "description": "Only for a note someone else lets this member edit: the owner given beside it in list_notes' `shared_with_you`."},
                 },
             },
         ),
@@ -879,8 +880,10 @@ async def list_tools() -> list[Tool]:
                 "properties": {
                     "id": {"type": "string", "description": "Filename slug (no extension)."},
                     "locale": {"type": "string", "enum": ["en", "fr"], "default": "en"},
+                    "owner": {"type": "string", "description": "Only for a note someone else lets this member edit: the owner given beside it in list_notes' `shared_with_you`."},
                     "title": {"type": "string"},
                     "body": {"type": "string", "description": "Replace markdown body."},
+                    "version": {"type": "string", "description": "The `version` get_note returned: the body is replaced only if the note is still in that state. Required when other people can edit the note."},
                     "description": {"type": ["string", "null"]},
                     "tags": {"type": "array", "items": {"type": "string"}},
                     "flags": {"type": "array", "items": {"type": "string", "enum": ["public", "encrypted", "moc", "translation", "archived"]}, "description": "Replace flags array"},
@@ -916,7 +919,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="list_notes",
-            description="List notes with optional filters.",
+            description="List notes with optional filters. `shared_with_you`, when present, holds the notes other people let this member edit.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -2083,9 +2086,9 @@ async def call_tool(name: str, arguments: Any) -> list[TextContent]:
         elif name == "toggle_private":
             result = _handle_toggle_private(args)
         elif name == "get_note":
-            result = _handle_get_note(args)
+            result = _in_owners_garden(args, _handle_get_note)
         elif name == "update_note":
-            result = _handle_update_note(args)
+            result = _in_owners_garden(args, _handle_update_note)
         elif name == "set_image":
             result = _handle_set_image(args)
         elif name == "list_notes":
@@ -2359,7 +2362,115 @@ def _handle_get_note(args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Note '{note_id}' not found at {path}")
 
     fm, body = _parse_note(path)
-    return {"id": note_id, "frontmatter": fm, "body": body.strip()}
+    return {"id": note_id, "version": _note_version(path), "frontmatter": fm, "body": body.strip()}
+
+
+def _note_version(path: Path) -> str:
+    """Which state of the file this is; the server computes the same one
+    (server/src/services/noteKeeper.ts)."""
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:32]
+
+
+def _household_rows(sql: str, params: tuple) -> list[tuple]:
+    """Rows of the household's database; none when it cannot be read, or
+    predates what is asked."""
+    import contextlib
+    import sqlite3
+
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{_MAURICE_DB}?mode=ro", uri=True)) as con:
+            return con.execute(sql, params).fetchall()
+    except sqlite3.Error:
+        return []
+
+
+def _others_write(slug: str) -> bool:
+    """Does anyone beside its owner, the member of this call, write in it?"""
+    from tools.shared.context import get_member_id
+
+    return bool(_household_rows(
+        "SELECT 1 FROM note_shares WHERE owner_id = ? AND slug = ? AND can_write = 1 LIMIT 1",
+        (get_member_id(), slug),
+    ))
+
+
+def _writable_shares() -> list[tuple[str, str, str, str]]:
+    """(owner's id, username, name, note) of every note someone else lets the
+    calling member write in. What is shared for reading is not here: the app
+    shows it to the member, and it is not handed to their model."""
+    from tools.shared.context import get_member_id
+
+    return _household_rows(
+        "SELECT o.id, o.username, o.display_name, s.slug FROM note_shares s "
+        "JOIN users o ON o.id = s.owner_id JOIN users m ON m.id = s.member_id "
+        "WHERE s.member_id = ? AND s.can_write = 1 AND s.owner_id != s.member_id "
+        "AND m.role != 'guest' ORDER BY s.created_at DESC",
+        (get_member_id(),),
+    )
+
+
+def _alone_with_maurice(args: dict[str, Any]) -> bool:
+    """The server says so, for a turn the member holds alone (claude.ts): in a
+    room the others would read a note that was not opened to them. A client
+    from outside cannot say it."""
+    from tools.shared.context import is_external_caller
+
+    return args.get("alone") is True and not is_external_caller()
+
+
+# What someone let into a note may change: its words. Who sees it, where it
+# stands and how it is filed stay with its owner.
+_GUEST_WRITER_KEYS = frozenset({"id", "locale", "owner", "alone", "title", "body", "version"})
+
+
+def _in_owners_garden(args: dict[str, Any], handle: Any) -> dict[str, Any]:
+    """Run a note's handler where the note is: the member's own garden, or the
+    garden of the person who lets them write in that one note."""
+    args = {k: v for k, v in args.items() if k != "_by"}
+    owner = args.get("owner")
+    if not owner or owner == _garden_member():
+        return handle(args)
+    from tools.shared.context import member_id_var
+
+    if not _alone_with_maurice(args):
+        raise ValueError("someone else's note is opened only in a conversation the member holds alone with Maurice")
+    match = [r for r in _writable_shares() if r[1] == owner and r[3] == args["id"]]
+    if not match:
+        raise ValueError(f"no note '{args['id']}' of {owner} that this member may edit")
+    extra = sorted(set(args) - _GUEST_WRITER_KEYS)
+    if extra:
+        raise ValueError(f"only the title and the body of someone else's note can be changed, not: {', '.join(extra)}")
+    me = _garden_member()
+    token = member_id_var.set(match[0][0])
+    try:
+        path = _assert_within(content_root() / _safe_locale(args.get("locale", "en")) / f"{_safe_slug(args['id'])}.md", content_root())
+        if not path.exists():
+            raise ValueError(f"Note '{args['id']}' not found in that language")
+        if "encrypted" in (_parse_note(path)[0].get("flags") or []):
+            raise ValueError("this note is behind a password: it is opened in the browser")
+        done = handle({**args, "_by": me})
+        if "frontmatter" in done:  # how it is filed is its owner's business
+            done["frontmatter"] = {"title": done["frontmatter"].get("title", "")}
+        return {**done, "owner": owner}
+    finally:
+        member_id_var.reset(token)
+
+
+def _shared_with_member() -> list[dict[str, Any]]:
+    """The notes others let the member write in, as list_notes gives them."""
+    out = []
+    for _, username, name, slug in _writable_shares():
+        for path in sorted((GARDENS_ROOT / username / "notes").glob("*/" + _safe_slug(slug) + ".md")):
+            try:
+                fm, _ = _parse_note(_assert_within(path, GARDENS_ROOT / username))
+            except ValueError:
+                continue
+            if "encrypted" in (fm.get("flags") or []):
+                continue
+            out.append({"id": slug, "locale": path.parent.name, "title": fm.get("title", ""), "owner": username, "owner_name": name})
+    return out[:100]
 
 
 def _handle_update_note(args: dict[str, Any]) -> dict[str, Any]:
@@ -2371,6 +2482,15 @@ def _handle_update_note(args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(f"Note '{note_id}' not found at {path}")
 
     fm, body = _parse_note(path)
+    # The body is replaced whole: written from an older reading, it would take
+    # with it what someone else added since.
+    if "body" in args and (args.get("version") or _others_write(path.stem)):
+        now = _note_version(path)
+        if args.get("version") != now:
+            raise ValueError(
+                "Nothing was written: other people edit this note, and the version given is not the one it is in now. "
+                f"Make the change in the text below, keeping what is there, and update again with version {now}.\n\n{body.strip()}"
+            )
     updated_fields = []
 
     for key in ("title", "description", "flags", "status", "order"):
@@ -2434,8 +2554,9 @@ def _handle_update_note(args: dict[str, Any]) -> dict[str, Any]:
             updated_fields.append("reviewed")
 
     _write_note(path, fm, body)
-    _auto_commit([path], f"Update note: {note_id}")
-    return {"id": note_id, "updated": updated_fields}
+    by = args.get("_by")
+    _auto_commit([path], f"Update note: {note_id}" + (f" (by {by})" if by else ""))
+    return {"id": note_id, "updated": updated_fields, "version": _note_version(path)}
 
 
 def _handle_set_image(args: dict[str, Any]) -> dict[str, Any]:
@@ -2461,9 +2582,12 @@ def _handle_set_image(args: dict[str, Any]) -> dict[str, Any]:
 def _handle_list_notes(args: dict[str, Any]) -> dict[str, Any]:
     locale = args.get("locale", "en")
     locale_dir = content_root() / locale
+    shared = _shared_with_member() if _alone_with_maurice(args) else []
+    # First: a long list is cut at its end.
+    theirs = {"shared_with_you": shared} if shared else {}
 
     if not locale_dir.is_dir():
-        return {"notes": [], "count": 0}
+        return {**theirs, "notes": [], "count": 0}
 
     notes = []
     for md_file in sorted(locale_dir.glob("*.md")):
@@ -2486,7 +2610,7 @@ def _handle_list_notes(args: dict[str, Any]) -> dict[str, Any]:
 
         notes.append(_note_summary(note_id, fm))
 
-    return {"notes": notes, "count": len(notes)}
+    return {**theirs, "notes": notes, "count": len(notes)}
 
 
 def _slugify(text: str) -> str:

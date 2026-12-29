@@ -95,7 +95,7 @@ export function readNote(ownerId: string, slug: string): NoteText | null {
   return null;
 }
 
-type NoteEdit = { id: string; locale: string; title?: string; body: string };
+type NoteEdit = { id: string; locale: string; title?: string; body: string; version: string };
 type Editor = (ownerId: string, note: NoteEdit) => Promise<{ ok: boolean; error?: string }>;
 
 async function editViaGardenTool(ownerId: string, note: NoteEdit) {
@@ -125,7 +125,7 @@ export async function changeNote(ownerId: string, slug: string, change: { title:
     if (now.version !== change.base) return { ok: false, error: "stale", note: now };
     try {
       const done = await editor(ownerId, {
-        id: slug, locale: now.locale, body: change.text,
+        id: slug, locale: now.locale, body: change.text, version: now.version,
         ...(change.title === now.title ? {} : { title: change.title }),
       });
       if (!done.ok) throw new Error(done.error);
