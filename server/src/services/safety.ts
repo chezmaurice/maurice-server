@@ -174,8 +174,14 @@ export interface ReportView extends Report {
   reported_question?: string | null;
 }
 
+/** The reported message as it stood before its author changed or deleted it. */
+function reportedCopy(r: { message_copy?: string | null }): { content: string; author_id: string | null; created_at: string } | null {
+  return r.message_copy ? JSON.parse(r.message_copy) : null;
+}
+
 function hydrateReportView(r: any): ReportView {
-  const view: ReportView = { ...r };
+  const { message_copy: _, ...report } = r;
+  const view: ReportView = { ...report };
   if (r.target_type === "message") {
     view.reported_message =
       (db
@@ -184,6 +190,9 @@ function hydrateReportView(r: any): ReportView {
            WHERE id = ? AND conversation_id = ?`,
         )
         .get(r.target_id, r.room_id) as any) ?? null;
+    // Changed or deleted by its author since: what was reported is the copy.
+    const copy = reportedCopy(r);
+    if (copy) view.reported_message = { id: r.target_id, ...copy };
   } else {
     view.reported_member =
       (db
@@ -259,7 +268,7 @@ export function actionReport(
       r.target_type === "member"
         ? r.target_id
         : ((db.query(`SELECT author_id FROM messages WHERE id = ?`).get(r.target_id) as any)
-            ?.author_id ?? null);
+            ?.author_id ?? reportedCopy(r as any)?.author_id ?? null);
     if (memberId) {
       db.run(
         `DELETE FROM conversation_participants WHERE conversation_id = ? AND member_id = ?`,

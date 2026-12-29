@@ -72,6 +72,8 @@ export interface Message {
   usage: TurnUsage | null;
   /** the link cards a member's message was sent with (services/linkCards.ts), or null */
   links: LinkCard[] | null;
+  /** when its author last changed its text (services/messageChanges.ts), or null */
+  edited_at: string | null;
   created_at: string;
 }
 
@@ -422,7 +424,7 @@ export function getMessages(conversationId: string): Message[] {
   return (
     db
       .query(
-        `SELECT id, conversation_id, role, content, model, author_id, maurice_id, data, usage, links, created_at
+        `SELECT id, conversation_id, role, content, model, author_id, maurice_id, data, usage, links, edited_at, created_at
          FROM messages WHERE conversation_id = ?
          ORDER BY created_at`
       )

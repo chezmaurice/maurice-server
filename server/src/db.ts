@@ -222,6 +222,10 @@ db.run(`
   )
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at)`);
+// The reported message as it was, as JSON { content, author_id, created_at }:
+// written when its author changes or deletes it (services/messageChanges.ts),
+// so that neither takes it from the operator's queue. Null until then.
+try { db.run(`ALTER TABLE reports ADD COLUMN message_copy TEXT`); } catch {}
 
 db.run(`
   CREATE TABLE IF NOT EXISTS blocks (
@@ -914,6 +918,8 @@ db.run(`
   )
 `);
 try { db.run(`ALTER TABLE messages ADD COLUMN links TEXT`); } catch {}
+// When its author last changed a message's text (services/messageChanges.ts).
+try { db.run(`ALTER TABLE messages ADD COLUMN edited_at TEXT`); } catch {}
 // The shared card holds only what the server read itself: a card once read
 // from a member's Safari page is read again.
 db.run(`DELETE FROM link_previews WHERE html IS NOT NULL`);

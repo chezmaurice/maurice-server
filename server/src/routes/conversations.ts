@@ -27,6 +27,7 @@ import {
   setConversationMaurice,
   isParticipant,
 } from "../services/conversations";
+import { changeMessage, deleteMessage, endsOn, type ChangeRefusal } from "../services/messageChanges";
 import { recordEvent as recordRoomEvent, listEvents } from "../services/conversationEvents";
 import { getUser, getUserByUsername, guestCanReach } from "../services/users";
 import { blockedIdsFor, createAiReplyReport, createReport, isAiReplyReason, isReason, hasBlocked } from "../services/safety";
@@ -270,7 +271,9 @@ conversations.get("/:id", (c) => {
   // The documents written beside it (services/conversationDocuments.ts),
   // without their text: an app reads one when it shows it.
   const documents = listDocuments(convo.id).map(({ content, ...meta }) => meta);
-  return c.json({ ...convo, messages, participants, entry, events, documents });
+  // `message_changes`: this server lets a member change or delete a message of
+  // theirs — an app offers neither to a server that does not say so.
+  return c.json({ ...convo, messages, participants, entry, events, documents, message_changes: !convo.read_only });
 });
 
 // ── GET /api/conversations/:id/export ───────────────────────────
@@ -619,6 +622,12 @@ conversations.post("/:id/messages", async (c) => {
     // client sends the question itself instead.
     if (!getMessages(convoId).some((m) => m.role === "user")) {
       return c.json({ error: "nothing_to_answer" }, 400);
+    }
+    // `answer_to`: the message the member was looking at when they asked. When
+    // the thread no longer ends on it — a reply or another message landed that
+    // their screen does not show yet — nothing is dropped nor answered.
+    if (typeof reqBody.answer_to === "string" && !endsOn(convoId, reqBody.answer_to)) {
+      return c.json({ error: "The conversation has moved on", code: "thread_moved" }, 412);
     }
     deleteLastAssistantMessage(convoId);
   } else {
@@ -1018,6 +1027,47 @@ conversations.post("/:id/messages", async (c) => {
       },
     }
   );
+});
+
+// ── PATCH, DELETE /api/conversations/:id/messages/:messageId ────
+// A member changes ({ content }) or deletes a message of theirs that Maurice
+// has not answered. Everyone in the room sees it at once. Refusals are 409
+// with a `code`: `answered`, `reply_in_progress`, `read_only`.
+
+const CHANGE_REFUSALS: Record<ChangeRefusal, [string, 403 | 404 | 409]> = {
+  not_found: ["Not found", 404],
+  not_yours: ["Only its author can change a message", 403],
+  answered: ["Maurice has already answered this message", 409],
+  reply_in_progress: ["A reply is already in progress", 409],
+  read_only: ["read_only", 409],
+};
+
+conversations.patch("/:id/messages/:messageId", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { content?: unknown };
+  const content = typeof body.content === "string" ? body.content.trim() : "";
+  if (!content) return c.json({ error: "content required" }, 400);
+  const id = c.req.param("id");
+  const result = changeMessage(id, c.req.param("messageId"), c.get("userId"), content);
+  if ("refused" in result) {
+    const [error, status] = CHANGE_REFUSALS[result.refused];
+    return c.json({ error, code: result.refused }, status);
+  }
+  publishToRoom(id, { type: "message_changed", message: result.message });
+  indexConversationInBackground(c.get("userId"), id);
+  return c.json({ ok: true, message: result.message });
+});
+
+conversations.delete("/:id/messages/:messageId", (c) => {
+  const id = c.req.param("id");
+  const messageId = c.req.param("messageId");
+  const result = deleteMessage(id, messageId, c.get("userId"));
+  if ("refused" in result) {
+    const [error, status] = CHANGE_REFUSALS[result.refused];
+    return c.json({ error, code: result.refused }, status);
+  }
+  publishToRoom(id, { type: "message_removed", id: messageId });
+  indexConversationInBackground(c.get("userId"), id);
+  return c.json({ ok: true });
 });
 
 // ── GET /api/conversations/:id/turn — re-attach to the reply in progress ──
