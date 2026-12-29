@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getUser, listUsers, isGuest } from "../services/users";
 import { getNote } from "../services/composer/notes";
-import { changeNote, keepNote, readNote, type NoteText } from "../services/noteKeeper";
+import { changeNote, keepNote, readNote, removeNote, type NoteText } from "../services/noteKeeper";
 import {
   gardensFor,
   gardenFor,
@@ -23,6 +23,7 @@ import {
 //   PATCH  /api/v1/gardens/:id                     → set its web theme (any gardener)
 //   POST   /api/v1/gardens/notes                   → 201 { note }: a note written by hand, in my own garden,
 //                                                    { title?, text, with?: [member ids], can_write? } — shared from the start
+//   DELETE /api/v1/gardens/note/:owner/:slug        its owner only: the note, its audience, the index lines to it
 //   GET    /api/v1/gardens/note/:owner/:slug        → { note, can_write, is_owner, members }: for its audience
 //   PUT    /api/v1/gardens/note/:owner/:slug        { title, text, base } → { note }: its owner, or someone who may
 //                                                    write in it; 409 { error: "stale", note } when it moved since `base`
@@ -114,6 +115,16 @@ gardens.put("/note/:owner/:slug", async (c) => {
   if (done.ok) return c.json(noteFor(memberId, ownerId, slug, done.note));
   if (done.error === "stale") return c.json({ error: "stale", ...noteFor(memberId, ownerId, slug, done.note) }, 409);
   return done.error === "gone" ? c.json({ error: "Note not found" }, 404) : c.json({ error: "write_failed" }, 502);
+});
+
+/** Its owner deletes it, for everyone; someone it is shared with leaves it instead. */
+gardens.delete("/note/:owner/:slug", async (c) => {
+  const memberId = c.get("userId") as string, ownerId = c.req.param("owner"), slug = c.req.param("slug");
+  if (!SLUG_RE.test(slug)) return c.json({ error: "Bad slug" }, 400);
+  if (isGuest(memberId) || !tendsNote(ownerId, slug, memberId)) return c.json({ error: "Note not found" }, 404);
+  if (memberId !== ownerId) return c.json({ error: "not_owner" }, 403);
+  const done = await removeNote(ownerId, slug);
+  return done === "ok" ? c.json({ ok: true }) : done === "gone" ? c.json({ error: "Note not found" }, 404) : c.json({ error: "write_failed" }, 502);
 });
 
 gardens.patch("/:id", async (c) => {

@@ -341,8 +341,16 @@ export function deleteNote(garden: GardenRef, urlPath: string): { deleted: strin
     }
   }
 
-  // A wiki-link alone on its line is an index entry and goes with the note; an
-  // inline mention is prose and is left for its author to deal with.
+  touched.push(...dropIndexLines(garden, noteId));
+  autoCommit(garden, touched, `Delete note: ${noteId}`);
+  return { deleted: noteId };
+}
+
+/** A wiki-link alone on its line is an index entry and goes with the note; an
+ *  inline mention is prose and is left for its author to deal with. Returns
+ *  the files changed. */
+function dropIndexLines(garden: GardenRef, noteId: string): string[] {
+  const touched: string[] = [];
   const linkLine = new RegExp(`^\\[\\[${noteId}(\\|[^\\]]*)?\\]\\]\\s*\\n?`, "gm");
   for (const [folder, locale] of [["notes", "en"], ["notes", "fr"], ["mail", "en"], ["mail", "fr"]] as const) {
     const dir = path.join(garden.root, folder, locale);
@@ -359,8 +367,13 @@ export function deleteNote(garden: GardenRef, urlPath: string): { deleted: strin
     }
   }
 
-  autoCommit(garden, touched, `Delete note: ${noteId}`);
-  return { deleted: noteId };
+  return touched;
+}
+
+/** The index lines of a note another hand has just deleted (noteKeeper.ts). */
+export function forgetNoteLinks(garden: GardenRef, noteId: string): void {
+  const touched = dropIndexLines(garden, noteId);
+  if (touched.length) autoCommit(garden, touched, `Remove links to a deleted note: ${noteId}`);
 }
 
 /**

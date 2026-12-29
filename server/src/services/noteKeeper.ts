@@ -11,6 +11,9 @@ import { memberLocale } from "./domainBriefs";
 import { getNote, invalidateNotes } from "./composer/notes";
 import { gardensRoot } from "./gardensRoot";
 import { getUser } from "./users";
+import { dropShares } from "./gardens";
+import { forgetNoteLinks } from "./gardenTools";
+import { gardenFor } from "../../data-api/services/gardenFiche";
 import { staysInside } from "../../lib/pathInside";
 
 type NewNote = { id: string; title: string; locale: string; body: string };
@@ -113,13 +116,20 @@ export function setNoteEditor(fn: Editor | null): void {
 
 /** One change at a time in a note: two saves at once would both find the file as they left it. */
 const busy = new Map<string, Promise<unknown>>();
+function inTurn<T>(ownerId: string, slug: string, work: () => Promise<T>): Promise<T> {
+  const key = `${ownerId}/${slug}`;
+  const run = (busy.get(key) ?? Promise.resolve()).then(work);
+  const settled = run.catch(() => {});
+  busy.set(key, settled);
+  settled.then(() => { if (busy.get(key) === settled) busy.delete(key); });
+  return run;
+}
 
 export type NoteChange = { ok: true; note: NoteText } | { ok: false; error: "gone" | "write_failed" } | { ok: false; error: "stale"; note: NoteText };
 
 /** Changes the note if it is still as `base` says; otherwise hands back what it has become. */
 export async function changeNote(ownerId: string, slug: string, change: { title: string; text: string; base: string }): Promise<NoteChange> {
-  const key = `${ownerId}/${slug}`;
-  const run = (busy.get(key) ?? Promise.resolve()).then(async (): Promise<NoteChange> => {
+  return inTurn(ownerId, slug, async (): Promise<NoteChange> => {
     const now = readNote(ownerId, slug);
     if (!now) return { ok: false, error: "gone" };
     if (now.version !== change.base) return { ok: false, error: "stale", note: now };
@@ -137,8 +147,45 @@ export async function changeNote(ownerId: string, slug: string, change: { title:
     const note = readNote(ownerId, slug);
     return note ? { ok: true, note } : { ok: false, error: "gone" };
   });
-  const settled = run.catch(() => {});
-  busy.set(key, settled);
-  settled.then(() => { if (busy.get(key) === settled) busy.delete(key); });
-  return run;
+}
+
+// ── Deleting one ────────────────────────────────────────────────
+
+type Remover = (ownerId: string, note: { id: string; locale: string }) => Promise<{ ok: boolean; error?: string }>;
+
+/** The tool takes the picture, the fragments and the search index with it. */
+async function removeViaGardenTool(ownerId: string, note: { id: string; locale: string }) {
+  const { McpSession } = await import("./mcpClient");
+  const session = await McpSession.open(ownerId);
+  const { text, isError } = await session.callTool("garden__delete_note", { ...note, confirm: true });
+  return isError || text.startsWith("Error") ? { ok: false, error: text } : { ok: true };
+}
+
+let remover: Remover = removeViaGardenTool;
+/** Tests replace the garden tool. */
+export function setNoteRemover(fn: Remover | null): void {
+  remover = fn ?? removeViaGardenTool;
+}
+
+/** Deletes a note, and with it its audience and the index lines that led to it. */
+export async function removeNote(ownerId: string, slug: string): Promise<"ok" | "gone" | "write_failed"> {
+  return inTurn(ownerId, slug, async () => {
+    const now = readNote(ownerId, slug);
+    if (!now) return "gone";
+    try {
+      const done = await remover(ownerId, { id: slug, locale: now.locale });
+      if (!done.ok) throw new Error(done.error);
+    } catch (err) {
+      console.error("[notes] a note could not be deleted:", (err as Error)?.message);
+      return "write_failed";
+    }
+    dropShares(ownerId, slug);
+    invalidateNotes(ownerId);
+    // Not under the note's other language, which still answers to the name.
+    const garden = gardenFor(ownerId);
+    try { if (garden && !getNote(ownerId, slug)) forgetNoteLinks(garden, slug); }
+    catch (err) { console.error("[notes] links to a deleted note stayed:", (err as Error)?.message); }
+    invalidateNotes(ownerId);
+    return "ok";
+  });
 }

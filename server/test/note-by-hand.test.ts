@@ -13,11 +13,12 @@ process.env.MAURICE_GARDENS_DIR = GARDENS;
 const db = (await import("../src/db")).default;
 const { sharesFor, addShare } = await import("../src/services/gardens");
 const { invalidateNotes } = await import("../src/services/composer/notes");
-const { setNoteEditor, setNoteKeeper } = await import("../src/services/noteKeeper");
+const { setNoteEditor, setNoteKeeper, setNoteRemover } = await import("../src/services/noteKeeper");
 const routes = (await import("../src/routes/gardens")).default;
 
 const ADA = "nbh-ada", BEN = "nbh-ben", CLEO = "nbh-cleo", GUEST = "nbh-guest";
 let written = 0;
+let down = false;
 const app = (as: string) => new Hono<any>().use("*", async (c, next) => { c.set("userId", as); await next(); }).route("/", routes);
 const post = (as: string, body: unknown) => app(as).request("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -35,6 +36,11 @@ beforeEach(() => {
     written++;
     return { ok: true };
   });
+  setNoteRemover(async (member, n) => {
+    if (down) return { ok: false, error: "gateway down" };
+    fs.unlinkSync(path.join(GARDENS, member, "notes", n.locale, `${n.id}.md`));
+    return { ok: true };
+  });
   setNoteEditor(async (member, n) => {
     const file = path.join(GARDENS, member, "notes", n.locale, `${n.id}.md`);
     const [, front] = fs.readFileSync(file, "utf8").match(/^(---\n[\s\S]*?\n---\n)/)!;
@@ -44,7 +50,7 @@ beforeEach(() => {
   });
 });
 afterAll(() => {
-  setNoteKeeper(null); setNoteEditor(null);
+  setNoteKeeper(null); setNoteEditor(null); setNoteRemover(null);
   for (const id of [ADA, BEN, CLEO, GUEST]) { db.run(`DELETE FROM note_shares WHERE owner_id = ?`, [id]); db.run(`DELETE FROM users WHERE id = ?`, [id]); }
   if (before === undefined) delete process.env.MAURICE_GARDENS_DIR; else process.env.MAURICE_GARDENS_DIR = before;
   invalidateNotes();
@@ -170,5 +176,44 @@ describe("a note opened and changed in the app", () => {
       expect(JSON.stringify(seen.body)).not.toContain("Secret");
       expect((await put(who, id, { title: "x", text: "x", base: "x" })).status).toBe(403);
     }
+  });
+});
+
+describe("a note deleted in the app", () => {
+  const del = (as: string, slug: string) => app(as).request(`/note/${ADA}/${slug}`, { method: "DELETE" });
+  const make = async (title: string, more = {}) => (await (await post(ADA, { title, text: "Un.", ...more })).json() as any).note as { id: string; locale: string };
+  const file = (n: { id: string; locale: string }) => path.join(GARDENS, ADA, "notes", n.locale, `${n.id}.md`);
+
+  test("by its owner alone, even when others may write in it", async () => {
+    const n = await make("Jeter", { with: [BEN], can_write: true });
+    expect((await del(BEN, n.id)).status).toBe(403);
+    for (const who of [CLEO, GUEST]) expect((await del(who, n.id)).status).toBe(404);
+    expect(fs.existsSync(file(n))).toBe(true);
+    expect((await del(ADA, n.id)).status).toBe(200);
+    expect(fs.existsSync(file(n))).toBe(false);
+    expect((await del(ADA, n.id)).status).toBe(404);
+  });
+
+  test("its audience goes with it: the same name later starts with nobody", async () => {
+    const n = await make("Revenante", { with: [BEN], can_write: true });
+    await del(ADA, n.id);
+    expect((await make("Revenante")).id).toBe(n.id);
+    expect((await app(BEN).request(`/note/${ADA}/${n.id}`)).status).toBe(404);
+  });
+
+  test("the index line that led to it goes, a mention in a sentence stays", async () => {
+    const n = await make("Cible"), hub = await make("Table", { text: `[[${n.id}|Cible]]\n\nVoir [[${n.id}]] aussi.` });
+    await del(ADA, n.id);
+    const left = fs.readFileSync(file(hub), "utf8");
+    expect(left).toContain(`Voir [[${n.id}]] aussi.`);
+    expect(left).not.toContain("|Cible]]");
+  });
+
+  test("a deletion that fails keeps the note and who reads it", async () => {
+    const n = await make("Tenace", { with: [BEN] });
+    down = true;
+    try { expect((await del(ADA, n.id)).status).toBe(502); } finally { down = false; }
+    expect(fs.existsSync(file(n))).toBe(true);
+    expect((await app(BEN).request(`/note/${ADA}/${n.id}`)).status).toBe(200);
   });
 });
