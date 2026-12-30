@@ -18,6 +18,7 @@ import { autoCommit, gardenFor, type GardenRef } from "../../data-api/services/g
 import { indexGardenPaths } from "../../data-api/services/gardenIndex";
 import { staysInside } from "../../lib/pathInside";
 import { getNote, invalidateNotes } from "./composer/notes";
+import { forgetNote } from "./conversationNotes";
 import { addShare, sharesFor, writersOf } from "./gardens";
 import { getUser, isGuest } from "./users";
 
@@ -83,6 +84,7 @@ export async function trashing<T>(ownerId: string, slug: string, locale: string,
   try {
     const r = await remove();
     if (!done(r)) forget();
+    else forgetNote(ownerId, slug);
     return r;
   } catch (err) {
     forget();

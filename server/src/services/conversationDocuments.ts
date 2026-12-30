@@ -588,6 +588,6 @@ const plain = (s: string) => s.replace(/[<>]/g, (c) => (c === "<" ? "‹" : "›
  *  voice. Their first character is replaced by a look-alike. */
 export function defang(text: string): string {
   return text
-    .replace(/-{3,}(\s*(?:BEGIN|END)\s+(?:DOCUMENT|UNTRUSTED))/gi, (_m, rest: string) => `‑‑‑‑‑${rest}`)
+    .replace(/-{3,}(\s*(?:BEGIN|END)\s+(?:DOCUMENT|UNTRUSTED|NOTE))/gi, (_m, rest: string) => `‑‑‑‑‑${rest}`)
     .replace(/<(\/?\s*(?:system-reminder|system|document)\b)/gi, (_m, rest: string) => `‹${rest}`);
 }

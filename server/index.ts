@@ -48,6 +48,7 @@ import { readWaiting } from "./src/services/documents/reading";
 import { lookAtAll, startLibraryWatch } from "./src/services/libraryWatch";
 import conversations from "./src/routes/conversations";
 import conversationDocuments from "./src/routes/conversationDocuments";
+import conversationNotes from "./src/routes/conversationNotes";
 import reports from "./src/routes/reports";
 import admin from "./src/routes/admin";
 import me from "./src/routes/me";
@@ -458,6 +459,8 @@ app.route("/api/files", files);
 app.route("/api/conversations", conversations);
 // A conversation's documents, beside it (services/conversationDocuments.ts).
 app.route("/api/conversations", conversationDocuments);
+// The note it is about (services/conversationNotes.ts).
+app.route("/api/conversations", conversationNotes);
 app.route("/api/reports", reports);
 app.route("/api/maurices", maurices);
 app.route("/api/projects", projects);

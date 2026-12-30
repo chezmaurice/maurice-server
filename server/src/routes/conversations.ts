@@ -41,6 +41,7 @@ import { resolveFamilies, listFamilies, roomChoice, sharedInRoom } from "../serv
 import { announcePicture, generateImage, editImage, saveUploadedImage, loadImageAsDataUri } from "../services/images";
 import { closeRoomSockets, publishToRoom, publishToUser, userHasSocket } from "../services/roomBus";
 import { listDocuments, releaseAllEditing } from "../services/conversationDocuments";
+import { noteState } from "../services/conversationNotes";
 import { pushToUser } from "../services/push";
 import { indexConversationInBackground } from "../services/mcpClient";
 import { searchConversations } from "../services/conversationSearch";
@@ -271,9 +272,10 @@ conversations.get("/:id", (c) => {
   // The documents written beside it (services/conversationDocuments.ts),
   // without their text: an app reads one when it shows it.
   const documents = listDocuments(convo.id).map(({ content, ...meta }) => meta);
+  // `about_note`: the note read beside it (services/conversationNotes.ts).
   // `message_changes`: this server lets a member change or delete a message of
   // theirs — an app offers neither to a server that does not say so.
-  return c.json({ ...convo, messages, participants, entry, events, documents, message_changes: !convo.read_only });
+  return c.json({ ...convo, messages, participants, entry, events, documents, about_note: noteState(convo.id, c.get("userId")), message_changes: !convo.read_only });
 });
 
 // ── GET /api/conversations/:id/export ───────────────────────────

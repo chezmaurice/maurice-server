@@ -45,7 +45,8 @@ gardens.get("/", (c) => {
   if (isGuest(memberId)) return c.json({ gardens: [] });
   // `can_write`: this server takes a note written by hand (POST /notes).
   // `trash`: it keeps what is deleted, and holds that many.
-  return c.json({ gardens: gardensFor(memberId), can_write: true, trash: trashCount(memberId) });
+  // `beside`: a conversation can be about one (routes/conversationNotes.ts).
+  return c.json({ gardens: gardensFor(memberId), can_write: true, beside: true, trash: trashCount(memberId) });
 });
 
 /** Longer than any note written by hand; short of what would stall the index. */

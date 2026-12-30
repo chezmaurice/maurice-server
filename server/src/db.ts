@@ -900,6 +900,34 @@ db.run(`
   )
 `);
 
+// The note a conversation is about, read and changed beside the thread, and
+// the changes Maurice made or proposed there, with the text before and after
+// so that one can be undone (30 December 2026, services/conversationNotes.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS conversation_notes (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+    owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slug            TEXT NOT NULL,
+    joined_at       TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS conversation_note_changes (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    owner_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slug            TEXT NOT NULL,
+    member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    state           TEXT NOT NULL,
+    title_before    TEXT NOT NULL,
+    text_before     TEXT NOT NULL,
+    title_after     TEXT NOT NULL,
+    text_after      TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_conversation_note_changes ON conversation_note_changes(conversation_id, created_at)`);
+
 // A link's card (30 November 2026): what the household's server read of an
 // address a member pasted or shared — title, site, cover — once for everyone,
 // keyed by the address's canonical form (services/linkCards.ts): what the

@@ -24,6 +24,7 @@ import { projectForTurn, projectNotesSection, projectPromptSection, resolveProje
 import { briefsForPrompt, memberLocale } from "./domainBriefs";
 import { domainBriefTool, isDomainBriefTool, runDomainBriefTool } from "./domainTools";
 import { documentTools, documentsNote, handAuthors, isDocumentTool, listDocuments, runDocumentTool } from "./conversationDocuments";
+import { aimsAtJoinedNote, EDIT_NOTE_TOOL, joinedNote, noteNote, noteTools, runNoteTool } from "./conversationNotes";
 import { factsForPrompt, isRememberFactTool, rememberFactTool, runRememberFactTool } from "./lifeFacts";
 import { importHintSection } from "./chatImport";
 import { MAURICE_DOCS_TOOL_NAME, askMauriceDocs, mauriceDocsTool } from "./mauriceDocsTool";
@@ -371,6 +372,10 @@ function toolRosterNotice(toolNames: string[], web: boolean, pages: boolean, fil
  *  the tail of the messages. */
 const DOCUMENT_TOOLS_NOTICE =
   `\n\n## Documents\nBesides the tools above, you can write a document beside this conversation with write_document — for a text meant to be kept and worked on (a letter, an application, a report, a plan), when you are asked to draft one — and change it afterwards. Everyone in the conversation reads it next to the thread. When the conversation holds one, its current text is given to you at the end of the messages.`;
+
+/** While a note is open beside the thread (services/conversationNotes.ts). */
+const NOTE_TOOL_NOTICE =
+  `\n\n## The note beside this conversation\nThe member reads one of their notes next to the thread, and you can change it with ${EDIT_NOTE_TOOL}. Its current text is given to you at the end of the messages.`;
 
 /** The roster notice of a turn that holds nothing at all — a plugin provider
  *  that takes no tools (services/providerPlugins.ts), not even maurice_docs. */
@@ -800,6 +805,10 @@ export async function executeTool(
       if (isDocumentTool(name)) {
         return runDocumentTool(name, input || {}, { conversationId: ctx.conversationId, memberId: ctx.memberId });
       }
+      // The note read beside the thread (services/conversationNotes.ts).
+      if (name === EDIT_NOTE_TOOL) {
+        return await runNoteTool(input || {}, { conversationId: ctx.conversationId, memberId: ctx.memberId });
+      }
       // The member's files (services/fileTools.ts): alone with Maurice only,
       // with the member's own rights, checked again there.
       if (isFileTool(name)) {
@@ -838,6 +847,11 @@ export async function executeTool(
         if (name === "corpus__search" && ctx.searches) {
           const verdict = allowSearch(ctx.searches, "corpus", input?.query || "", input?.filters);
           if (!verdict.run) return { text: verdict.text, isError: false };
+        }
+        // The note beside the thread is changed with its own tool: the member
+        // sees it there, can undo it, and is asked first when others read it.
+        if (name === "garden__update_note" && aimsAtJoinedNote(ctx.conversationId, ctx.memberId, input)) {
+          return { text: `This note is the one open beside the conversation: change it with ${EDIT_NOTE_TOOL}. Nothing was changed.`, isError: true };
         }
         // A note written from an everyday turn keeps the visibility it had
         // (toolFamilies.everydayNoteInput): the model is told when that held
@@ -2084,11 +2098,17 @@ function trackedBooks(
   const hasDocuments = !!memberId && listDocuments(conversationId).length > 0;
   const documentsWithheld = hasDocuments && handAuthors(conversationId).some((id) => !mayShare(id));
   const documents = hasDocuments ? documentsNote(conversationId, documentsWithheld) : { note: "", text: "" };
+  // The note the member reads beside the thread, likewise
+  // (services/conversationNotes.ts): its owner decides, when it is not theirs.
+  const about = memberId ? joinedNote(conversationId, memberId) : null;
+  const noteWithheld = !!about && !mayShare(about.ownerId);
+  const beside = about ? noteNote(conversationId, about, noteWithheld) : { note: "", text: "" };
   const tailNotes = [
     incite ? recognitionNote(recognised!, userDisplayName) : "",
     documents.note,
+    beside.note,
   ].filter(Boolean);
-  messages.push(timeReminder(tailNotes.join("\n\n"), documents.text));
+  messages.push(timeReminder(tailNotes.join("\n\n"), [documents.text, beside.text].filter(Boolean).join("\n\n")));
 
   // Resolve the model for this turn, honouring the member's access: the
   // persona's preference if allowed, else the household default if allowed,
@@ -2225,15 +2245,19 @@ function trackedBooks(
   // (services/conversationDocuments.ts). Last of all: the roster of a
   // conversation without a document moves nobody's cached prefix.
   if (memberId && !documentsWithheld) mcpTools = [...mcpTools, ...documentTools(hasDocuments)];
+  // And changing the note beside it, while there is one.
+  if (about && !noteWithheld) mcpTools = [...mcpTools, ...noteTools()];
 
   if (textOnly) mcpTools = [];
 
   // Now that the roster is settled, tell the model what it really holds.
   // The document tools are said in a line of their own: they belong to no
   // family, and the roster's "nothing else" would deny them.
+  const holdsNoteTool = mcpTools.some((t) => t.name === EDIT_NOTE_TOOL);
   const holdsDocumentTools = mcpTools.some((t) => isDocumentTool(t.name));
-  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && !isFileTool(n) && !isActionTool(n)), wantsWeb && hasWebSearch(), wantsPages, mcpTools.some((t) => isFileTool(t.name)));
+  systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && n !== EDIT_NOTE_TOOL && !isFileTool(n) && !isActionTool(n)), wantsWeb && hasWebSearch(), wantsPages, mcpTools.some((t) => isFileTool(t.name)));
   if (holdsDocumentTools) systemPrompt += DOCUMENT_TOOLS_NOTICE;
+  if (holdsNoteTool) systemPrompt += NOTE_TOOL_NOTICE;
   if (mcpTools.some((t) => isFileTool(t.name))) systemPrompt += FILE_TOOLS_NOTICE;
   if (mcpTools.some((t) => isActionTool(t.name))) systemPrompt += ACTIONS_NOTICE;
   if (memberId && !textOnly) systemPrompt += waitingNotice(memberId, conversationId, provider);
