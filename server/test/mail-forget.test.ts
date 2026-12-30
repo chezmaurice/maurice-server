@@ -169,3 +169,15 @@ test("the history asked for and out of reach: 409, and nothing is forgotten", as
   expect(db.query(`SELECT count(*) AS n FROM mail_accounts WHERE member_id = ?`).get(ANNA)).toEqual({ n: 1 });
   expect(fs.existsSync(path.join(people, "jean-fiche.md"))).toBe(true);
 });
+
+test("one mailbox behind an account forgotten: its lines go, the account and its name in the notes stay", async () => {
+  const calls: any[] = [];
+  scan.setMailScanDeps({ call: async (_m: string, tool: string, args: any) => { calls.push({ tool, args }); return { gone: ["g1", "g2"], kept: 0 }; } });
+  const r = await forget.forgetMailbox(ANNA, "anna.example@gmail.com", { boxes: ["~support@example.org"] });
+  expect(calls[0]).toEqual({ tool: "forget_mailbox", args: { address: "anna.example@gmail.com", boxes: ["~support@example.org"] } });
+  expect(r.removed).toBeGreaterThan(0);
+  expect(fs.existsSync(path.join(people, "jean-fiche.md"))).toBe(false);
+  const livia = fs.readFileSync(path.join(people, "livia-fiche.md"), "utf8");
+  expect(livia).toContain("anna.example@gmail.com");
+  expect(livia).not.toContain("maurice-mail:g2");
+});

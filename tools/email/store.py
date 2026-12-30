@@ -64,7 +64,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from .accounts import maurice_db_path
 
@@ -154,6 +154,12 @@ CREATE TABLE IF NOT EXISTS locations (
   PRIMARY KEY (address, folder, uidvalidity, uid)
 );
 CREATE INDEX IF NOT EXISTS locations_message ON locations (message);
+CREATE TABLE IF NOT EXISTS former (
+  message TEXT NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+  address TEXT NOT NULL,
+  folder  TEXT NOT NULL,
+  PRIMARY KEY (message, address, folder)
+);
 CREATE TABLE IF NOT EXISTS triage (
   message     TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
   kind        TEXT NOT NULL,           -- bulk | correspondence | other
@@ -224,6 +230,20 @@ def _address_filter(column: str, addresses: list[str] | None) -> tuple[str, list
     return f" AND lower({column}) IN ({','.join('?' * len(addresses))})", [a.lower() for a in addresses]
 
 
+# The messages seen in the places of the temporary table and nowhere else. One
+# with no location left is where it last was; it may have been in several.
+# CROSS JOIN: the messages walked once, the few places looked up.
+_ONLY_THERE = """
+SELECT DISTINCT l.message FROM locations l CROSS JOIN place p ON p.address = lower(l.address) AND p.folder = l.folder
+ WHERE NOT EXISTS (SELECT 1 FROM locations o WHERE o.message = l.message
+                    AND (lower(o.address), o.folder) NOT IN (SELECT address, folder FROM place))
+UNION
+SELECT DISTINCT f.message FROM former f CROSS JOIN place p ON p.address = lower(f.address) AND p.folder = f.folder
+ WHERE NOT EXISTS (SELECT 1 FROM locations o WHERE o.message = f.message)
+   AND NOT EXISTS (SELECT 1 FROM former o WHERE o.message = f.message
+                    AND (lower(o.address), o.folder) NOT IN (SELECT address, folder FROM place))
+"""
+
 # The senders a mailbox's card names, heaviest first.
 TOP_SENDERS = 5
 
@@ -288,6 +308,7 @@ class MailStore:
         UIDVALIDITY, and every location of another generation purged, in one
         transaction. Returns how many locations went."""
         with self._transaction() as conn:
+            self._remember(conn, "address = ? AND folder = ? AND uidvalidity != ?", (address, folder, uidvalidity))
             gone = conn.execute(
                 "DELETE FROM locations WHERE address = ? AND folder = ? AND uidvalidity != ?",
                 (address, folder, uidvalidity),
@@ -451,6 +472,13 @@ class MailStore:
             )
         return len(stale)
 
+    @staticmethod
+    def _remember(conn: sqlite3.Connection, where: str, args: tuple[Any, ...]) -> None:
+        """Before locations go: where their messages were. A message moved or
+        deleted in the mailbox keeps its row, and forgetting that mailbox has
+        to know it came from there."""
+        conn.execute(f"INSERT OR IGNORE INTO former (message, address, folder) SELECT message, address, folder FROM locations WHERE {where}", args)
+
     # ── reconciliation (lot 2) ───────────────────────────────────────────
     def known_folders(self, address: str) -> list[tuple[str, int]]:
         """The folders ever walked for this account, with the UIDVALIDITY the
@@ -473,12 +501,15 @@ class MailStore:
         gone = [uid for uid in stored if uid not in live_uids]
         removed = 0
         with self._transaction() as conn:
+            self._remember(conn, "address = ? AND folder = ? AND uidvalidity != ?", (address, folder, uidvalidity))
             removed += conn.execute(
                 "DELETE FROM locations WHERE address = ? AND folder = ? AND uidvalidity != ?",
                 (address, folder, uidvalidity),
             ).rowcount
             for i in range(0, len(gone), 500):
                 chunk = gone[i : i + 500]
+                self._remember(conn, f"address = ? AND folder = ? AND uidvalidity = ? AND uid IN ({','.join('?' * len(chunk))})",
+                               (address, folder, uidvalidity, *chunk))
                 removed += conn.execute(
                     f"DELETE FROM locations WHERE address = ? AND folder = ? AND uidvalidity = ? AND uid IN ({','.join('?' * len(chunk))})",
                     (address, folder, uidvalidity, *chunk),
@@ -489,6 +520,7 @@ class MailStore:
         """The folder left LIST: its locations and its cursor go. Should it
         come back under the same name, it is walked afresh."""
         with self._transaction() as conn:
+            self._remember(conn, "address = ? AND folder = ?", (address, folder))
             removed = conn.execute("DELETE FROM locations WHERE address = ? AND folder = ?", (address, folder)).rowcount
             conn.execute("DELETE FROM cursors WHERE address = ? AND folder = ?", (address, folder))
         return int(removed)
@@ -826,42 +858,76 @@ class MailStore:
         with self._transaction() as conn:
             return int(conn.execute("DELETE FROM artefacts WHERE slug != ''").rowcount)
 
-    def forget_mailbox(self, address: str) -> dict[str, Any]:
+    def folders_of(self, address: str) -> list[str]:
+        """Every folder a message of this account was ever seen in."""
+        addr = address.strip().lower()
+        with self._connect() as conn:
+            return [r[0] for r in conn.execute(
+                """SELECT folder FROM locations WHERE lower(address) = ? UNION SELECT folder FROM former WHERE lower(address) = ?
+                   UNION SELECT folder FROM cursors WHERE lower(address) = ? ORDER BY 1""", (addr, addr, addr))]
+
+    def folder_counts(self, address: str) -> dict[str, int]:
+        with self._connect() as conn:
+            return {r[0]: int(r[1]) for r in conn.execute(
+                "SELECT folder, COUNT(DISTINCT message) FROM locations WHERE lower(address) = ? GROUP BY folder", (address.strip().lower(),))}
+
+    def only_in(self, places: Iterable[tuple[str, str]]) -> set[str]:
+        """The messages seen in these (address, folder) and nowhere else; one
+        with no place left, where it was last seen."""
+        with self._connect() as conn:
+            self._places(conn, places)
+            return {r[0] for r in conn.execute(_ONLY_THERE)}
+
+    @staticmethod
+    def _places(conn: sqlite3.Connection, places: Iterable[tuple[str, str]]) -> None:
+        conn.execute("CREATE TEMP TABLE place (address TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (address, folder))")
+        conn.executemany("INSERT OR IGNORE INTO place VALUES (?, ?)", [(a.lower(), f) for a, f in places])
+
+    def forget_mailbox(self, address: str, folders: list[str] | None = None) -> dict[str, Any]:
         """Forget one mailbox (specs/contacts.md, lot 6): every message seen
         only there goes — its row, its reading, its triage, its locations —
         and a message also seen in another mailbox loses only this one's
-        locations. The mailbox's cursors go, and the gone ids leave the
+        locations. With ``folders``, only those of the account: one of the
+        boxes behind it (boxes.py). A message no longer anywhere counts where
+        it was last seen. The cursors go, and the gone ids leave the
         artefacts' sources. Returns the gone ids and how many were kept."""
         addr = address.strip().lower()
-        with self._transaction() as conn:
-            here = [r[0] for r in conn.execute("SELECT DISTINCT message FROM locations WHERE lower(address) = ?", (addr,))]
-            gone: list[str] = []
-            kept = 0
-            for mid in here:
-                elsewhere = conn.execute(
-                    "SELECT 1 FROM locations WHERE message = ? AND lower(address) != ? LIMIT 1", (mid, addr)
-                ).fetchone()
-                if elsewhere:
-                    kept += 1
-                else:
-                    gone.append(mid)
-            n_locations = conn.execute("DELETE FROM locations WHERE lower(address) = ?", (addr,)).rowcount
-            for i in range(0, len(gone), 500):
-                chunk = gone[i : i + 500]
-                marks = ",".join("?" * len(chunk))
-                conn.execute(f"DELETE FROM readings WHERE message IN ({marks})", chunk)
-                conn.execute(f"DELETE FROM triage WHERE message IN ({marks})", chunk)
-                conn.execute(f"DELETE FROM messages WHERE id IN ({marks})", chunk)
-            conn.execute("DELETE FROM cursors WHERE lower(address) = ?", (addr,))
-            gone_set = set(gone)
-            for kind, key, sources in conn.execute("SELECT kind, key, sources FROM artefacts").fetchall():
-                try:
-                    ids = json.loads(sources or "[]")
-                except ValueError:
-                    continue
-                left = [x for x in ids if x not in gone_set]
-                if len(left) != len(ids):
-                    conn.execute("UPDATE artefacts SET sources = ? WHERE kind = ? AND key = ?", (json.dumps(left, ensure_ascii=False), kind, key))
+        places = [(addr, f) for f in (self.folders_of(addr) if folders is None else folders)]
+        there = "(lower(address), folder) IN (SELECT address, folder FROM place)"
+        with self._connect() as conn:
+            self._places(conn, places)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                out = self._forget(conn, addr, there)
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+        return out
+
+    @staticmethod
+    def _forget(conn: sqlite3.Connection, addr: str, there: str) -> dict[str, Any]:
+        here = {r[0] for r in conn.execute(f"SELECT DISTINCT message FROM locations WHERE {there}")}
+        gone = sorted(r[0] for r in conn.execute(_ONLY_THERE))
+        kept = len(here - set(gone))
+        n_locations = conn.execute(f"DELETE FROM locations WHERE {there}").rowcount
+        conn.execute(f"DELETE FROM former WHERE {there}")
+        for i in range(0, len(gone), 500):
+            chunk = gone[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            conn.execute(f"DELETE FROM readings WHERE message IN ({marks})", chunk)
+            conn.execute(f"DELETE FROM triage WHERE message IN ({marks})", chunk)
+            conn.execute(f"DELETE FROM messages WHERE id IN ({marks})", chunk)
+        conn.execute(f"DELETE FROM cursors WHERE {there}")
+        gone_set = set(gone)
+        for kind, key, sources in conn.execute("SELECT kind, key, sources FROM artefacts").fetchall():
+            try:
+                ids = json.loads(sources or "[]")
+            except ValueError:
+                continue
+            left = [x for x in ids if x not in gone_set]
+            if len(left) != len(ids):
+                conn.execute("UPDATE artefacts SET sources = ? WHERE kind = ? AND key = ?", (json.dumps(left, ensure_ascii=False), kind, key))
         return {"address": addr, "gone": gone, "kept": kept, "locations": int(n_locations)}
 
     def forget_artefact(self, kind: str, key: str) -> bool:

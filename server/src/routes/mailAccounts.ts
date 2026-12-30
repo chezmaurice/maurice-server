@@ -8,11 +8,13 @@ import {
   deleteMailAccount,
   getMailAccount,
   listMailAccounts,
+  parseBoxChoice,
   replacePassword,
   restoreSecret,
+  saveBoxChoice,
   type MailAccount,
 } from "../services/mailAccounts";
-import { analyseMailboxInBackground, mailScanStatus, retriage, startMailScan, type ScanView } from "../services/mailScan";
+import { analyseMailboxInBackground, applyBoxesInBackground, listBoxes, mailScanStatus, stopMailScan, retriage, startMailScan, type ScanView } from "../services/mailScan";
 import { setSenderRule } from "../services/mailSenderRules";
 import { withoutMoney } from "../services/mailboxEstimate";
 import { mailReadingStatus, readingWanted, startMailReading } from "../services/mailReading";
@@ -113,6 +115,16 @@ accounts.post("/", async (c) => {
     deleteMailAccount(uid, created.id);
     return c.json({ error: checked.last_error ?? "the mailbox refused the login", detail: checked.last_error }, 422);
   }
+  // Mailboxes others share with the member behind the same login: which to
+  // read is asked before anything is walked (PUT /:id/boxes starts it). An
+  // app that does not ask leaves the night to walk the member's own alone —
+  // what a new account says until a choice is made.
+  const list = await listBoxes(uid, checked.address).catch((err) => {
+    console.warn(`[mail] mailboxes behind ${checked.id}: ${(err as Error).message}`);
+    return null;
+  });
+  if (list) saveBoxChoice(uid, created.id, parseBoxChoice({ read: [], skip: [] }, list));
+  if (list?.boxes.some((b) => b.shared)) return c.json({ ...view(checked), choose_boxes: true }, 201);
   // The headers, then the free work of the night at once (triage,
   // calibration): the card says what reading this mailbox will take.
   analyseMailboxInBackground(uid, created.id);
@@ -228,6 +240,45 @@ accounts.post("/reading", async (c) => {
     const view = forViewer(uid, await mailScanStatus(uid));
     return c.json({ ...view, decision: d });
   } catch (err) {
+    return c.json({ error: (err as Error).message }, 422);
+  }
+});
+
+/** The mailboxes behind one login — the member's own, those shared with them —
+ *  and their own folders: which are read, how many messages are held of each.
+ *  422 when the mailbox does not answer. */
+accounts.get("/:id/boxes", async (c) => {
+  const uid = c.get("userId");
+  const account = getMailAccount(uid, c.req.param("id"));
+  if (!account) return c.json({ error: "no such mailbox" }, 404);
+  try {
+    return c.json(await listBoxes(uid, account.address));
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 422);
+  }
+});
+
+/** Choose them: `{ read, skip, forget? }` — the shared mailboxes to read, the
+ *  mailboxes and folders left out ("" is the member's own), and among those
+ *  left out, what to forget too: what was read from them and only them leaves
+ *  the store and the notes, the account stays. The walk starts after it. 400
+ *  on a choice that reads nothing, or forgets what it goes on reading. */
+accounts.put("/:id/boxes", async (c) => {
+  const uid = c.get("userId");
+  const account = getMailAccount(uid, c.req.param("id"));
+  if (!account) return c.json({ error: "no such mailbox" }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const choice = parseBoxChoice(body, await listBoxes(uid, account.address));
+    const forget: string[] = Array.isArray(body?.forget) ? [...new Set(body.forget.map(String))] as string[] : [];
+    if (forget.some((k) => !k || !choice.skip.includes(k))) return c.json({ error: "only a mailbox left out can be forgotten" }, 400);
+    saveBoxChoice(uid, account.id, choice);
+    await stopMailScan(uid);
+    const forgotten = forget.length ? await forgetMailbox(uid, account.address, { boxes: forget, locale: memberLocale(uid) }) : null;
+    applyBoxesInBackground(uid, account.id);
+    return c.json({ forgotten });
+  } catch (err) {
+    if (err instanceof MailAccountError) return fail(c, err);
     return c.json({ error: (err as Error).message }, 422);
   }
 });

@@ -398,6 +398,14 @@ async def list_tools() -> list[Tool]:
         Tool(
             name="forget_mailbox",
             description="Server-side: forget one mailbox of the member's store — messages seen only there, their readings and triage, its locations and cursors. Returns the gone message ids.",
+            inputSchema={"type": "object", "properties": {
+                "address": {"type": "string"},
+                "boxes": {"type": "array", "items": {"type": "string"}, "description": "Only these mailboxes behind the account (keys of list_boxes)."},
+            }, "required": ["address"]},
+        ),
+        Tool(
+            name="list_boxes",
+            description="Server-side: the mailboxes behind one login — the member's own and those shared with them — and which are read.",
             inputSchema={"type": "object", "properties": {"address": {"type": "string"}}, "required": ["address"]},
         ),
         Tool(
@@ -533,7 +541,9 @@ def dispatch(service: EmailService, name: str, args: dict[str, Any], *, member_i
     if name == "reading_reset":
         return service.reading_reset(accounts)
     if name == "forget_mailbox":
-        return service.forget_mailbox(accounts, str(args["address"]))
+        return service.forget_mailbox(accounts, str(args["address"]), boxes=args.get("boxes"))
+    if name == "list_boxes":
+        return service.list_boxes(accounts, str(args["address"]))
     if name == "documents_reset":
         return service.documents_reset(accounts)
     if name == "documents_record":

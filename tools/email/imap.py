@@ -30,6 +30,7 @@ from datetime import date
 from typing import Any, Callable, Sequence
 
 from .accounts import Account, CredentialError, password_for
+from .boxes import left_out
 from .message import envelope_summary, parse_message, triage_fields
 
 log = logging.getLogger("maurice.email")
@@ -358,6 +359,8 @@ class Session:
         self._uidvalidity: int | None = None
         self._uidnext: int | None = None
         self._folders: list[Folder] | None = None
+        self.delimiter = "/"
+        self._prefixes: tuple[str, ...] | None = None
         self._capabilities: set[bytes] | None = None
 
     # ── connection ───────────────────────────────────────────────────────
@@ -414,8 +417,10 @@ class Session:
             raise MailboxError(f"cannot list folders of {self.account.address}: {exc}") from exc
         folders = []
         taken: set[str] = set()
-        for flags, _delim, name in entries:
+        for flags, delim, name in entries:
             name = _decode(name)
+            if delim:
+                self.delimiter = _decode(delim)
             flags = {f if isinstance(f, bytes) else str(f).encode() for f in flags}
             role = "inbox" if name.upper() == "INBOX" else None
             for flag, flag_role in _ROLE_FLAGS.items():
@@ -445,6 +450,11 @@ class Session:
             for f in folders:
                 if f.role == "all":
                     return f.name
+            if self.left_out("INBOX"):
+                # The member reads only a box shared with them here.
+                kept = self.searchable_folders()
+                if kept:
+                    return next((n for n in kept if n.rsplit(self.delimiter, 1)[-1].upper() == "INBOX"), kept[0])
             return "INBOX"
         for f in folders:
             if f.name == folder:
@@ -455,15 +465,38 @@ class Session:
         names = ", ".join(f.name for f in folders if f.selectable)
         raise MailboxError(f"{self.account.address} has no folder or role {folder!r}; it has: {names}")
 
+    def shared_prefixes(self) -> tuple[str, ...]:
+        """The prefixes the server declares for other people's and shared
+        mailboxes (NAMESPACE, RFC 2342); empty when it declares none."""
+        if self._prefixes is None:
+            found: list[str] = []
+            try:
+                client = self.client()
+                if client.has_capability("NAMESPACE"):
+                    spaces = client.namespace()
+                    for group in tuple(spaces)[1:3]:
+                        found += [_decode(prefix) for prefix, _delim in group or () if prefix]
+            except AccountUnavailable:
+                raise
+            except Exception as exc:  # noqa: BLE001 — a courtesy of the server, not a need
+                log.warning("mailbox %s: NAMESPACE failed: %s", self.account.name, type(exc).__name__)
+            self._prefixes = tuple(sorted(found, key=len, reverse=True))
+        return self._prefixes
+
+    def left_out(self, folder: str) -> bool:
+        """Whether the member's choice of mailboxes leaves this folder out."""
+        choice = self.account.choice
+        return choice is not None and left_out(folder, choice, self.shared_prefixes())
+
     def searchable_folders(self, refresh: bool = False) -> list[str]:
         """Every folder "everywhere" means: all selectable ones but junk,
-        trash and drafts. On Gmail the \\All folder already holds everything
-        else, so it is the only one."""
+        trash and drafts, and what the member's choice leaves out. On Gmail
+        the \\All folder already holds everything else, so it is the only one."""
         folders = [f for f in self.folders(refresh=refresh) if f.selectable]
         for f in folders:
             if f.role == "all":
                 return [f.name]
-        return [f.name for f in folders if f.role not in SKIPPED_BY_DEFAULT]
+        return [f.name for f in folders if f.role not in SKIPPED_BY_DEFAULT and not self.left_out(f.name)]
 
     def counts(self, folder: str) -> dict[str, int]:
         try:

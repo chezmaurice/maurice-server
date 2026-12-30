@@ -143,6 +143,7 @@ SERVER_ONLY_TOOLS = frozenset({
     "email__documents_record",
     "email__documents_reset",
     "email__forget_mailbox",
+    "email__list_boxes",
 })
 
 

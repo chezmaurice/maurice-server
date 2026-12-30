@@ -191,3 +191,80 @@ test("deleting a member takes their accounts with them", async () => {
   db.run(`DELETE FROM users WHERE id = 'ma-gone'`);
   expect(svc.listMailAccounts("ma-gone")).toHaveLength(0);
 });
+
+// ── several mailboxes behind one login (30 December 2026) ───────────────
+
+const DESK = "~support@example.org";
+const LIST = (read: string[] = []) => ({
+  account: "anna.example@contactoffice.com", delimiter: "/",
+  boxes: [
+    { key: "", name: "anna.example@contactoffice.com", shared: false, read: true, messages: 0 },
+    { key: DESK, name: "support@example.org", shared: true, read: read.includes(DESK), messages: 0 },
+  ],
+  folders: [{ key: "INBOX", name: "INBOX", shared: false, read: true, messages: 0 }, { key: "Jira", name: "Jira", shared: false, read: true, messages: 0 }],
+});
+
+function gateway(list: any = LIST()) {
+  const calls: Array<{ tool: string; args: any }> = [];
+  setMailScanDeps({ pollMs: 1, call: async (_m: string, tool: string, args: any) => {
+    calls.push({ tool, args });
+    if (tool === "list_boxes") return list;
+    if (tool === "forget_mailbox") return { gone: [], kept: 2 };
+    if (tool === "scan_status") return { job: { id: "j", state: "done", counts: {} }, totals: {} };
+    return { status: "started" };
+  } });
+  return calls;
+}
+const box = { address: "anna.example@contactoffice.com", password: "good-app-password", host: "imap.contactoffice.com" };
+const chosen = () => svc.accountsForTool(ANNA)[0]!.boxes;
+
+test("a login that opens shared mailboxes asks which to read, and walks nothing before", async () => {
+  const calls = gateway();
+  const res = await add(annaAuth, box);
+  expect(res.status).toBe(201);
+  expect(((await res.json()) as any).choose_boxes).toBe(true);
+  expect(chosen()).toEqual({ read: [], skip: [DESK], delimiter: "/" });
+  await Bun.sleep(5);
+  expect(calls.map((c) => c.tool)).toEqual(["list_boxes"]);
+});
+
+test("a login with one mailbox is walked at once; one whose list fails too, its own mailbox alone", async () => {
+  const one = LIST(); one.boxes.pop();
+  let calls = gateway(one);
+  expect(((await (await add(annaAuth, box)).json()) as any).choose_boxes).toBeUndefined();
+  await Bun.sleep(5);
+  expect(calls.map((c) => c.tool)).toContain("scan_mailbox");
+  db.run(`DELETE FROM mail_accounts`);
+  calls = gateway({ error: "down" });
+  expect((await add(annaAuth, box)).status).toBe(201);
+  await Bun.sleep(5);
+  expect(calls.map((c) => c.tool)).toContain("scan_mailbox");
+  expect(chosen()).toEqual({ read: [], skip: [] });
+});
+
+test("the choice: kept for the tool, sorted then walked; what is left out can be forgotten, the account stays", async () => {
+  const calls = gateway();
+  const { id } = (await (await add(annaAuth, box)).json()) as any;
+  const put = (body: unknown, auth = annaAuth) => req(auth, `/${id}/boxes`, { method: "PUT", body: JSON.stringify(body) });
+  expect((await put({ read: [DESK], skip: ["Jira"] })).status).toBe(200);
+  expect(chosen()).toEqual({ read: [DESK], skip: ["Jira"], delimiter: "/" });
+  await Bun.sleep(10);
+  const tools = calls.map((c) => c.tool);
+  expect(tools.indexOf("triage_mailbox")).toBeGreaterThan(-1);
+  expect(tools.indexOf("scan_mailbox")).toBeGreaterThan(tools.indexOf("triage_mailbox"));
+  // Nothing read, a mailbox still read, the member's own: refused.
+  expect((await put({ read: [], skip: ["", DESK] })).status).toBe(400);
+  expect((await put({ read: [], skip: ["INBOX", "Jira"] })).status).toBe(400);
+  expect((await put({ read: [DESK], skip: [], forget: [DESK] })).status).toBe(400);
+  expect((await put({ read: [], skip: [] }, benAuth)).status).toBe(404);
+  // A shared mailbox named nowhere is left out all the same.
+  expect((await put({ read: [], skip: [] })).status).toBe(200);
+  expect(chosen()).toEqual({ read: [], skip: [DESK], delimiter: "/" });
+});
+
+test("an account from before the choice reaches the tool without one", async () => {
+  gateway();
+  await add(annaAuth, box);
+  db.run(`UPDATE mail_accounts SET boxes = NULL`);
+  expect(chosen()).toBeUndefined();
+});

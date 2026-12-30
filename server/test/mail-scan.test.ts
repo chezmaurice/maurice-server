@@ -107,7 +107,8 @@ test("adding a mailbox starts the walk as that member, without waiting for it", 
   const res = await req("/", { method: "POST", body: JSON.stringify({ address: "anna.example@gmail.com", password: "good" }) });
   expect(res.status).toBe(201);
   await new Promise((r) => setTimeout(r, 20));
-  expect(calls[0]).toMatchObject({ member: ANNA, tool: "scan_mailbox", args: {} });
+  // The mailboxes behind the login first: a shared one would be asked about.
+  expect(calls.slice(0, 2)).toMatchObject([{ member: ANNA, tool: "list_boxes" }, { member: ANNA, tool: "scan_mailbox", args: {} }]);
 });
 
 test("a mailbox that refuses the login starts nothing", async () => {

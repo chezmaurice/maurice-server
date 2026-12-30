@@ -10,7 +10,7 @@ import { mailboxViews, type MailboxView } from "./mailboxEstimate";
 import { listSenderRules, senderRulesForTriage } from "./mailSenderRules";
 import { startMailDocuments } from "./mailDocuments";
 import { contactAddresses, listContactAccounts, syncContacts } from "./contactAccounts";
-import { approvedMailboxAddresses, getMailAccount, listMailAccounts } from "./mailAccounts";
+import { approvedMailboxAddresses, getMailAccount, listMailAccounts, type BoxList } from "./mailAccounts";
 
 // The header walk, driven from the server (specs/mail-import.md, the wiring
 // of lot 1, settled 26 September 2026).
@@ -200,6 +200,30 @@ export async function startMailScan(memberId: string): Promise<ScanView> {
   } catch (err) {
     return scanView({ error: `the mail tool could not be reached: ${(err as Error).message}` });
   }
+}
+
+/** The mailboxes behind one account, asked of the mailbox itself. */
+export async function listBoxes(memberId: string, address: string): Promise<BoxList> {
+  const r = await deps.call(memberId, "list_boxes", { address });
+  if (r?.error || r?.raw || !Array.isArray(r?.boxes)) throw new Error(String(r?.error ?? r?.raw ?? "the mailboxes could not be listed"));
+  return { delimiter: String(r.delimiter ?? "/"), boxes: r.boxes, folders: Array.isArray(r.folders) ? r.folders : [] };
+}
+
+/** Stop the member's walk, if one runs, and wait until it has: it took its
+ *  folders when it started, and would go on filling a mailbox just left out. */
+export async function stopMailScan(memberId: string): Promise<void> {
+  const view = scanView(await deps.call(memberId, "scan_status", {}));
+  if (!view.running) return;
+  await deps.call(memberId, "scan_stop", {});
+  await waitIdle(memberId, { ...deps, pollMs: Math.min(deps.pollMs ?? 1_000, 1_000), maxWaitMs: 90_000 });
+}
+
+/** The choice of mailboxes changed: sort again at once — nothing of a mailbox
+ *  left out may be read tonight — then walk what is newly chosen. */
+export function applyBoxesInBackground(memberId: string, accountId: string): void {
+  retriage(memberId)
+    .catch((err) => console.warn(`[mail] triage after a choice of mailboxes for ${memberId}: ${(err as Error).message}`))
+    .finally(() => analyseMailboxInBackground(memberId, accountId));
 }
 
 /** Each named sender with the member's rule on it, if any. */

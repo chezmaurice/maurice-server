@@ -55,6 +55,32 @@ export interface MailAccount {
   updated_at: string;
   /** When the member said yes to reading this mailbox; null: not read. */
   reading_approved_at: string | null;
+  /** The member's choice of mailboxes, as JSON (`BoxChoice`); null: all. */
+  boxes: string | null;
+}
+
+/** Which of the mailboxes behind an account are read (tools/email/boxes.py):
+ *  the shared ones the member said yes to, and what is left out — a mailbox
+ *  ("" is the member's own) or one of their folders. */
+export interface BoxChoice {
+  read: string[];
+  skip: string[];
+  delimiter?: string;
+}
+
+/** One mailbox behind an account, or one folder, as the tool lists them. */
+export interface MailBox {
+  key: string;
+  name: string;
+  shared: boolean;
+  read: boolean;
+  messages: number;
+}
+
+export interface BoxList {
+  delimiter: string;
+  boxes: MailBox[];
+  folders: MailBox[];
 }
 
 export class MailAccountError extends Error {
@@ -124,7 +150,7 @@ export function decryptSecret(sealed: string): string {
 // ── accounts ────────────────────────────────────────────────────────────
 
 const COLUMNS = `id, member_id, address, name, provider, host, port, security, username,
-  state, last_error, checked_at, created_at, updated_at, reading_approved_at`;
+  state, last_error, checked_at, created_at, updated_at, reading_approved_at, boxes`;
 
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -217,12 +243,36 @@ export function createMailAccount(memberId: string, input: MailAccountInput): Ma
   if (taken) throw new MailAccountError(`${v.address} is already one of your accounts`, 409);
   const id = randomUUID();
   db.run(
-    `INSERT INTO mail_accounts (id, member_id, address, name, provider, host, port, security, username, secret)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO mail_accounts (id, member_id, address, name, provider, host, port, security, username, secret, boxes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, memberId, v.address, v.name ?? null, v.provider ?? null, v.host ?? null, v.port ?? null, v.security ?? null,
-     v.username ?? null, encryptSecret(v.password)],
+     v.username ?? null, encryptSecret(v.password),
+     // Nothing chosen yet: their own mailbox, and none shared with them.
+     JSON.stringify({ read: [], skip: [] } satisfies BoxChoice)],
   );
   return getMailAccount(memberId, id)!;
+}
+
+export function saveBoxChoice(memberId: string, id: string, choice: BoxChoice): void {
+  db.run(`UPDATE mail_accounts SET boxes = ?, updated_at = datetime('now') WHERE id = ? AND member_id = ?`, [JSON.stringify(choice), id, memberId]);
+}
+
+/** A choice as the app sends it, checked against what is there. */
+export function parseBoxChoice(body: any, list: BoxList): BoxChoice {
+  const keys = (v: unknown, name: string): string[] => {
+    if (!Array.isArray(v) || v.some((x) => typeof x !== "string") || v.length > 2000) throw new MailAccountError(`${name} must be a list of mailboxes`);
+    return [...new Set(v as string[])];
+  };
+  const known = new Set([...list.boxes, ...list.folders].map((b) => b.key));
+  const shared = new Set(list.boxes.filter((b) => b.shared).map((b) => b.key));
+  const read = keys(body?.read, "read").filter((k) => shared.has(k));
+  const skip = keys(body?.skip, "skip").filter((k) => known.has(k) && !read.includes(k));
+  // A shared mailbox named in neither is left out, and said so: the sorting
+  // tells a mailbox by the choice alone, without asking the server.
+  for (const k of shared) if (!read.includes(k) && !skip.includes(k)) skip.push(k);
+  const own = !skip.includes("") && (!list.folders.length || list.folders.some((f) => !skip.includes(f.key)));
+  if (!own && !read.length) throw new MailAccountError("at least one mailbox has to be read; to read none, remove the account");
+  return { read, skip, delimiter: list.delimiter };
 }
 
 /** A new password for an account; the previous sealed one, to put back if the
@@ -260,12 +310,20 @@ export function recordCheck(memberId: string, id: string, state: "ok" | "error",
  *  longer opens (the key changed) comes back without one and says so. */
 export function accountsForTool(memberId: string): Array<Record<string, unknown>> {
   const rows = db
-    .query(`SELECT id, address, name, provider, host, port, security, username, secret FROM mail_accounts
+    .query(`SELECT id, address, name, provider, host, port, security, username, secret, boxes FROM mail_accounts
             WHERE member_id = ? ORDER BY created_at, address`)
     .all(memberId) as Array<MailAccount & { secret: string }>;
   return rows.map(({ secret, ...row }) => {
     const out: Record<string, unknown> = { ...row };
     for (const k of Object.keys(out)) if (out[k] === null) delete out[k];
+    if (row.boxes) {
+      try {
+        out.boxes = JSON.parse(row.boxes);
+      } catch {
+        // Unreadable: the careful reading of it, their own mailbox alone.
+        out.boxes = { read: [], skip: [] };
+      }
+    }
     try {
       out.password = decryptSecret(secret);
     } catch {

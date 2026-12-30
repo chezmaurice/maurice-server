@@ -280,7 +280,7 @@ export interface ForgetResult {
   history: "kept" | "rewritten" | string;
 }
 
-export async function forgetMailbox(memberId: string, address: string, opts: { history?: boolean; locale?: string } = {}): Promise<ForgetResult> {
+export async function forgetMailbox(memberId: string, address: string, opts: { history?: boolean; locale?: string; boxes?: string[] } = {}): Promise<ForgetResult> {
   const garden = gardenFor(memberId);
   if (!garden) throw new Error("the member has no notes");
   // Asked for the history and unable to give it: nothing is forgotten, and
@@ -290,15 +290,18 @@ export async function forgetMailbox(memberId: string, address: string, opts: { h
     const blocked = historyBlocked(garden);
     if (blocked) throw new HistoryBlocked(blocked);
   }
-  const label = mailboxLabels(listMailAccounts(memberId)).get(address.toLowerCase()) ?? null;
-  const r = await mailToolCall(memberId, "forget_mailbox", { address });
+  // One of the mailboxes behind the account (tools/email/boxes.py): the
+  // account goes on, so its name stays where the notes say it.
+  const whole = !opts.boxes;
+  const label = whole ? mailboxLabels(listMailAccounts(memberId)).get(address.toLowerCase()) ?? null : null;
+  const r = await mailToolCall(memberId, "forget_mailbox", whole ? { address } : { address, boxes: opts.boxes });
   if (r?.error || r?.raw) throw new Error(String(r.error ?? r.raw));
   const gone = new Set<string>((r.gone ?? []).map(String));
   const locale = opts.locale ?? "fr";
-  const pruned = gone.size ? pruneGarden(garden, locale, gone, address, label) : { changed: [], removed: [] };
+  const pruned = gone.size ? pruneGarden(garden, locale, gone, whole ? address : "", label) : { changed: [], removed: [] };
   const files = [...pruned.changed, ...pruned.removed];
   if (files.length) {
-    autoCommit(garden, files, `Mail: ${address} forgotten — ${pruned.changed.length} pruned, ${pruned.removed.length} removed`);
+    autoCommit(garden, files, `Mail: ${whole ? address : `part of ${address}`} forgotten — ${pruned.changed.length} pruned, ${pruned.removed.length} removed`);
     invalidateNotes(memberId);
     syncCorpus(memberId, files);
   }

@@ -46,6 +46,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     import tomli as tomllib  # type: ignore[no-redef]
 
 from . import providers
+from .boxes import Choice
 
 log = logging.getLogger("maurice.email")
 
@@ -83,6 +84,8 @@ class Account:
     # An account from the server carries its password; a file account never does.
     password: str | None = field(default=None, repr=False, compare=False)
     password_error: str | None = None
+    # Which of the mailboxes behind this login are read; None: all (boxes.py).
+    choice: Choice | None = None
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -344,7 +347,7 @@ def fetch_app_accounts(member_id: str, taken: set[tuple[str, str]]) -> tuple[lis
         return [], f"the server could not be reached for your accounts ({last})"
     accounts = []
     for raw in body.get("accounts", []):
-        entry = {k: v for k, v in raw.items() if k not in {"id", "password", "password_error"}}
+        entry = {k: v for k, v in raw.items() if k not in {"id", "password", "password_error", "boxes"}}
         entry["member"] = member_id
         try:
             account = _account(entry, taken, dedupe=True)
@@ -352,6 +355,7 @@ def fetch_app_accounts(member_id: str, taken: set[tuple[str, str]]) -> tuple[lis
             log.warning("account %s from the app is unusable: %s", raw.get("address"), exc)
             continue
         accounts.append(
-            replace(account, source="app", password=raw.get("password"), password_error=raw.get("password_error"))
+            replace(account, source="app", password=raw.get("password"), password_error=raw.get("password_error"),
+                    choice=Choice.of(raw.get("boxes")))
         )
     return accounts, None

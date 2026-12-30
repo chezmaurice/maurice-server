@@ -17,7 +17,8 @@ from typing import Any, Callable
 
 from . import accounts as accounts_mod
 from .accounts import Account, ConfigError, EmailConfig
-from .imap import AccountUnavailable, MailboxError, Session, build_criteria, default_client_factory, gmail_query
+from .boxes import OWN, display_name, left_out, own_root, shared_box, under
+from .imap import SKIPPED_BY_DEFAULT, AccountUnavailable, MailboxError, Session, build_criteria, default_client_factory, gmail_query
 from . import calibrate as calibrate_mod
 from . import sealing
 from . import triage as triage_mod
@@ -179,6 +180,8 @@ class EmailService:
             for old in [k for k in self._sessions if k[:2] == key[:2]]:
                 self._sessions.pop(old).close()
             self._sessions[key] = Session(account, self.client_factory)
+        # The same login, perhaps with another choice of mailboxes.
+        self._sessions[key].account = account
         return self._sessions[key]
 
     def _pick(self, accounts: list[Account], name: str | None) -> list[Account]:
@@ -348,7 +351,12 @@ class EmailService:
         ``rules`` are their senders set aside (address → days kept, 0 none)."""
         _member_id, store = self._member_store(accounts)
         member = {a.address.lower() for a in accounts}
-        return triage_mod.triage_store(store, member, set(contacts or []), rules)
+        places = [
+            (a.address, folder)
+            for a in accounts if a.choice is not None
+            for folder in store.folders_of(a.address) if left_out(folder, a.choice)
+        ]
+        return triage_mod.triage_store(store, member, set(contacts or []), rules, store.only_in(places) if places else None)
 
     def report(self, accounts: list[Account], years: int = 3) -> dict[str, Any]:
         _member_id, store = self._member_store(accounts)
@@ -484,10 +492,56 @@ class EmailService:
             n_declined += 1
         return {"recorded": {"written": n_written, "deleted": n_deleted, "declined": n_declined, "forgotten": n_forgotten}, "artefacts": store.artefacts()}
 
-    def forget_mailbox(self, accounts: list[Account], address: str) -> dict[str, Any]:
-        """Forget one mailbox of the member's store (``MailStore.forget_mailbox``)."""
+    def forget_mailbox(self, accounts: list[Account], address: str, boxes: list[str] | None = None) -> dict[str, Any]:
+        """Forget one mailbox of the member's store (``MailStore.forget_mailbox``);
+        with ``boxes``, only those behind the account (keys of ``list_boxes``:
+        a shared mailbox, or one of the member's folders)."""
         _member_id, store = self._member_store(accounts)
-        return store.forget_mailbox(address)
+        if boxes is None:
+            return store.forget_mailbox(address)
+        keys = [b for b in boxes if b]
+        if not keys:
+            raise MailboxError("name the mailboxes to forget")
+        acc = self._one(accounts, address)
+        delimiter = acc.choice.delimiter if acc.choice else "/"
+        folders = [f for f in store.folders_of(acc.address) if any(under(f, k, delimiter) for k in keys)]
+        return store.forget_mailbox(acc.address, folders)
+
+    def list_boxes(self, accounts: list[Account], account: str) -> dict[str, Any]:
+        """The mailboxes behind one login — the member's own, then the shared
+        ones — and the member's own folders, each with whether it is read and
+        how many messages the store holds of it. Names only; nothing is
+        opened. No folder to choose where one folder holds everything
+        (Gmail, Proton)."""
+        acc = self._one(accounts, account)
+        session = self._session(acc)
+        store = self._existing_store(accounts)
+        with session.lock:
+            folders = [f for f in session.folders(refresh=True) if f.selectable]
+            prefixes, delimiter = session.shared_prefixes(), session.delimiter
+            whole = any(f.role == "all" for f in folders)
+            shared: dict[str, None] = {}
+            own: dict[str, None] = {}
+            for f in folders:
+                box = shared_box(f.name, delimiter, prefixes)
+                if box is not None:
+                    shared.setdefault(box)
+                elif f.role not in SKIPPED_BY_DEFAULT:
+                    own.setdefault(own_root(f.name, delimiter))
+        counts = store.folder_counts(acc.address) if store else {}
+
+        def entry(key: str, name: str, is_shared: bool) -> dict[str, Any]:
+            choice = acc.choice
+            read = True if choice is None else key in choice.read if is_shared else key not in choice.skip
+            held = sum(n for f, n in counts.items() if (under(f, key, delimiter) if key else shared_box(f, delimiter, prefixes) is None))
+            return {"key": key, "name": name, "shared": is_shared, "read": read, "messages": held}
+
+        return {
+            "account": acc.address,
+            "delimiter": delimiter,
+            "boxes": [entry(OWN, acc.address, False)] + [entry(k, display_name(k, prefixes), True) for k in sorted(shared)],
+            "folders": [] if whole else [entry(k, k, False) for k in own],
+        }
 
     def documents_reset(self, accounts: list[Account]) -> dict[str, Any]:
         """Forget every artefact but the refusals (``reset_artefacts``)."""
@@ -547,7 +601,7 @@ class EmailService:
         with session.lock:
             folders = []
             for f in session.folders(refresh=True):
-                if not f.selectable:
+                if not f.selectable or session.left_out(f.name):
                     continue
                 entry = f.as_dict()
                 if counts:

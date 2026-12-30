@@ -113,20 +113,27 @@ def rule_cutoffs(rules: dict[str, int | None] | None, now: datetime | None = Non
     return out
 
 
-def triage_store(store: MailStore, member: set[str], contacts: set[str] | None = None, rules: dict[str, int | None] | None = None) -> dict[str, Any]:
+def triage_store(store: MailStore, member: set[str], contacts: set[str] | None = None, rules: dict[str, int | None] | None = None,
+                 left_out: set[str] | None = None) -> dict[str, Any]:
     """Recompute the verdict of every message in the store. Two passes over
     the headers — the first to learn who the member answers, the second to
-    decide — and one transaction to write."""
+    decide — and one transaction to write. ``left_out`` are the messages of
+    the mailboxes the member leaves out (boxes.py): nothing of theirs is read,
+    and answering one of them makes nobody a correspondent."""
+    left_out = left_out or set()
     member = {m.lower() for m in member}
     contacts = {c.lower() for c in (contacts or set())}
     cutoffs = rule_cutoffs(rules)
-    replied = replied_addresses(store.headers(), member)
+    replied = replied_addresses((r for r in store.headers() if r["id"] not in left_out), member)
     at = now_iso()
     verdicts: list[tuple[str, str, str, str]] = []
     counts: dict[str, int] = {k: 0 for k in KINDS}
     reasons: dict[str, int] = defaultdict(int)
     for row in store.headers():
-        kind, reason = classify(row, member=member, replied=replied, contacts=contacts, cutoffs=cutoffs)
+        if row["id"] in left_out:
+            kind, reason = "bulk", "box_left_out"
+        else:
+            kind, reason = classify(row, member=member, replied=replied, contacts=contacts, cutoffs=cutoffs)
         verdicts.append((row["id"], kind, reason, at))
         counts[kind] += 1
         reasons[reason] += 1

@@ -121,6 +121,10 @@ class Reconciler:
         for folder, remembered in self.store.known_folders(address):
             if self.stopping.is_set():
                 return
+            if session.left_out(folder):
+                # Not read any more, by the member's choice: what was walked
+                # stays as it is until they forget it.
+                continue
             if folder not in live:
                 removed = self.store.drop_folder(address, folder)
                 self.counts["dropped_folders"] += 1
