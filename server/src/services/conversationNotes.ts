@@ -100,6 +100,8 @@ export function joinNote(conversationId: string, memberId: string, ownerId: stri
      ON CONFLICT(conversation_id) DO UPDATE SET owner_id = excluded.owner_id, slug = excluded.slug, joined_at = datetime('now')`,
     [conversationId, ownerId, slug],
   );
+  // A proposal left in the note before this one: nobody is looking at it.
+  db.run(`UPDATE conversation_note_changes SET state = 'refused' WHERE conversation_id = ? AND state = 'proposed' AND NOT (owner_id = ? AND slug = ?)`, [conversationId, ownerId, slug]);
   tell(conversationId);
   return { ok: true };
 }
@@ -125,14 +127,22 @@ const tell = (conversationId: string) => publishToRoom(conversationId, { type: "
 
 const reads = (note: NoteText, title: string, text: string) => note.title === title && note.text === text;
 
+/** What became of every change made from this conversation, whichever note it
+ *  was in: the thread still carries a line about each. No text here. */
+function history(conversationId: string, j: Joined | null): NoteChangeView[] {
+  const all = db.query(`SELECT * FROM conversation_note_changes WHERE conversation_id = ? ORDER BY created_at DESC, rowid DESC`).all(conversationId) as ChangeRow[];
+  return all.map((r) => (j && r.owner_id === j.ownerId && r.slug === j.slug ? view(r, j.note) : { ...bare(r), can_undo: false }));
+}
+
 function rows(conversationId: string, ownerId: string, slug: string): ChangeRow[] {
   return db.query(
     `SELECT * FROM conversation_note_changes WHERE conversation_id = ? AND owner_id = ? AND slug = ? ORDER BY created_at DESC, rowid DESC`,
   ).all(conversationId, ownerId, slug) as ChangeRow[];
 }
 
+const bare = (r: ChangeRow) => ({ id: r.id, state: r.state, owner_id: r.owner_id, slug: r.slug, created_at: r.created_at });
 const view = (r: ChangeRow, note: NoteText): NoteChangeView => ({
-  id: r.id, state: r.state, owner_id: r.owner_id, slug: r.slug, created_at: r.created_at,
+  ...bare(r),
   can_undo: r.state === "applied" && reads(note, r.title_after, r.text_after),
 });
 
@@ -149,13 +159,13 @@ const settle = (id: string, state: ChangeState) => db.run(`UPDATE conversation_n
 
 export function noteState(conversationId: string, memberId: string): NoteState {
   const j = joinedNote(conversationId, memberId);
-  if (!j) return { note: null, changes: [], latest: null };
+  if (!j) return { note: null, changes: alone(conversationId, memberId) ? history(conversationId, null) : [], latest: null };
   const waiting = pending(conversationId, j);
   const all = rows(conversationId, j.ownerId, j.slug);
   const shown = waiting ?? all.find((r) => view(r, j.note).can_undo) ?? null;
   return {
     note: { owner_id: j.ownerId, slug: j.slug, title: j.note.title, locale: j.note.locale },
-    changes: all.map((r) => view(r, j.note)),
+    changes: history(conversationId, j),
     latest: shown && {
       ...view(shown, j.note),
       title_before: shown.title_before, text_before: shown.text_before, title_after: shown.title_after, text_after: shown.text_after,

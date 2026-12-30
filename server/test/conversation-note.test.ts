@@ -204,6 +204,19 @@ test("a proposal the note has moved away from is no longer offered", async () =>
   expect((await call(ANNA, "GET", `/${id}/note`)).body).toMatchObject({ latest: null, changes: [{ state: "outdated" }] });
 });
 
+test("another note in the same conversation: the thread still knows what became of the first one's changes", async () => {
+  write(ANNA, "courses", "Courses", "- pain");
+  addShare(ANNA, "vacances", BEN);
+  const id = createConversation(ANNA).id;
+  await join(ANNA, id);
+  await turn(id, ANNA, edit("9 h", "10 h"));
+  const state = (await join(ANNA, id, ANNA, "courses")).body;
+  expect(state).toMatchObject({ note: { slug: "courses" }, latest: null, changes: [{ slug: "vacances", state: "refused", can_undo: false }] });
+  await turn(id, ANNA, edit("- pain", "- pain\n- beurre"));
+  expect(readNote(ANNA, "courses")!.text).toBe("- pain\n- beurre");
+  expect(text()).toBe(TEXT);
+});
+
 test("an edit that names no single place changes nothing", async () => {
   const id = createConversation(ANNA).id;
   await join(ANNA, id);
@@ -232,7 +245,7 @@ test("who may: the owner, or someone they let write; nobody else learns it exist
   expect(t.results[0].text).toContain("PROPOSED");
   // Taken out of it since: the conversation is about nothing any more.
   removeShare(ANNA, "vacances", BEN);
-  expect((await call(BEN, "GET", `/${bens}/note`)).body).toEqual({ note: null, changes: [], latest: null });
+  expect((await call(BEN, "GET", `/${bens}/note`)).body).toMatchObject({ note: null, changes: [{ state: "proposed", can_undo: false }], latest: null });
   const after = await turn(bens, BEN, edit("9 h", "8 h"));
   expect(after.tools).not.toContain("edit_note");
   expect(after.tail).not.toContain("train");
@@ -293,6 +306,6 @@ test("let go of, or deleted: the conversation keeps nothing of it", async () => 
   const gardens = new Hono<any>().use("*", async (c, next) => { c.set("userId", ANNA); await next(); }).route("/", gardenRoutes);
   expect((await on(gardens)(ANNA, "DELETE", `/note/${ANNA}/vacances`)).status).toBe(200);
   for (const t of ["conversation_notes", "conversation_note_changes"]) {
-    expect(db.query(`SELECT COUNT(*) AS n FROM ${t} WHERE owner_id = ?`).get(ANNA)).toEqual({ n: 0 });
+    expect(db.query(`SELECT COUNT(*) AS n FROM ${t} WHERE owner_id = ? AND slug = 'vacances'`).get(ANNA)).toEqual({ n: 0 });
   }
 });
