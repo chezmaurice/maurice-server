@@ -196,9 +196,9 @@ test("deleting a member takes their accounts with them", async () => {
 
 const DESK = "~support@example.org";
 const LIST = (read: string[] = []) => ({
-  account: "anna.example@contactoffice.com", delimiter: "/",
+  account: "anna@post.example", delimiter: "/",
   boxes: [
-    { key: "", name: "anna.example@contactoffice.com", shared: false, read: true, messages: 0 },
+    { key: "", name: "anna@post.example", shared: false, read: true, messages: 0 },
     { key: DESK, name: "support@example.org", shared: true, read: read.includes(DESK), messages: 0 },
   ],
   folders: [{ key: "INBOX", name: "INBOX", shared: false, read: true, messages: 0 }, { key: "Jira", name: "Jira", shared: false, read: true, messages: 0 }],
@@ -215,7 +215,7 @@ function gateway(list: any = LIST()) {
   } });
   return calls;
 }
-const box = { address: "anna.example@contactoffice.com", password: "good-app-password", host: "imap.contactoffice.com" };
+const box = { address: "anna@post.example", password: "good-app-password", host: "imap.contactoffice.com" };
 const chosen = () => svc.accountsForTool(ANNA)[0]!.boxes;
 
 test("a login that opens shared mailboxes asks which to read, and walks nothing before", async () => {
