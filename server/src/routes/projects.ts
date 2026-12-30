@@ -8,6 +8,7 @@ import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services
 import { DiskRefused, LibraryUnavailable } from "../services/files";
 import { actionsOf, allActions, approveActions, build, openScreen, publishNow, runAction, screensOf, toPublish, viewLibrary, type Action } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
+import { planOf, runNow, schedulesOf, setSchedule } from "../services/actions/schedules";
 import { takeOutNotes } from "../services/actions/notes";
 import { provider } from "../services/documents/reading";
 import { answer, changesOf, gone, invitations, invite, isShared, peopleOf, takeOut } from "../services/projectMembers";
@@ -273,6 +274,26 @@ projects.post("/:id/screens/:slug", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   await upToDate([me]);
   const s = p && (await openScreen(me, p, c.req.param("slug"), provider() ?? ""));
+  return s ? c.json(s) : c.json({ error: "Not found" }, 404);
+});
+
+// When its actions run by themselves: its owner's to see and to set.
+const owned = (c: any) => { const p = getProject(c.req.param("id"), c.get("userId")); return p?.mine ? p : null; };
+projects.get("/:id/schedules", async (c) => {
+  const p = owned(c);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  await upToDate([c.get("userId")]);
+  return c.json({ schedules: schedulesOf(p) });
+});
+projects.put("/:id/schedules/:action", async (c) => {
+  const p = owned(c), body = await c.req.json().catch(() => null), plan = planOf(body);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  if (!plan || typeof body.on !== "boolean") return c.json({ error: "every (day, week, month), days, at (HH:MM) and on required" }, 400);
+  const s = setSchedule(p, c.req.param("action"), plan, body.on);
+  return s ? c.json(s) : c.json({ error: "Not found" }, 404);
+});
+projects.post("/:id/schedules/:action/run", async (c) => {
+  const p = owned(c), s = p && (await runNow(p, c.req.param("action")));
   return s ? c.json(s) : c.json({ error: "Not found" }, 404);
 });
 

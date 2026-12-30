@@ -1909,6 +1909,23 @@ db.run(`
     at         TEXT NOT NULL DEFAULT (datetime('now'))
   )
 `);
+// When an action runs by itself, by its folder (services/actions/schedules.ts).
+// `next_at` and `last_at` are ISO, in UTC; `at` is the household's hour.
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_schedules (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    action_id  TEXT NOT NULL,
+    every      TEXT NOT NULL,
+    days       TEXT NOT NULL DEFAULT '[]',
+    at         TEXT NOT NULL,
+    is_on      INTEGER NOT NULL DEFAULT 0,
+    next_at    TEXT,
+    last_at    TEXT,
+    last_ok    INTEGER,
+    last_said  TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, action_id)
+  )
+`);
 // Everyone who ever had something kept in the project, who has left included:
 // their words are still in its database (services/projectMembers.ts).
 db.run(`

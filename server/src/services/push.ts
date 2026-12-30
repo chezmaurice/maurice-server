@@ -59,6 +59,8 @@ export async function pushToUser(
     title: string; body: string; conversationId?: string;
     /** An entry to open on the tap, `<collection>/<locale>/<slug>`: Carnet's. */
     entry?: string;
+    /** A project to open on the tap, and the slug of one of its screens. */
+    project?: string; screen?: string;
     /** Only the devices of this app. "carnet" is every device that shows
      *  entries: the Carnet app, and a Maurice app that holds Carnet as a
      *  section (it says so when it registers); an entry means nothing to an

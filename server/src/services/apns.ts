@@ -136,6 +136,9 @@ export interface ApplePush {
   conversationId?: string;
   /** An entry Carnet opens on the tap, `<collection>/<locale>/<slug>`. */
   entry?: string;
+  /** A project Maurice opens on the tap, and one of its screens. */
+  project?: string;
+  screen?: string;
   householdTag?: string;
   platform?: string;
   /** The fields above, encrypted to the device's keys (RFC 8291, base64url):

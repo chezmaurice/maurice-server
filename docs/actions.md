@@ -93,7 +93,8 @@ to the model's provider, which reads what the actions answer.
 
 ## ACTION.md
 
-Between two `---` lines at the head, `name:` and `description:`, and `screen:` for a screen (below). The
+Between two `---` lines at the head, `name:` and `description:`, `screen:` for a screen and
+`schedule:` for an hour (both below). The
 description is what Maurice reads to know when to use it: say what it answers
 and how people ask for it. The rest is for people. A folder without these, or
 without `action.js`, is not an action yet. `visibility: app` keeps it for the
@@ -110,7 +111,7 @@ against it: the action does.
 A standard module. It may import the `.js` files beside it (`./name.js`).
 
 ```js
-export default async function ({ input, db, callTool, today, locale, member }) {
+export default async function ({ input, db, callTool, today, locale, member, scheduled }) {
   const { files } = await callTool("project_files");
   const read = await callTool("project_read", { ids: files.slice(0, 3).map((f) => f.id) });
   return {
@@ -259,6 +260,37 @@ folder is seen when the screen is next run.
 The view is held as any other, in the same frame and with the same rights. The
 host context says `displayMode: "fullscreen"`, `maurice.full` says so to the
 view, and the page scrolls by itself.
+
+## By itself, at an hour
+
+The owner of a project may have an action run every day, on some days of the
+week or on one day of the month, at an hour of the household's time, on the
+project's page. Nothing runs so until they turn it on there; Maurice cannot. No
+model is called.
+
+`schedule:` in ACTION.md suggests when: `every day 08:00`, `every monday thursday
+07:30`, `every month 5 08:00` (31 is the last day of any month). An action with
+`required` fields in its `input.json` cannot run by itself; one whose fields may
+all be left out can only if it suggests an hour. It is given an empty `input`,
+and `scheduled` is true.
+
+It is silent unless it answers `notify: "a sentence"` (200 characters), sent to
+the owner as a notification that opens the action's screen, or the project. A
+failure is told once, until it has worked again. After the machine was off,
+however long, it runs once.
+
+What runs is the published version, on the project's data, at its owner's word
+and with their rights, once for everyone in the project; while the owner is
+alone in it and has development mode on, their files, as in their own turns. A
+finished project's hours wait; an action taken out of the folder is turned off.
+
+- `GET /api/projects/:id/schedules` → its owner's `{ schedules: [{ action, plan:
+  { every, days, at } | null, on, suggested, next_at, last_at, last_ok,
+  last_said }] }`, of the published actions that can run by themselves. `every`:
+  `day`, `week` (`days` 1 Monday to 7 Sunday) or `month` (one day).
+- `PUT /api/projects/:id/schedules/:action { every, days, at, on }`.
+- `POST /api/projects/:id/schedules/:action/run` runs it now, sends nothing,
+  leaves its hour as it is, and `scheduled` is false.
 
 ## Not there yet
 

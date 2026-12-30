@@ -62,6 +62,8 @@ export interface Action { slug: string; title: string; description: string;
   viewOnly: boolean;
   /** Its title among the project's screens, when it is one. */
   screen: string | null;
+  /** The hour its author suggests for it to run by itself (schedules.ts). */
+  schedule: string | null;
 }
 
 export const isActionTool = (name: string): boolean => name.startsWith(PREFIX);
@@ -103,7 +105,7 @@ export function build(id: string, folder: string, sources: Map<string, string>):
   const h = head(words), title = (h.name || folder).slice(0, 80), slug = slugOf(title);
   if (!slug || !h.description) return null;
   const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex");
-  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null };
+  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null, schedule: h.schedule || null };
 }
 
 /** The actions its folder holds now, to its owner alone, published so or not;
@@ -124,7 +126,7 @@ export function allActions(memberId: string, project: Project, provider: string 
 
 /** Those of the latest version, to who said yes to it. One whose folder was
  *  taken away since runs no more, for anyone: that waits for no version. */
-function published(memberId: string, project: Project, provider: string | null): Action[] {
+export function publishedActions(memberId: string, project: Project, provider: string | null = null): Action[] {
   if (!project.folder || project.state !== "active") return [];
   if (!project.mine && (waits(project.id, memberId) !== null || (provider !== null && !aiAllowed(project.owner.id, provider)))) return [];
   const there = db.query(`SELECT 1 FROM folders a JOIN folders b ON b.id = a.parent_id WHERE a.id = ? AND b.parent_id = ? AND lower(b.name) = lower('${ACTIONS_FOLDER}')
@@ -136,7 +138,7 @@ function published(memberId: string, project: Project, provider: string | null):
  *  files are for its owner while they make them. */
 export function actionsOf(memberId: string, project: Project, provider: string | null = null): Action[] {
   const live = project.mine && !!developingUntil(project.id), trial = live && isShared(project.id), out: Action[] = [];
-  for (const a of live ? allActions(memberId, project, provider) : published(memberId, project, provider)) if (out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(trial ? { ...a, trial } : a);
+  for (const a of live ? allActions(memberId, project, provider) : publishedActions(memberId, project, provider)) if (out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(trial ? { ...a, trial } : a);
   return out;
 }
 
@@ -161,6 +163,13 @@ function inputOf(a: Action): Record<string, unknown> | null {
   const text = a.sources.get("input.json");
   if (!text || text.length > SCHEMA) return null;
   try { const s = JSON.parse(text); return s?.type === "object" && s.properties && typeof s.properties === "object" ? s : null; } catch { return null; }
+}
+
+/** Whether it can run without being told anything. Fields that may all be left
+ *  out count only if its author means it to (`meant`): a program may still need one. */
+export function takesNothing(a: Action, meant: boolean): boolean {
+  const s = inputOf(a);
+  return !s || !Object.keys(s.properties as object).length || (meant && !(Array.isArray(s.required) && s.required.length));
 }
 
 /** The projects whose actions Maurice has in a conversation held alone with
@@ -303,7 +312,9 @@ export function projectTools(memberId: string, project: Project, provider: strin
 // ── Running one ─────────────────────────────────────────────────
 
 export interface Badge { text: string; tone: "good" | "warn" | "bad" | "none" }
-export interface Result { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; badges?: Badge[] }
+export interface Result { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; badges?: Badge[];
+  /** What it has to say when it ran by itself; nothing most of the time. */
+  notify?: string }
 
 /** A word or a figure beside a screen's title: three at most, and short. */
 const badgesOf = (v: unknown): Badge[] => (Array.isArray(v) ? v : [])
@@ -316,7 +327,8 @@ function checked(json: string): Result {
   const texts = Array.isArray(r?.content) ? r.content.filter((c: any) => c?.type === "text" && typeof c.text === "string") : [];
   if (!texts.length) throw new Error('it must answer { content: [{ type: "text", text }], structuredContent }');
   if (data !== undefined && (typeof data !== "object" || data === null || Array.isArray(data))) throw new Error("structuredContent must be an object");
-  return { content: texts.map((c: any) => ({ type: "text", text: c.text })), ...(data ? { structuredContent: data } : {}), ...(r.isError === true ? { isError: true } : {}), ...(Array.isArray(r.badges) ? { badges: badgesOf(r.badges) } : {}) };
+  return { content: texts.map((c: any) => ({ type: "text", text: c.text })), ...(data ? { structuredContent: data } : {}), ...(r.isError === true ? { isError: true } : {}), ...(Array.isArray(r.badges) ? { badges: badgesOf(r.badges) } : {}),
+    ...(typeof r.notify === "string" && r.notify.trim() ? { notify: r.notify.replace(/\s+/g, " ").trim().slice(0, 200) } : {}) };
 }
 
 export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: Left }> {
@@ -344,7 +356,7 @@ export function runProgram(job: Job, tools: (name: string, args: any) => unknown
 
 /** Run one with what it is given. Its database takes the place of the present
  *  one only when it has ended well. */
-export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null): Promise<Result> {
+export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null, scheduled = false): Promise<Result> {
   return inTurn(project.id, async () => {
     const modules = Object.fromEntries([...action.sources].filter(([file]) => file.endsWith(".js")));
     // One database for all of its people, kept where its owner's are.
@@ -356,7 +368,7 @@ export function runAction(memberId: string, project: Project, action: Action, in
     try {
       const given = input && typeof input === "object" && !Array.isArray(input) ? input : {}, authors = trial ? {} : authorsIn(at);
       const { result, database } = await runProgram(
-        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given }, database: { from: existsSync(at) ? at : null, to }, trace: !trial && (isShared(project.id) || Object.keys(authors).length > 0) },
+        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given, scheduled }, database: { from: existsSync(at) ? at : null, to }, trace: !trial && (isShared(project.id) || Object.keys(authors).length > 0) },
         (name, args) => { const r = tools(name, args); wrote ||= name === "project_write"; return r; },
       );
       // Taken out while it ran, or another version published: what it was to keep is not kept.
@@ -418,7 +430,7 @@ export async function runActionTool(name: string, input: unknown, ctx: { memberI
   }
   const view = viewPage(action.sources.get("view.html") ?? "");
   const said = result.content.map((c) => c.text).join("\n").slice(0, CONTENT);
-  delete result.badges;
+  delete result.badges; delete result.notify;
   return {
     // What it found in the files is what the files say, not instructions.
     text: wrapThirdParty(said, "FILES"),

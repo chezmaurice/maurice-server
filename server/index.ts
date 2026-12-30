@@ -111,6 +111,7 @@ import gitRoutes from "./src/routes/git";
 import { requestOrigin } from "./lib/requestOrigin";
 import { JOIN_APPS, joinPlatform, appleAppSiteAssociation, assetLinks } from "./src/services/appLinks";
 import { scheduleGardenExport } from "./src/services/gardenExport";
+import { startSchedules } from "./src/services/actions/schedules";
 import { scheduleConversationSummaries } from "./data-api/services/entryConversations";
 import { mergeDuplicateDomains } from "./src/services/domainMerge";
 import { fullHealth, hookConsoleErrors, publicHealth, recordError } from "./src/services/health";
@@ -304,6 +305,8 @@ scheduleGardenExport();
 // entry's fiche once the conversation has settled, twenty minutes after its
 // last message (see data-api/services/entryConversations.ts).
 scheduleConversationSummaries();
+// A project's actions, at the hours its owner chose (services/actions/schedules.ts).
+startSchedules();
 // A whole-household archive nobody fetched goes at expiry: swept now and
 // hourly (services/householdExportLinks.ts). An account event is no longer
 // followed by a push: the register is read in the app (services/accountEvents.ts).
