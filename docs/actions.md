@@ -93,7 +93,7 @@ to the model's provider, which reads what the actions answer.
 
 ## ACTION.md
 
-Between two `---` lines at the head, `name:` and `description:`. The
+Between two `---` lines at the head, `name:` and `description:`, and `screen:` for a screen (below). The
 description is what Maurice reads to know when to use it: say what it answers
 and how people ask for it. The rest is for people. A folder without these, or
 without `action.js`, is not an action yet. `visibility: app` keeps it for the
@@ -219,7 +219,38 @@ What the host answers: `ui/initialize`, `ping`, `tools/call` for
 `size-changed`; it sends `tool-input`, `tool-result` and
 `host-context-changed`. Any other request is refused.
 
+### The table
+
+`<mc-table>` takes `search: true` (a field that filters the rows), `sortable:
+true` with `sort: { key, down }` for the first order, and `select: { actions:
+[{ label, main, onPress(rows) }] }` (a box on each line, and buttons that act on
+those ticked). A text may be `{ text, note }`, a second and smaller line; an
+amount in a `signed` column is green above zero.
+
+## Screens
+
+An action whose ACTION.md says `screen: <title>` (40 characters) is a screen of
+its project: the app lists it under the project's name, and a press shows its
+`view.html` in the whole of the main pane, without a question asked. It is run
+each time it opens, with an empty `input`. With `visibility: app` as well,
+Maurice does not have it as a tool; without it, it is both.
+
+Beside `content` and `structuredContent` it may answer `badges: [{ text, tone }]`,
+shown next to its title: three at most, of 16 characters, `tone` being `good`,
+`warn`, `bad` or `none`. The server keeps the last ones in memory, for each
+person, and says they are `stale` once the program, the project's database or
+the day has changed; the app then runs the screen again. A file added to the
+folder is seen when the screen is next run.
+
+- `GET /api/projects/:id/screens` → `{ screens: [{ slug, title, badges, stale }] }`.
+- `POST /api/projects/:id/screens/:slug` → `{ title, view, result }`: it is run,
+  and `result` is its MCP tool result, a failure included.
+
+The view is held as any other, in the same frame and with the same rights. The
+host context says `displayMode: "fullscreen"`, `maurice.full` says so to the
+view, and the page scrolls by itself.
+
 ## Not there yet
 
-A history of the actions' own files; a use outside a conversation; rooms; apps
+A history of the actions' own files; rooms; apps
 other than Apple's, which show Maurice's words without the view.

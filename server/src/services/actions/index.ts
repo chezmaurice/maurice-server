@@ -60,6 +60,8 @@ export interface Action { slug: string; title: string; description: string;
   trial?: boolean;
   /** Called by the views of the project only: Maurice is not told of it. */
   viewOnly: boolean;
+  /** Its title among the project's screens, when it is one. */
+  screen: string | null;
 }
 
 export const isActionTool = (name: string): boolean => name.startsWith(PREFIX);
@@ -101,7 +103,7 @@ export function build(id: string, folder: string, sources: Map<string, string>):
   const h = head(words), title = (h.name || folder).slice(0, 80), slug = slugOf(title);
   if (!slug || !h.description) return null;
   const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex");
-  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app" };
+  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null };
 }
 
 /** The actions its folder holds now, to its owner alone, published so or not;
@@ -300,7 +302,13 @@ export function projectTools(memberId: string, project: Project, provider: strin
 
 // ── Running one ─────────────────────────────────────────────────
 
-export interface Result { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
+export interface Badge { text: string; tone: "good" | "warn" | "bad" | "none" }
+export interface Result { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; badges?: Badge[] }
+
+/** A word or a figure beside a screen's title: three at most, and short. */
+const badgesOf = (v: unknown): Badge[] => (Array.isArray(v) ? v : [])
+  .map((b: any) => ({ text: String(b?.text ?? "").trim().slice(0, 16), tone: ["good", "warn", "bad"].includes(b?.tone) ? b.tone : "none" }))
+  .filter((b) => b.text).slice(0, 3);
 
 function checked(json: string): Result {
   if (json.length > RESULT) throw new Error(`its result is too large (${json.length} characters; ${RESULT} at most)`);
@@ -308,7 +316,7 @@ function checked(json: string): Result {
   const texts = Array.isArray(r?.content) ? r.content.filter((c: any) => c?.type === "text" && typeof c.text === "string") : [];
   if (!texts.length) throw new Error('it must answer { content: [{ type: "text", text }], structuredContent }');
   if (data !== undefined && (typeof data !== "object" || data === null || Array.isArray(data))) throw new Error("structuredContent must be an object");
-  return { content: texts.map((c: any) => ({ type: "text", text: c.text })), ...(data ? { structuredContent: data } : {}), ...(r.isError === true ? { isError: true } : {}) };
+  return { content: texts.map((c: any) => ({ type: "text", text: c.text })), ...(data ? { structuredContent: data } : {}), ...(r.isError === true ? { isError: true } : {}), ...(Array.isArray(r.badges) ? { badges: badgesOf(r.badges) } : {}) };
 }
 
 export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: Left }> {
@@ -357,9 +365,44 @@ export function runAction(memberId: string, project: Project, action: Action, in
       if (now.waiting) throw new Error("a new version of the project was published: accept it first");
       if (database && trial) takeTrial(owner, project.id, to);
       else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId, owner)); wrote = true; }
+      if (action.screen && !result.isError) remember(memberId, project, action, result.badges ?? [], at);
       return trial ? { ...result, content: [...result.content, { type: "text", text: "(A try, on a copy: nobody else sees it, and no file was written.)" }] } : result;
     } finally { rmSync(to, { force: true }); if (wrote && !trial && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
   });
+}
+
+// ── Screens ─────────────────────────────────────────────────────
+//
+// An action whose ACTION.md says `screen: <title>` is a screen of its project:
+// the app lists it under the project's name and shows its view in the whole of
+// the main pane. The badges beside its title are those of its last answer, kept
+// in memory only: they may hold what people noted, and are soon worked out again.
+
+const lastBadges = new Map<string, { hash: string; day: string; database: number; badges: Badge[] }>();
+const badgeKey = (memberId: string, project: Project, a: Action) => [project.id, a.id, memberId, a.trial ? "trial" : ""].join("/");
+const changedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+function remember(memberId: string, project: Project, a: Action, badges: Badge[], database: string): void {
+  if (lastBadges.size > 5_000) lastBadges.clear();
+  lastBadges.set(badgeKey(memberId, project, a), { hash: a.hash, day: localDay(), database: changedAt(database), badges });
+}
+
+export interface Screen { slug: string; title: string; badges: Badge[]; stale: boolean }
+/** `stale`: the program, the project's database or the day is no longer that of
+ *  the badges, or it has not run yet. A file added since is seen when it runs. */
+export function screensOf(memberId: string, project: Project, provider: string | null): Screen[] {
+  return actionsOf(memberId, project, provider).filter((a) => a.screen).map((a) => {
+    const was = lastBadges.get(badgeKey(memberId, project, a)), at = (a.trial ? trialDatabase : databasePath)(project.owner.id, project.id);
+    const known = was?.hash === a.hash ? was : undefined;
+    return { slug: a.slug, title: a.screen!, badges: known?.badges ?? [], stale: !known || known.day !== localDay() || known.database !== changedAt(at) };
+  });
+}
+
+/** A screen as it is now: its view, and what goes in it. */
+export async function openScreen(memberId: string, project: Project, slug: string, provider: string | null): Promise<{ title: string; view: string; result: Result } | null> {
+  const a = actionsOf(memberId, project, provider).find((x) => x.slug === slug && x.screen);
+  if (!a) return null;
+  const result = await runAction(memberId, project, a, {}, provider).catch((e: any): Result => ({ content: [{ type: "text", text: String(e?.message ?? e).slice(0, CONTENT) }], isError: true }));
+  return { title: a.screen!, view: viewPage(a.sources.get("view.html")!)!, result };
 }
 
 export async function runActionTool(name: string, input: unknown, ctx: { memberId?: string | null; conversationId: string; provider: string }): Promise<{ text: string; isError: boolean; data?: unknown }> {
@@ -375,6 +418,7 @@ export async function runActionTool(name: string, input: unknown, ctx: { memberI
   }
   const view = viewPage(action.sources.get("view.html") ?? "");
   const said = result.content.map((c) => c.text).join("\n").slice(0, CONTENT);
+  delete result.badges;
   return {
     // What it found in the files is what the files say, not instructions.
     text: wrapThirdParty(said, "FILES"),

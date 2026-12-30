@@ -7,7 +7,10 @@
 //
 //   <mc-row>       its children side by side, as many as fit
 //   <mc-figure>    .value = { label, value, type, currency, note, tone }
-//   <mc-table>     .value = { title, columns: [{ key, label, type }], rows, first, empty }
+//   <mc-table>     .value = { title, columns: [{ key, label, type, signed }], rows, first, empty, search, sortable, sort: { key, down }, select }
+//                  a text may be { text, note }: a second, smaller line. signed: an amount above zero is green.
+//                  search: a field that filters the rows. sortable: a press on a column's name sorts by it.
+//                  select: { actions: [{ label, main, onPress(rows) }] }: a box on each line, the buttons act on those ticked
 //   <mc-document>  .value = { id, title, note }
 //   <mc-field>     .value = { label, type, value, options: [{ value, label }], placeholder, note, onChange(value) }
 //                  type: text | long | number | money | date | choice | check; .current is what it holds,
@@ -25,8 +28,8 @@
 // tone: good | warn | bad | none; always beside words, never colour alone.
 (() => {
   "use strict";
-  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open", "not understood", "Figures", "Chart", "Others", "to be filled in"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir", "illisible", "Chiffres", "Graphique", "Autres", "à remplir"], it: ["Mostra altri {n}", "Niente qui.", "Apri", "non leggibile", "Cifre", "Grafico", "Altri", "da compilare"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen", "nicht lesbar", "Zahlen", "Diagramm", "Andere", "bitte ausfüllen"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir", "ilegible", "Cifras", "Gráfico", "Otros", "por rellenar"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir", "ilegível", "Números", "Gráfico", "Outros", "a preencher"], nl: ["Nog {n} tonen", "Niets hier.", "Openen", "onleesbaar", "Cijfers", "Grafiek", "Overige", "in te vullen"] };
-  let locale = "en", waiting = new Map(), n = 0, last = null;
+  const WORDS = { en: ["Show {n} more", "Nothing here.", "Open", "not understood", "Figures", "Chart", "Others", "to be filled in", "{n} selected", "Search", "Select all", "Select"], fr: ["Afficher {n} de plus", "Rien ici.", "Ouvrir", "illisible", "Chiffres", "Graphique", "Autres", "à remplir", "{n} sélection(s)", "Rechercher", "Tout sélectionner", "Sélectionner"], it: ["Mostra altri {n}", "Niente qui.", "Apri", "non leggibile", "Cifre", "Grafico", "Altri", "da compilare", "{n} selezionati", "Cerca", "Seleziona tutto", "Seleziona"], de: ["{n} weitere anzeigen", "Hier ist nichts.", "Öffnen", "nicht lesbar", "Zahlen", "Diagramm", "Andere", "bitte ausfüllen", "{n} ausgewählt", "Suchen", "Alle auswählen", "Auswählen"], es: ["Mostrar {n} más", "Nada aquí.", "Abrir", "ilegible", "Cifras", "Gráfico", "Otros", "por rellenar", "{n} seleccionados", "Buscar", "Seleccionar todo", "Seleccionar"], pt: ["Mostrar mais {n}", "Nada aqui.", "Abrir", "ilegível", "Números", "Gráfico", "Outros", "a preencher", "{n} selecionados", "Procurar", "Selecionar tudo", "Selecionar"], nl: ["Nog {n} tonen", "Niets hier.", "Openen", "onleesbaar", "Cijfers", "Grafiek", "Overige", "in te vullen", "{n} geselecteerd", "Zoeken", "Alles selecteren", "Selecteren"] };
+  let full = false, locale = "en", waiting = new Map(), n = 0, last = null;
   const listeners = [], drawn = new Set();
   const words = () => WORDS[locale.slice(0, 2)] || WORDS.en;
   const post = (m) => parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
@@ -40,6 +43,8 @@
   function context(c) {
     if (!c) return;
     const root = document.documentElement;
+    // A screen has the whole pane, and scrolls in it.
+    if (c.displayMode) { full = c.displayMode === "fullscreen"; root.classList.toggle("full", full); }
     if (c.locale) { locale = c.locale; root.lang = locale.slice(0, 2); }
     if (c.theme) { root.style.colorScheme = c.theme; series(c.theme === "dark" ? "dark" : "light"); }
     for (const [k, v] of Object.entries((c.styles && c.styles.variables) || {})) if (/^--[\w-]+$/.test(k) && v) root.style.setProperty(k, v);
@@ -68,6 +73,7 @@
     },
     format: (v, type, currency) => text(v, type, currency),
     get locale() { return locale; },
+    get full() { return full; },
   };
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
@@ -80,11 +86,11 @@
     return type === "date" ? day(v) : String(v);
   }
   // Drawn, not written: the fonts of a view do not all have the signs.
-  const MARK = { good: "M2 7.5 5.5 11 12 3.5", warn: "M7 1.5V8.5M7 11.7V12", bad: "M3 3 11 11M11 3 3 11" };
+  const MARK = { good: "M2 7.5 5.5 11 12 3.5", warn: "M7 1.5V8.5M7 11.7V12", bad: "M3 3 11 11M11 3 3 11" }, WAY = { up: "M2.5 9 7 4.5 11.5 9", down: "M2.5 5 7 9.5 11.5 5" };
   function mark(tone) {
     const at = (tag, o) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in o) e.setAttribute(k, o[k]); return e; };
     const g = at("svg", { viewBox: "0 0 14 14", class: "mark", "aria-hidden": "true" });
-    g.append(at("path", { d: MARK[tone], fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    g.append(at("path", { d: MARK[tone] || WAY[tone], fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
     return g;
   }
   const status = (v) => { const s = typeof v === "object" && v ? v : { text: v }; const e = el("span", `status ${MARK[s.tone] ? s.tone : ""}`); if (MARK[s.tone]) e.append(mark(s.tone)); e.append(el("span", "", s.text)); return e; };
@@ -112,7 +118,8 @@
     if (c.type === "check") return v && typeof v === "object" ? tick(v, c) : el("span");
     if (c.type === "button") { const e = el("span", "presses"); for (const b of [v].flat().filter((b) => b && b.label)) e.append(press(b)); return e; }
     if (c.type === "document") { const e = el("span", "pieces"); for (const d of [v].flat().filter((d) => d && d.id)) e.append(piece(d)); return e; }
-    return c.type === "status" ? status(v) : el("span", "", text(v, c.type, c.currency));
+    if (v && typeof v === "object" && (!c.type || c.type === "text")) { const e = el("span", "two"); e.append(el("span", "", v.text)); if (v.note) e.append(el("span", "soft", v.note)); return e; }
+    return c.type === "status" ? status(v) : el("span", c.signed && v > 0 ? "plus" : "", text(v, c.type, c.currency));
   }
 
   const CSS = `
@@ -123,6 +130,7 @@
     .piece{color:var(--color-text-info,LinkText);overflow-wrap:anywhere;display:block;padding:2px 0}@media(hover:hover){.piece:hover{text-decoration:underline}}.piece:disabled{opacity:.5}
     .do{padding:6px 13px;border-radius:15px;font-size:14px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}.do.main{background:var(--color-text-info,Highlight);color:var(--color-background-primary,Canvas)}.do:disabled{opacity:.5}
     .presses{display:flex;flex-wrap:wrap;gap:6px}.press{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px}.wrong:empty{display:none}.tick{display:flex;gap:7px;align-items:center}.tick input{width:18px;height:18px;margin:0;flex:none}.tag{display:none}
+    .two{display:flex;flex-direction:column}.two>:first-child{font-weight:500}.plus{color:var(--color-text-success,#1a7f45)}
     .status{display:inline-flex;gap:5px;align-items:baseline}.mark{flex:none;width:.72em;height:.72em}.good .mark{color:var(--color-text-success,#1a7f45)}.warn .mark{color:var(--color-text-warning,#a65f00)}.bad .mark{color:var(--color-text-danger,#b3382c)}`;
   class Part extends HTMLElement {
     #value = null;
@@ -132,6 +140,7 @@
     connectedCallback() { drawn.add(this); this.draw(); }
     disconnectedCallback() { drawn.delete(this); }
     draw() {
+      this.classList.toggle("full", full);
       this.shadowRoot.replaceChildren(el("style", "", CSS + (this.constructor.css || "")));
       if (this.#value && typeof this.#value === "object") this.shadowRoot.append(...this.parts(this.#value));
     }
@@ -192,27 +201,72 @@
       th,td{padding:7px 10px 7px 0;vertical-align:top;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));overflow-wrap:break-word}
       .right{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}th.right{padding-left:10px}td.right{padding-left:10px}.right{padding-right:18px}th:last-child,td:last-child{padding-right:0}.date{white-space:nowrap}.piece{min-width:110px}
       .more{margin-top:8px;padding:5px 11px;border-radius:14px;font-size:13px;background:var(--color-background-secondary,color-mix(in srgb,CanvasText 6%,Canvas))}
+      .bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;min-height:36px;margin:0 0 6px}.find{font:inherit;font-size:14px;color:inherit;width:min(280px,100%);padding:6px 11px;border-radius:9px;border:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas));background:var(--color-background-primary,Canvas)}
+      .chosen{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.by{font-weight:500;white-space:nowrap}.by .mark{margin-left:5px}.box{width:30px}td .good{color:var(--color-text-success,#1a7f45)}td .warn{color:var(--color-text-warning,#a65f00)}td .bad{color:var(--color-text-danger,#b3382c)}.box input{width:16px;height:16px;margin:2px 0 0}
+      :host(.full) .bar{position:sticky;top:0;z-index:2;margin:0;padding:6px 0;background:var(--color-background-primary,Canvas)}:host(.full) thead th{position:sticky;top:var(--bar,0);z-index:1;background:var(--color-background-primary,Canvas)}:host(.full) :is(th,td){padding-top:11px;padding-bottom:11px}
       @container (max-width:540px){
         thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}table,tbody{display:block}
         .tag{display:inline}td[data-label]::before{content:attr(data-label) " : "}tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--color-border-primary,color-mix(in srgb,CanvasText 14%,Canvas))}
         td,td.right{border:0;padding:0;grid-column:1/3;overflow-wrap:anywhere;font-size:13px;color:var(--color-text-secondary,GrayText)}td:empty,td:has(>span:empty){display:none}
-        td.lead{grid-column:1;grid-row:1;font-size:15px;color:inherit}td.sum{grid-column:2;grid-row:1;font-size:15px;color:inherit}td.right:not(.sum){text-align:left}}`;
-    #shown = 0;
-    set value(v) { this.#shown = 0; super.value = v; }
+        td.lead{grid-column:1;grid-row:1;font-size:15px;color:inherit}td.sum{grid-column:2;grid-row:1;font-size:15px;color:inherit}td.right:not(.sum){text-align:left}
+        :host(.full) td{padding-top:0;padding-bottom:0}:host(.full) tr{padding:10px 0}
+        tr.pick{grid-template-columns:30px minmax(0,1fr) auto}tr.pick td{grid-column:2/4}tr.pick td.box{grid-column:1;grid-row:1}tr.pick td.lead{grid-column:2}tr.pick td.sum{grid-column:3}}`;
+    #shown = 0; #sort = null; #query = ""; #picked = new Set();
+    set value(v) { if (!full) this.#shown = 0; this.#picked.clear(); super.value = v; }
     get value() { return super.value; }
     parts(v) {
-      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], first = v.first || 8, kin = (c) => ({ money: 1, number: 1, date: 2, month: 2 })[c.type], out = [];
+      const columns = Array.isArray(v.columns) ? v.columns : [], rows = Array.isArray(v.rows) ? v.rows : [], step = full ? 100 : 25, first = v.first || (full ? 100 : 8), kin = (c) => ({ money: 1, number: 1, date: 2, month: 2 })[c.type], out = [];
       const text1 = columns.findIndex((c) => !c.type || c.type === "text"), lead = text1 >= 0 ? text1 : columns.findIndex((c) => c.type === "month" || c.type === "date"), sum = columns.findIndex((c) => c.type === "money" || c.type === "number");
       const cls = (c, i) => [c.type === "money" || c.type === "number" ? "right" : c.type === "date" || c.type === "month" ? "date" : "", i === lead ? "lead" : i === sum ? "sum" : ""].join(" ").trim();
       if (v.title) out.push(el("h3", "", v.title));
       if (!rows.length) return [...out, el("div", "soft", v.empty || words()[1])];
-      const table = el("table"), tr = el("tr"), body = el("tbody"), thead = el("thead"), upTo = Math.max(first, this.#shown);
-      columns.forEach((c, i) => { const h = el("th", cls(c, i), c.label); h.scope = "col"; tr.append(h); });
-      thead.append(tr); table.append(thead, body);
-      for (const r of rows.slice(0, upTo)) { const t = el("tr"); columns.forEach((c, i) => { const d = el("td", cls(c, i)); if (i !== lead && i !== sum && kin(c) && columns.filter((o) => kin(o) === kin(c)).length > 1) d.dataset.label = c.label || ""; d.append(cell(r[c.key], c)); t.append(d); }); body.append(t); }
-      out.push(table);
-      if (rows.length > upTo) { const b = el("button", "more", words()[0].replace("{n}", Math.min(25, rows.length - upTo))); b.type = "button"; b.onclick = () => { this.#shown = upTo + 25; this.draw(); }; out.push(b); }
-      return out;
+      const picked = this.#picked, order = () => this.#sort || v.sort, holder = el("div"), chosen = el("div", "chosen"), pickable = v.select && typeof v.select === "object";
+      // What a cell says, to look in and to sort by.
+      const said = (r, c) => { const x = r[c.key]; return x === null || x === undefined ? "" : [x].flat().map((o) => (o && typeof o === "object" ? [o.text, o.note, o.title, o.label].filter((t) => t !== null && t !== undefined).join(" ") : `${text(o, c.type, c.currency)}${c.type === "money" ? ` ${(o / 100).toFixed(2)}` : ""}`)).join(" "); };
+      const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").toLowerCase().trim();
+      const listed = () => {
+        const q = fold(this.#query), o = order(), c = o && columns.find((x) => x.key === o.key);
+        const some = v.search && q ? rows.filter((r) => fold(columns.map((x) => said(r, x)).join(" ")).includes(q)) : rows;
+        if (!c) return some;
+        const by = (r) => (kin(c) ? r[c.key] : said(r, c)), none = (x) => x === null || x === undefined || x === "";
+        // What is missing comes last, whichever way.
+        return [...some].sort((a, b) => { const x = by(a), y = by(b); if (none(x) || none(y)) return none(x) - none(y); return (kin(c) === 1 ? x - y : String(x).localeCompare(String(y), locale, { numeric: true })) * (o.down ? -1 : 1); });
+      };
+      const box = (name, on, change) => { const f = el("input"); f.type = "checkbox"; f.checked = on; f.setAttribute("aria-label", name); f.onchange = () => change(f.checked); return f; };
+      const say = () => { chosen.replaceChildren(...(picked.size ? [el("span", "soft", words()[8].replace("{n}", picked.size)), ...(v.select.actions || []).map((a) => press({ label: a.label, main: a.main, onPress: () => a.onPress([...picked]) }))] : [])); };
+      const fill = () => {
+        const list = listed(), table = el("table"), tr = el("tr"), body = el("tbody"), thead = el("thead"), upTo = Math.max(first, this.#shown), o = order(), boxes = [];
+        const every = pickable && box(words()[10], false, (on) => { for (const r of list) on ? picked.add(r) : picked.delete(r); boxes.forEach((b) => (b.checked = on)); check(); });
+        const check = () => { const n = list.filter((r) => picked.has(r)).length; every.checked = n > 0 && n === list.length; every.indeterminate = n > 0 && n < list.length; say(); };
+        if (pickable) { const h = el("th", "box"); h.append(every); tr.append(h); }
+        columns.forEach((c, i) => {
+          const h = el("th", cls(c, i), v.sortable ? undefined : c.label); h.scope = "col";
+          if (v.sortable) {
+            const here = o && o.key === c.key, b = el("button", "by", c.label); b.type = "button"; if (here) { b.append(mark(o.down ? "down" : "up")); h.setAttribute("aria-sort", o.down ? "descending" : "ascending"); }
+            b.onclick = () => { this.#sort = { key: c.key, down: here ? !o.down : !!kin(c) }; fill(); }; h.append(b);
+          }
+          tr.append(h);
+        });
+        thead.append(tr); table.append(thead, body);
+        for (const r of list.slice(0, upTo)) {
+          const t = el("tr", pickable ? "pick" : "");
+          if (pickable) { const d = el("td", "box"), f = box(`${words()[11]} : ${lead >= 0 ? said(r, columns[lead]) : ""}`, picked.has(r), (on) => { on ? picked.add(r) : picked.delete(r); check(); }); boxes.push(f); d.append(f); t.append(d); }
+          columns.forEach((c, i) => { const d = el("td", cls(c, i)); if (i !== lead && i !== sum && kin(c) && columns.filter((o) => kin(o) === kin(c)).length > 1) d.dataset.label = c.label || ""; d.append(cell(r[c.key], c)); t.append(d); });
+          body.append(t);
+        }
+        holder.replaceChildren(...(list.length ? [table] : [el("div", "soft", words()[1])]));
+        if (pickable) check();
+        if (list.length > upTo) { const b = el("button", "more", words()[0].replace("{n}", Math.min(step, list.length - upTo))); b.type = "button"; b.onclick = () => { this.#shown = upTo + step; fill(); }; holder.append(b); }
+      };
+      if (v.search || pickable) {
+        const bar = el("div", "bar");
+        if (v.search) { const f = el("input", "find"); f.type = "search"; f.placeholder = words()[9]; f.setAttribute("aria-label", words()[9]); f.value = this.#query; f.oninput = () => { this.#query = f.value; this.#shown = 0; picked.clear(); fill(); }; bar.append(f); }
+        bar.append(chosen); out.push(bar);
+        // The columns' names stay under it, however many lines it takes.
+        if (full) new ResizeObserver(() => this.style.setProperty("--bar", `${bar.offsetHeight}px`)).observe(bar);
+      }
+      fill();
+      return [...out, holder];
     }
   });
 
@@ -329,7 +383,7 @@
   });
 
   addEventListener("DOMContentLoaded", () => {
-    const s = el("style", "", "html,body{margin:0;background:transparent}body{padding:2px;font:15px/1.4 -apple-system,system-ui,sans-serif;color:var(--color-text-primary,CanvasText)}mc-row:has(mc-field)>mc-button{margin-top:23px}");
+    const s = el("style", "", "html,body{margin:0;background:transparent}body{padding:2px;font:15px/1.4 -apple-system,system-ui,sans-serif;color:var(--color-text-primary,CanvasText)}html.full body{padding:4px 22px 40px}mc-row:has(mc-field)>mc-button{margin-top:23px}");
     document.head.prepend(s);
     let was = 0;
     new ResizeObserver(() => { const h = Math.ceil(document.documentElement.getBoundingClientRect().height); if (h !== was) { was = h; post({ method: "ui/notifications/size-changed", params: { width: document.documentElement.clientWidth, height: h } }); } }).observe(document.documentElement);

@@ -438,6 +438,38 @@ test("a folder replaced by a link leads nowhere, to read or to write", async () 
   expect(fs.readFileSync(lib.openFile(ADA, inside)!.path, "utf8")).toBe("inside");
 });
 
+test("a project declares screens: a title, badges, and the whole view when one is opened", async () => {
+  const call = (memberId: string, method: string, at: string) => routes.request(`/${project}/screens${at}`, { method, headers: { Authorization: `Bearer ${createSession(memberId).token}` } });
+  const screens = async () => (await (await call(ADA, "GET", "")).json()).screens;
+  const screen = (name: string, title: string, program: string, more: Record<string, string>) => {
+    const f = lib.createFolder(ADA, actions, name)!.id;
+    put(f, "ACTION.md", `---\nname: ${name}\ndescription: Lists.\nvisibility: app\nscreen: ${title}\n---`); put(f, "action.js", program);
+    for (const [k, v] of Object.entries(more)) put(f, k, v);
+  };
+  expect(await screens()).toEqual([]);
+  screen("Movements", "Bank lines", `export default ({ db }) => { db.run("CREATE TABLE IF NOT EXISTS lines (n)"); const n = db.query("SELECT count(*) AS n FROM lines")[0].n;
+    return { content: [{ type: "text", text: "ok" }], structuredContent: { n }, badges: [{ text: n, tone: "warn" }, { text: "" }, { text: "x".repeat(40), tone: "purple" }, { text: 2 }, { text: 3 }] }; };`, { "view.html": "<mc-table id=t></mc-table>" });
+  screen("Blind", "Without a view", says("return 1"), {});
+  screen("Failing", "Broken", says(`throw new Error("no statement")`), { "view.html": "<p></p>" });
+  approve();
+  expect(await screens()).toEqual([{ slug: "failing", title: "Broken", badges: [], stale: true }, { slug: "movements", title: "Bank lines", badges: [], stale: true }]);
+  const open = await (await call(ADA, "POST", "/movements")).json();
+  expect(open).toMatchObject({ title: "Bank lines", result: { structuredContent: { n: 0 } } });
+  expect(open.view).toContain("<mc-table id=t>");
+  const badges = [{ text: "0", tone: "warn" }, { text: "x".repeat(16), tone: "none" }, { text: "2", tone: "none" }];
+  expect((await screens())[1]).toEqual({ slug: "movements", title: "Bank lines", badges, stale: false });
+  // What another action keeps makes them out of date, and they stay until it runs again.
+  await Bun.sleep(20);
+  await run(action("Add line", says(`db.run("INSERT INTO lines VALUES (1)"); return 1`)));
+  expect((await screens())[1]).toMatchObject({ badges, stale: true });
+  await call(ADA, "POST", "/movements");
+  expect((await screens())[1]).toMatchObject({ badges: [{ text: "1" }, {}, {}], stale: false });
+  expect((await (await call(ADA, "POST", "/failing")).json()).result).toMatchObject({ isError: true });
+  expect((await call(ADA, "POST", "/add_line")).status).toBe(404);
+  expect((await call(BEN, "GET", "")).status).toBe(404);
+  expect((await call(BEN, "POST", "/movements")).status).toBe(404);
+});
+
 test("the database goes with the project", () => {
   expect(fs.existsSync(D.databasePath(ADA, project))).toBe(true);
   P.deleteProject(project, ADA);

@@ -6,7 +6,7 @@ import {
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
-import { actionsOf, allActions, approveActions, build, publishNow, runAction, toPublish, viewLibrary, type Action } from "../services/actions";
+import { actionsOf, allActions, approveActions, build, openScreen, publishNow, runAction, screensOf, toPublish, viewLibrary, type Action } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { takeOutNotes } from "../services/actions/notes";
 import { provider } from "../services/documents/reading";
@@ -259,6 +259,21 @@ projects.post("/:id/actions/:slug", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try { return c.json(await runAction(me, p, a, body?.input, to)); }
   catch (e: any) { return c.json({ content: [{ type: "text", text: String(e?.message ?? e) }], isError: true }); }
+});
+
+// Its screens: their titles and badges, and one as it is now. A screen that
+// fails is a 200 whose result says why, as for a view's actions.
+projects.get("/:id/screens", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  await upToDate([me]);
+  return c.json({ screens: screensOf(me, p, provider() ?? "") });
+});
+projects.post("/:id/screens/:slug", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  await upToDate([me]);
+  const s = p && (await openScreen(me, p, c.req.param("slug"), provider() ?? ""));
+  return s ? c.json(s) : c.json({ error: "Not found" }, 404);
 });
 
 // What the actions keep: how large it is, the copies made of it, and the way back to one.

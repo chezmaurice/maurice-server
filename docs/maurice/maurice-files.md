@@ -1,6 +1,6 @@
 ---
 title: The files library
-date: '2026-12-27'
+date: '2026-12-30'
 flags: []
 locale: en
 description: Per-member folders and files, real folders on the disk — shared with
@@ -52,7 +52,9 @@ It goes by the cards of what was read, so nothing is sent anywhere, and a docume
 
 The view is an MCP App (`io.modelcontextprotocol/ui`) made of Maurice's components — a key figure, a table with boxes to tick, a chart (bars, a line, a ring; Chart.js), a form, a document to open — or of a drawing of its own with D3, in a sandboxed frame that reaches no address. An answer keeps the view it was made with, so that it reads the same later. The first action, *Sommes-nous à jour*, says how far the statements go, which movements have no document and which invoices no payment is seen for. The files of `Actions/`, and those the actions write, are not read as documents.
 
-**A project's database** (`services/actions/database.ts`): one SQLite file per project, shared by its actions, which make what they like of it; Maurice does not know what it holds. It is at `<app dir>/projects/<member>/<project>.db`, 50 MB at most. The program works on a copy in memory, and what it did is kept only if it ends well; the actions of a project run one at a time. A copy is kept before the tables change and once a day besides, thirty in all, with a way back to any of them (by the API; no screen yet). It is erased with the project, and is in the household's archive. A view can run its project's actions — a button, a box to tick, a field to fill — by the same rules.
+**Screens** (30 December 2026, home only). An action whose `ACTION.md` says `screen: <title>` is a screen of its project: listed under the project's name in the side column, with up to three badges of its own, and shown in the whole of the main pane when pressed. It is run at each opening with nothing given to it (`GET /api/projects/:id/screens`, `POST …/screens/:slug`), its view is held as any other, and nothing of it is in the app or the server: adding one is adding files to the project. The last badges are kept in memory, per person, and worked out again once the program, the project's database or the day has changed; a file added to the folder is only seen at the next run. The table component gained a second line of text, a search field, sorting by column, and boxes to tick with buttons that act on the ticked rows. On a phone the columns' titles are not shown, so sorting is not offered there.
+
+**What runs is a published version** (28 December 2026; `services/projectVersions.ts`). The owner publishes the project whole from its page: every action with the full text of its files, and the project's name, goal and instructions, kept under a number (`project_versions`). That is what runs, for the owner as for the others; a file changed or added since waits for the next version, listed on the page with what it holds. An action whose folder is taken away stops at once, for everyone. Publishing says yes to a hash of the whole: if it changed since it was shown, nothing is published and it is shown again. Maurice cannot publish, accept or turn on development, and is told only how many actions wait; nor does he put anything in `Actions/`, rename or take out of it, or undo a move there, whatever a document told him — only the member's own hand does, in the app or on the disk. A folder that already has an `Actions/` in it becomes a project's only by that hand too.
 
 *Gaps:* no history of the actions' own programs, no screen for the database and its copies, no use at night or in a room; the Android, Windows and Linux apps show Maurice's words without the view; whoever can write in the project's folder can change what its actions do, within those limits.
 
