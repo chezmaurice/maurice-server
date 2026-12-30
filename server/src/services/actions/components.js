@@ -4,6 +4,8 @@
 //   maurice.onResult((data, result) => …)   the action's structuredContent
 //   maurice.run("other action", { … })        runs an action of the project: its structuredContent
 //   maurice.callTool("open_document", { id })
+//   maurice.openLink("https://…")             opens in the browser, outside the view, once the member agrees. Call it from
+//                                             a press. Gives back whether it was opened. <a href="https://…"> does the same
 //
 //   <mc-row>       its children side by side, as many as fit
 //   <mc-figure>    .value = { label, value, type, currency, note, tone }
@@ -71,10 +73,20 @@
       if (r.isError) throw new Error((r.content || []).map((c) => c.text).filter(Boolean).join("\n") || "?");
       return r.structuredContent || {};
     },
+    /** The app opens it, not the view, which reaches no address. */
+    async openLink(url) { const r = await ask("ui/open-link", { url: String(url) }); return !(r && r.isError); },
     format: (v, type, currency) => text(v, type, currency),
     get locale() { return locale; },
     get full() { return full; },
   };
+
+  // An ordinary link would lead nowhere: it is asked of the app.
+  addEventListener("click", (e) => {
+    const a = e.target instanceof Element && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || !/^(https?|mailto):$/.test(a.protocol)) return;
+    e.preventDefault();
+    window.maurice.openLink(a.href).catch((x) => console.error(x));
+  });
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
   const day = (v) => { const d = new Date(`${String(v).slice(0, 10)}T12:00:00`); return isNaN(d) ? String(v ?? "") : d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }); };

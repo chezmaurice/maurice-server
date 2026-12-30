@@ -217,7 +217,17 @@ action again when it opens.
 What the host answers: `ui/initialize`, `ping`, `tools/call` for
 `open_document { id }` and the project's own actions by their slug, and the notifications `initialized` and
 `size-changed`; it sends `tool-input`, `tool-result` and
-`host-context-changed`. Any other request is refused.
+`host-context-changed`, and answers `ui/open-link` as below. Any other request
+is refused.
+
+`maurice.openLink(url)` asks the app to open an address (`ui/open-link`), and an
+ordinary `<a href>` does the same: a view reaches no address itself. The app
+opens `https`, `http` and `mailto` in the browser or the mail app, and shows the
+whole address first, for an address can carry out what the view has read. The
+member may say yes to a site for good, for that project, and take it back from
+the project's menu; that yes counts just after a press in the view only, so none
+opens a page by itself. It gives back `true` if the address was opened. An app that does not know the request refuses it: keep the
+address readable beside the button.
 
 ### The table
 
