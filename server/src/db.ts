@@ -180,6 +180,9 @@ try { db.run(`ALTER TABLE conversation_participants ADD COLUMN last_read_at TEXT
 // families a turn taken for them may hold in a room (toolFamilies.roomChoice).
 // It goes with the participation — leaving the room forgets it.
 try { db.run(`ALTER TABLE conversation_participants ADD COLUMN tool_families TEXT`); } catch {}
+// The participant wants no notification from this conversation; it still shows
+// as unread. Theirs alone: nobody else in the room is told.
+try { db.run(`ALTER TABLE conversation_participants ADD COLUMN muted INTEGER NOT NULL DEFAULT 0`); } catch {}
 db.run(`
   CREATE INDEX IF NOT EXISTS idx_participants_member
     ON conversation_participants(member_id, conversation_id)

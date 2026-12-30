@@ -22,6 +22,8 @@ import {
   setParticipantToolFamilies,
   conversationToolFamiliesOverride,
   markConversationRead,
+  isMuted,
+  setMuted,
   setConversationMaurice,
   isParticipant,
 } from "../services/conversations";
@@ -114,11 +116,13 @@ function notifyActivity(
 ): void {
   for (const p of getParticipants(conversationId)) {
     if (p.member_id === excludeId) continue;
-    publishToUser(p.member_id, { type: "activity", conversationId, ...payload });
+    // Muted, the conversation still comes up as unread; it rings nowhere.
+    const muted = isMuted(conversationId, p.member_id);
+    publishToUser(p.member_id, { type: "activity", conversationId, ...payload, ...(muted ? { muted: true } : {}) });
     const hasSock = userHasSocket(p.member_id);
     console.log(`[push] activity convo=${conversationId} member=${p.member_id} hasSocket=${hasSock}`);
     // No live socket → the app can't show a local notification, so push instead.
-    if (!hasSock) {
+    if (!hasSock && !muted) {
       void pushToUser(p.member_id, {
         title: payload.title || payload.author,
         body: `${payload.author}: ${payload.preview}`,
@@ -478,6 +482,18 @@ conversations.patch("/:id", async (c) => {
   if (!convo) return c.json({ error: "Not found" }, 404);
   tellListChanged(getParticipants(convo.id).map((p) => p.member_id), convo.id, "renamed");
   return c.json(convo);
+});
+
+// PUT { muted } → no notification from this conversation for the caller, on any
+// of their devices, until they say otherwise. Theirs alone.
+conversations.put("/:id/muted", async (c) => {
+  const id = c.req.param("id");
+  // Who is asking before what: to anyone else it is not there.
+  if (!isParticipant(id, c.get("userId"))) return c.json({ error: "Not found" }, 404);
+  const { muted } = (await c.req.json().catch(() => ({}))) as { muted?: unknown };
+  if (typeof muted !== "boolean") return c.json({ error: "muted must be true or false" }, 400);
+  setMuted(id, c.get("userId"), muted);
+  return c.json({ ok: true });
 });
 
 // ── Tool families for this conversation ─────────────────────────

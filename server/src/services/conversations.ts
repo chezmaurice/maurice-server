@@ -41,6 +41,8 @@ export interface Conversation {
   /** list rows only: a conversation Maurice opened that the member has not
    *  opened yet — the unread dot on a cold start, before any socket event */
   unread?: boolean;
+  /** list rows: the viewer wants no notification from it */
+  muted?: boolean;
   /** list rows only: how many entries this conversation offers the member to
    *  keep and they have not decided on (services/entrySuggestions.ts) */
   suggestions?: number;
@@ -132,6 +134,7 @@ export function listConversations(userId: string, opts: ListConversationsOptions
               COUNT(m.id) as message_count,
               MAX(m.created_at) as last_message_at,
               CASE WHEN c.opened_by = 'maurice' AND p.last_read_at IS NULL THEN 1 ELSE 0 END AS unread,
+              p.muted,
               (SELECT COUNT(*) FROM entry_suggestions s
                 WHERE s.conversation_id = c.id AND s.member_id = p.member_id AND s.state = 'proposed') AS suggestions,
               (SELECT COUNT(*) FROM entry_suggestions s
@@ -150,6 +153,7 @@ export function listConversations(userId: string, opts: ListConversationsOptions
   // sidebar can render one avatar cluster (humans + hatted Maurices).
   for (const c of rows) {
     c.unread = !!(c.unread as unknown as number);
+    c.muted = !!(c.muted as unknown as number);
     c.read_only = !!(c.read_only as unknown as number);
     c.participants = getParticipants(c.id);
     const m = mauriceParticipation(c.id);
@@ -259,6 +263,17 @@ export function markConversationRead(memberId: string, conversationId: string): 
      WHERE conversation_id = ? AND member_id = ?`,
     [conversationId, memberId],
   );
+}
+
+/** Silence a conversation for one of its participants, or let it speak again. */
+export function setMuted(conversationId: string, memberId: string, muted: boolean): void {
+  db.run(`UPDATE conversation_participants SET muted = ? WHERE conversation_id = ? AND member_id = ?`,
+    [muted ? 1 : 0, conversationId, memberId]);
+}
+
+export function isMuted(conversationId: string, memberId: string): boolean {
+  return !!db.query(`SELECT 1 FROM conversation_participants WHERE conversation_id = ? AND member_id = ? AND muted = 1`)
+    .get(conversationId, memberId);
 }
 
 /** Per-foyer unread roll-up: count rooms with a message from someone else
