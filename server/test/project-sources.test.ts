@@ -74,6 +74,50 @@ test("a heavy one is named and left out, unless the member takes it", () => {
   expect(now(p).slugs).toContain("tome");
 });
 
+
+test("a note is filed alone, once, and the rest is left as it was", () => {
+  const p = make();
+  write("spices", "Cumin [[tome]]");
+  write("tome", "word ".repeat(ARRIVAL_BUDGET));
+  write("bread", "Rye [[oven]]");
+  write("oven", "Hot");
+  expect(P.getProject(p.id, ANNA)!.notes).toEqual(["list", "spices", "tome"]);
+  const filed = P.fileNote(p.id, ANNA, "bread")!;
+  expect(P.fileNote(p.id, ANNA, "bread")!.context.length).toBe(2);
+  expect(filed.notes).toEqual(["list", "spices", "tome", "bread"]);
+  expect(now(p).held!.map((n) => n.id)).toEqual(["tome"]);
+  expect(text(p)).toContain("Rye");
+  expect(text(p)).not.toContain("Hot");
+  expect(P.fileNote(p.id, ANNA, "nothing")).toBeNull();
+  expect(P.fileNote(p.id, "ps2-other", "bread")).toBeNull();
+});
+
+test("many filed notes do not fill every turn: past a weight they are named", () => {
+  const p = P.createProject(ANNA, { name: "Bare" }) as Project;
+  write("first", "word ".repeat(ARRIVAL_BUDGET / 2));
+  write("second", "word ".repeat(ARRIVAL_BUDGET / 2));
+  write("small", "Salt");
+  for (const s of ["first", "second", "small"]) P.fileNote(p.id, ANNA, s);
+  const seen = P.getProject(p.id, ANNA)!;
+  expect(seen.notes).toEqual(["first", "second", "small"]);
+  expect(seen.context.map((i) => i.snapshot.slugs)).toEqual([["first"], [], ["small"]]);
+  expect(seen.weight).toBeLessThanOrEqual(ARRIVAL_BUDGET);
+  expect(P.projectNotesSection(ANNA, seen)).toContain(`- The second — id "second"`);
+});
+
+test("a note taken out goes however it came in; one that is deleted is no longer there", () => {
+  const p = make();
+  P.fileNote(p.id, ANNA, "list");
+  write("bread", "Rye [[spices]]");
+  P.fileNote(p.id, ANNA, "bread");
+  expect(P.takeOutNote(p.id, ANNA, "spices")!.notes).toEqual(["list", "bread"]);
+  expect(P.takeOutNote(p.id, ANNA, "list")!.notes).toEqual(["bread"]);
+  fs.rmSync(path.join(garden, "notes", "fr", "bread.md"));
+  invalidateNotes(ANNA);
+  expect(P.getProject(p.id, ANNA)).toMatchObject({ notes: [], context: [] });
+  expect(P.takeOutNote(p.id, "ps2-other", "bread")).toBeNull();
+});
+
 test("Maurice is told where each note is; the turn sees a link made a moment ago", () => {
   const p = make(), c = convos.createConversation(ANNA);
   P.setConversationProject(ANNA, c.id, p.id);

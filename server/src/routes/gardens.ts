@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getUser, listUsers, isGuest } from "../services/users";
 import { getNote } from "../services/composer/notes";
 import { emptyNoteTrash, restoreNote, trashCount, trashedNotes, TRASH_DAYS } from "../services/noteTrash";
+import { fileNote, getProject } from "../services/projects";
 import { changeNote, keepNote, readNote, removeNote, type NoteText } from "../services/noteKeeper";
 import {
   gardensFor,
@@ -81,7 +82,7 @@ gardens.delete("/trash", (c) => {
 gardens.post("/notes", async (c) => {
   const memberId = c.get("userId") as string;
   if (isGuest(memberId)) return c.json({ error: "Forbidden" }, 403);
-  const body = (await c.req.json().catch(() => null)) as { title?: unknown; text?: unknown; with?: unknown; can_write?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { title?: unknown; text?: unknown; with?: unknown; can_write?: unknown; project?: unknown } | null;
   const text = typeof body?.text === "string" ? body.text.trim() : "";
   // No title given: the first line of the text is one.
   const title = ((typeof body?.title === "string" && body.title.trim()) || (text.split("\n")[0] ?? "").replace(/^#+\s*/, "")).replace(/\s+/g, " ").trim().slice(0, 200);
@@ -93,11 +94,15 @@ gardens.post("/notes", async (c) => {
   if (!Array.isArray(wanted) || !wanted.every((id) => typeof id === "string")) return c.json({ error: "Bad members" }, 400);
   const others = [...new Set(wanted as string[])].filter((id) => id !== memberId);
   if (others.some((id) => { const u = getUser(id); return !u || u.role === "guest"; })) return c.json({ error: "Unknown member" }, 400);
+  // Written in a project: one of their own, known before the note is kept.
+  const project = body?.project ?? null;
+  if (project !== null && (typeof project !== "string" || !getProject(project, memberId)?.mine)) return c.json({ error: "Unknown project" }, 400);
   const note = await keepNote(memberId, title, text);
   if (!note) return c.json({ error: "write_failed" }, 502);
   // A note of that name may have left its audience behind.
   dropShares(memberId, note.id);
   for (const id of others) addShare(memberId, note.id, id, body?.can_write === true);
+  if (project) fileNote(project, memberId, note.id);
   return c.json({ note: { ...note, owner_id: memberId } }, 201);
 });
 

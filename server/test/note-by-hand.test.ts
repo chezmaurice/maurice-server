@@ -57,6 +57,18 @@ afterAll(() => {
 });
 
 describe("a note written by hand", () => {
+  test("in a project: filed there; in one that is not theirs, nothing is written", async () => {
+    const { createProject, getProject } = await import("../src/services/projects");
+    const p = createProject(ADA, { name: "Accounts" }) as { id: string };
+    const res = await post(ADA, { title: "Missing invoices", text: "Two", project: p.id });
+    expect(res.status).toBe(201);
+    expect(getProject(p.id, ADA)!.notes).toEqual([(await res.json()).note.id]);
+    written = 0;
+    expect((await post(BEN, { title: "Mine", text: "x", project: p.id })).status).toBe(400);
+    expect(written).toBe(0);
+    db.run(`DELETE FROM projects WHERE id = ?`, [p.id]);
+  });
+
   test("with nobody: it is among one's own notes at once", async () => {
     const r = await post(ADA, { title: "Été à la mer", text: "Prendre le train." });
     expect(r.status).toBe(201);

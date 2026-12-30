@@ -171,9 +171,18 @@ export const ARRIVAL_BUDGET = 30_000;
  *  weighs, less what is no longer linked; a note linked since comes in by
  *  itself, unless it sits under one they left out. A conversation's own context
  *  is not concerned: there the frozen set holds until it is refreshed. */
+// A note filed in the project (`filed`, services/projects.ts) was put there to
+// be found, not chosen for its weight: all of those share one such allowance,
+// in the order they were filed, and past it they are named and not loaded.
 export function followLinks(memberId: string, items: SpecItem[]): SpecItem[] {
+  let filedRoom = ARRIVAL_BUDGET;
   return items.map((it) => {
     if (it.type !== "note") return it;
+    if (it.filed) {
+      const note = getNote(memberId, String(it.id)), now = freeze(memberId, it);
+      if (!note || note.weight <= filedRoom) { filedRoom -= note?.weight ?? 0; return { ...now, snapshot: { ...now.snapshot, arrived: [], held: [] } }; }
+      return { ...now, snapshot: { ...now.snapshot, slugs: [], weight: 0, count: 0, arrived: [], held: [{ id: String(it.id), title: note.title, weight: note.weight }] } };
+    }
     const chosen = new Set(it.snapshot?.slugs ?? []);
     const now = freeze(memberId, it);
     const slugs: string[] = [], arrived: NoteRef[] = [], held: NoteRef[] = [];

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth";
 import {
-  createProject, deleteProject, getProject, isProjectState, listProjects,
-  projectConversations, setEverywhere, updateProject, type ProjectInput,
+  createProject, deleteProject, fileNote, getProject, isProjectState, listProjects,
+  projectConversations, setEverywhere, takeOutNote, updateProject, type ProjectInput,
 } from "../services/projects";
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
@@ -91,6 +91,16 @@ projects.patch("/:id", async (c) => {
   if (!res) return c.json({ error: "Not found" }, 404);
   if ("errors" in res) return c.json({ error: "invalid context", details: res.errors }, 400);
   return c.json(res);
+});
+
+// A note of the member's, filed in a project of theirs or taken out of it.
+projects.put("/:id/notes/:slug", (c) => {
+  const p = fileNote(c.req.param("id"), c.get("userId"), c.req.param("slug"));
+  return p ? c.json(p) : c.json({ error: "Not found" }, 404);
+});
+projects.delete("/:id/notes/:slug", (c) => {
+  const p = takeOutNote(c.req.param("id"), c.get("userId"), c.req.param("slug"));
+  return p ? c.json(p) : c.json({ error: "Not found" }, 404);
 });
 
 // Who it is shared with. The owner asks someone in; they, or the one asked,

@@ -60,6 +60,9 @@ export interface Project {
   state: ProjectState;
   /** the documents, as composer items (the client draws them as chips) */
   context: SpecItem[];
+  /** the notes among them and those these bring, by slug, too long to load or
+   *  not; null to someone it is shared with, who is shown none */
+  notes: string[] | null;
   weight: number;
   /** its place in the member's library (services/projectFiles.ts) */
   folder: ProjectFolder | null;
@@ -112,9 +115,12 @@ const seenRows = (memberId: string) => db.query(`${seenBy()} AND ?1 IS NULL`).al
 /** A name is one line, whoever wrote it: it is read by Maurice among his own instructions. */
 const oneLine = (s: string) => defangMarkers(s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ")).trim().slice(0, 120);
 
+const notesIn = (items: SpecItem[]) => [...new Set(items.filter((it) => it.type === "note")
+  .flatMap((it) => [...(it.snapshot?.slugs ?? []), ...(it.snapshot?.held ?? []).map((n) => n.id)]))];
+
 function toProject(row: ProjectRow, memberId: string): Project {
   // The documents its owner joined to it are their own, and not in its folder.
-  const mine = row.member_id === memberId, items = mine ? followLinks(memberId, parseSpec(row.context_json).items) : [];
+  const mine = row.member_id === memberId, items = mine ? followLinks(memberId, parseSpec(row.context_json).items.filter((it) => !it.filed || getNote(memberId, String(it.id)))) : [];
   const theirs = getUser(row.member_id), owner = { id: row.member_id, name: theirs?.display_name ?? "?" };
   for (const it of items) {
     const note = it.type === "note" && getNote(memberId, String(it.id));
@@ -131,7 +137,7 @@ function toProject(row: ProjectRow, memberId: string): Project {
   ).get(row.id, memberId) as { n: number; last: string | null };
   return {
     id: row.id, owner, mine, people, name: oneLine(mine ? row.name : nameFor(row.id, memberId) ?? row.name) || "?", goal, instructions, state: row.state,
-    context: items, weight: budgetOf(items).total,
+    context: items, notes: mine ? notesIn(items) : null, weight: budgetOf(items).total,
     // Where it is among its owner's folders, and on their disk, is theirs to know.
     folder: mine || !folder ? folder : { ...folder, path: [], place: null, shared_with: [owner.name, ...people.filter((x) => x.id !== memberId).map((x) => x.name)] },
     actions_everywhere: row.actions_everywhere === 1,
@@ -210,6 +216,33 @@ export function updateProject(id: string, memberId: string, input: ProjectInput)
   })();
   return getProject(id, memberId);
 }
+
+/** File one of the member's own notes in a project of theirs. Added to what is
+ *  there, and nothing else touched: the whole list sent back (updateProject)
+ *  would take in the notes left out for their length. The note alone, without
+ *  those it links to. Null: no such project, or no such note. */
+export function fileNote(id: string, memberId: string, slug: string): Project | null {
+  const row = getRow(id, memberId);
+  if (!row || !getNote(memberId, slug)) return null;
+  if (getProject(id, memberId)!.notes!.includes(slug)) return getProject(id, memberId);
+  const frozen = freezeItems(memberId, [{ type: "note", id: slug, recurse: false, include_archived: true, exclude: [], filed: true }]);
+  if ("errors" in frozen) return null;
+  keepItems(id, [...parseSpec(row.context_json).items, ...frozen.spec.items]);
+  return getProject(id, memberId);
+}
+
+/** Take a note out of the project, however it came in: it is no longer one of
+ *  its items, and is left out of those that would bring it by a link. */
+export function takeOutNote(id: string, memberId: string, slug: string): Project | null {
+  const row = getRow(id, memberId);
+  if (!row) return null;
+  const items = parseSpec(row.context_json).items.filter((it) => !(it.type === "note" && String(it.id) === slug));
+  const live = followLinks(memberId, items);
+  keepItems(id, items.map((it, i) => it.type === "note" && notesIn([live[i]!]).includes(slug) ? { ...it, exclude: [...new Set([...(it.exclude ?? []), slug])] } : it));
+  return getProject(id, memberId);
+}
+const keepItems = (id: string, items: SpecItem[]) =>
+  db.run(`UPDATE projects SET context_json = ?, updated_at = datetime('now') WHERE id = ?`, [JSON.stringify({ items, resolved_at: new Date().toISOString() }), id]);
 
 /** Someone it is shared with chooses for themselves. */
 export function setEverywhere(id: string, memberId: string, on: boolean): Project | null {
@@ -317,12 +350,12 @@ export function projectNotesSection(memberId: string, p: Project): string {
   const notes = p.context.filter((it) => it.type === "note");
   const loaded = new Set(notes.flatMap((it) => it.snapshot.slugs ?? []));
   const held = notes.flatMap((it) => (it.snapshot.held ?? []).map((n) => n.id)).filter((id) => !loaded.has(id));
-  if (!loaded.size) return "";
-  return `\n\n## The project's notes\nThese notes of the member's are the project's sources. Their text, as it is now, is loaded above:\n${list([...loaded])}\n` +
+  if (!loaded.size && !held.length) return "";
+  return `\n\n## The project's notes\n` + (loaded.size ? `These notes of the member's are the project's sources. Their text, as it is now, is loaded above:\n${list([...loaded])}\n` : "") +
     `They live in the member's garden: the member edits them too, and earlier versions are kept. ` +
     `When the member asks you to add, change or tick off something that belongs in one of them, change that note, with this id and locale, rather than writing a new one or looking for it elsewhere: read it again first, since writing its body replaces it whole. ` +
-    `If you write a new note for the project, link it from one of these ([[its-id]]): it then becomes a source of the project too.` +
-    (held.length ? `\nLinked from them but too long to load by themselves; read one when the question calls for it:\n${list(held)}` : "");
+    (notes.some((it) => it.recurse) ? `If you write a new note for the project, link it from one of these ([[its-id]]): it then becomes a source of the project too.` : "") +
+    (held.length ? `\nAlso in the project, but too long to load by themselves; read one when the question calls for it:\n${list(held)}` : "");
 }
 
 export const resolveProjectContext = (memberId: string, p: Project, may?: (authorId: string) => boolean) =>
