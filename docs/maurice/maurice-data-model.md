@@ -1,6 +1,6 @@
 ---
 title: The data model
-date: '2026-12-27'
+date: '2026-12-30'
 flags: []
 locale: en
 description: 'The SQLite schema behind the chat engine: identity, conversations, files,
@@ -59,7 +59,7 @@ Anthropic's key stays in `households.api_key`; the other providers got their own
 | `link_previews` | `url_key` (the address's canonical form, PK), `url`, `canonical`, `title`, `site`, `description`, `image` (a file under `link-images/`), `html` (the page Safari rendered, when shared from it), `read`, `fetched_at` | A link's card, read once by the household for everyone (`services/linkCards.ts`); read again after a week, or an hour when the page could not be read. The `html` is what an addition to a Carnet from the card saves. |
 | `messages_fts` | FTS5, external-content over `messages.content`, `unicode61 remove_diacritics 2` | Kept in step by three triggers (insert, delete, update of content — cascades included), so no write path knows it exists; rebuilt once when the virtual table is first created on an existing install. What the sidebar search and the composer's picker query. |
 | `conversation_summaries` | `conversation_id` (PK, cascades), the summary, `transcript_hash`, model, timestamps | One row per thread; keyed on a hash of the transcript it was made from, so a continued thread reads as stale and a fresh summary replaces the old one. See [[maurice-composer]]. |
-| `conversation_participants` | `conversation_id` + `member_id` (PK), `role ∈ {owner,member}`, `last_read_at`, `tool_families` | Membership for rooms; `last_read_at` drives the per-foyer unread roll-up; `tool_families` (26 November 2026) is what a participant who did not open the room switched on for themselves there, and goes with the participation. A 1:1 chat is just a room with one human. |
+| `conversation_participants` | `conversation_id` + `member_id` (PK), `role ∈ {owner,member}`, `last_read_at`, `tool_families`, `muted` | Membership for rooms; `last_read_at` drives the per-foyer unread roll-up; `tool_families` (26 November 2026) is what a participant who did not open the room switched on for themselves there, and goes with the participation; `muted` (30 December 2026): this participant wants no notification from it. A 1:1 chat is just a room with one human. |
 | `reports` | a report filed on a shared-room message: target, reporter, status, category | Operator-only moderation; never on a private 1:1. |
 | `ai_reply_reports` | a reply of Maurice's reported from any conversation (29 October 2026): reporter, conversation and message ids, reason, note, and a **copy** of the reply and of the question before it | What the operator reads instead of the conversation; handling it removes nothing. |
 | `ai_consent` | one row per member (29 October 2026): `accepted` or `declined`, the providers a yes covers (JSON), when | The member's answer about AI providers; read by the server and the Python tools before sending their data out (`services/aiConsent.ts`). No row = not asked yet, refused like a no (since 1 December 2026). |
@@ -117,6 +117,7 @@ The *content* of a member's notes is not in SQLite at all: it is Markdown under 
 | `domain_seen` | `member_id` (cascade), `kind ∈ {conversation, mail}`, `item`, `seen_at`; primary key (`member_id`, `kind`, `item`) | What the domain mapping has already examined (28 September 2026): a conversation id or a thread digest's path in the member's notes. A group is named only when enough of it is not in here; a proposal that expires takes its items out; a marker item `__backfilled__` records the one-off catch-up of a member mapped before the table existed. |
 | `mail_sender_rules` | `member_id` (cascade), `address`, `days` (≥ 0), `created_at`, `updated_at`; primary key (`member_id`, `address`) | A sender set aside from the reading of a member's mail (28 September 2026): `days` of its mail still read, 0 for none. Passed to every triage as `rules`; the tool sorts what falls outside the window as bulk (`sender_rule`). |
 | `mail_accounts.reading_approved_at` | column, nullable | When the member said yes to reading this mailbox (28 September 2026). The reading reads only the mailboxes that have it; the yes of the numbers conversation or the card marks every mailbox there is, a mailbox added after waits for its own. Backfilled once, the day the column was added, for members whose reading was approved. |
+| `mail_accounts.boxes` | column, JSON, nullable | Which of the mailboxes behind the login are read, `{ read, skip, delimiter }` (30 December 2026, [[maurice-tools]]); null for an account from before: all of them. |
 | `maurice_access` | `maurice_id` + `member_id` (PK) | Which members may use a domain or companion (also how guests get the ones an admin grants them). |
 | `composer_specs` | `conversation_id` + `account_id` (PK), `spec_json` | The [[maurice-composer|composer's]] context for a conversation. |
 
