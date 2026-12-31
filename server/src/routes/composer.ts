@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import db from "../db";
 import { scanFiches } from "../services/composer/fiches";
-import { scanNotes, resolveSubtree } from "../services/composer/notes";
+import { noteTypes, scanNotes, resolveSubtree } from "../services/composer/notes";
 import { searchBooks, bookCoverage, libraryRootFor, listChapters } from "../services/composer/calibre";
 import { weighItems, validateItems } from "../services/composer/weights";
 import { bindAttachments } from "../services/attachments";
@@ -42,7 +42,7 @@ function isoUtc(raw: string | null | undefined): string | null {
 }
 
 interface SearchResult {
-  type: "note" | "book" | "conversation" | "file" | "folder" | "fiche";
+  type: "note" | "book" | "conversation" | "file" | "folder" | "fiche" | "notetype";
   id: string | number;
   title: string;
   sub: string;
@@ -61,6 +61,12 @@ composer.get("/search", (c) => {
   const ql = q.toLowerCase();
   const limit = Math.min(Number(c.req.query("limit")) || 40, 100);
   const out: SearchResult[] = [];
+
+  // ── Every text of a type, for a client that knows of them (?types=1) ──
+  if (c.req.query("types") === "1") for (const t of noteTypes(memberId)) {
+    const score = matchScore(ql, t.type);
+    if (score) out.push({ type: "notetype", id: t.type, title: t.type, sub: "", badges: { count: t.count }, score: score + 5, updated_at: null });
+  }
 
   // ── Notes (orphans/unparented are first-class — every note is searchable) ──
   for (const n of scanNotes(memberId).values()) {

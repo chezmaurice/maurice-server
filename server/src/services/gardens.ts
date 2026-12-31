@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import db from "../db";
 import { getUser, listUsers, type User } from "./users";
-import { scanNotes, scanResources, resourceWebPath, type NoteMeta, type GardenItemKind } from "./composer/notes";
+import { isPlainNote, scanNotes, scanResources, textPlace, resourceWebPath, type NoteMeta, type GardenItemKind } from "./composer/notes";
 import { gardensRoot } from "./gardensRoot";
 import { MAIL_DIR, mailHub, mailNoteWebPath } from "./mailNotes";
 
@@ -39,6 +39,10 @@ export interface GardenNote {
   kind: GardenItemKind;
   /** the resource collection for a fiche or a card; null for a note */
   collection: string | null;
+  /** what a note is, in its owner's words, or by its folder; absent for a plain note */
+  type?: string;
+  /** a post or an essay marked public; absent otherwise */
+  public?: true;
   /** written by Maurice and not reviewed yet (P2-C); absent otherwise */
   unreviewed?: true;
 }
@@ -210,8 +214,9 @@ function fileMtime(file: string): string | null {
 }
 
 function noteMtime(ownerUsername: string, note: NoteMeta): string | null {
+  const at = textPlace(note.slug, note.locale);
   for (const ext of [".md", ".mdx"]) {
-    const p = path.join(GARDENS_FS, ownerUsername, "notes", note.locale, note.slug + ext);
+    const p = path.join(GARDENS_FS, ownerUsername, at.folder, at.locale, at.name + ext);
     try {
       // Second precision — the app's parseServerDate doesn't read fractional ISO.
       return fs.statSync(p).mtime.toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -222,7 +227,8 @@ function noteMtime(ownerUsername: string, note: NoteMeta): string | null {
 
 export function noteWebPath(ownerUsername: string, note: Pick<NoteMeta, "locale" | "slug">): string {
   const prefix = note.locale === "en" ? "" : `/${note.locale}`;
-  return `/g/${ownerUsername}${prefix}/notes/${note.slug}`;
+  const at = textPlace(note.slug, note.locale);
+  return `/g/${ownerUsername}${prefix}/${at.folder === "essays" && note.locale === "fr" ? "essais" : at.folder}/${at.name}`;
 }
 
 /**
@@ -269,6 +275,8 @@ export function gardensFor(memberId: string): Garden[] {
         web_path: noteWebPath(owner.username, note),
         kind: "note",
         collection: null,
+        ...(note.type ? { type: note.type } : {}),
+        ...(!isPlainNote(note.slug) && note.flags.includes("public") ? { public: true as const } : {}),
         ...(note.unreviewed ? { unreviewed: true as const } : {}),
       });
     }

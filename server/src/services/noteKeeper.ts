@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { memberLocale } from "./domainBriefs";
-import { getNote, invalidateNotes } from "./composer/notes";
+import { folderForType, FRONT_MATTER, getNote, invalidateNotes, textId, textPlace, TEXT_FOLDERS, typeKey } from "./composer/notes";
 import { gardensRoot } from "./gardensRoot";
 import { getUser } from "./users";
 import { dropShares } from "./gardens";
@@ -17,7 +17,7 @@ import { forgetNoteLinks } from "./gardenTools";
 import { gardenFor } from "../../data-api/services/gardenFiche";
 import { staysInside } from "../../lib/pathInside";
 
-type NewNote = { id: string; title: string; locale: string; body: string };
+type NewNote = { id: string; title: string; locale: string; body: string; type?: string };
 export type Keeper = (memberId: string, note: NewNote) => Promise<{ ok: boolean; exists?: boolean; error?: string }>;
 
 async function viaGardenTool(memberId: string, note: NewNote) {
@@ -38,17 +38,17 @@ export const noteSlug = (title: string, fallback: string) =>
   title.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "") || fallback;
 
 /** Writes the note under the first free name; null when it could not be written. */
-export async function keepNote(memberId: string, title: string, body: string, fallback = "note"): Promise<{ id: string; locale: string; title: string } | null> {
+export async function keepNote(memberId: string, title: string, body: string, fallback = "note", type: string | null = null): Promise<{ id: string; locale: string; title: string } | null> {
   const locale = memberLocale(memberId) === "fr" ? "fr" : "en";
   const base = noteSlug(title, fallback);
   let error: string | undefined;
   try {
     for (let n = 1; n <= 20; n++) {
       const id = n === 1 ? base : `${base}-${n}`;
-      const kept = await keeper(memberId, { id, title, locale, body });
+      const kept = await keeper(memberId, { id, title, locale, body, ...(type ? { type } : {}) });
       if (kept.ok) {
         invalidateNotes(memberId);
-        return { id, locale, title };
+        return { id: textId(folderForType(type), locale, id), locale, title };
       }
       error = kept.error;
       if (!kept.exists) break;
@@ -70,6 +70,8 @@ export interface NoteText {
   /** Which state of the file this is: a change says the one it started from. */
   version: string;
   encrypted: boolean;
+  /** What it is: its type, or what its folder says. */
+  type: string | null;
   /** The garden tool writes `.md` files only. */
   writable: boolean;
 }
@@ -79,7 +81,7 @@ export function readNote(ownerId: string, slug: string): NoteText | null {
   const owner = getUser(ownerId), meta = getNote(ownerId, slug);
   if (!owner || !meta) return null;
   for (const ext of [".md", ".mdx"]) {
-    const garden = path.join(gardensRoot(), owner.username), file = path.join(garden, "notes", meta.locale, slug + ext);
+    const garden = path.join(gardensRoot(), owner.username), at = textPlace(slug, meta.locale), file = path.join(garden, at.folder, at.locale, at.name + ext);
     // A link pushed into the notes is not followed out of them.
     if (!staysInside(garden, file)) continue;
     let raw: string;
@@ -88,10 +90,10 @@ export function readNote(ownerId: string, slug: string): NoteText | null {
     } catch {
       continue;
     }
-    const m = raw.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
+    const m = raw.match(FRONT_MATTER);
     return {
-      title: meta.title, locale: meta.locale, encrypted: meta.isEncrypted,
-      text: (m ? m[1] ?? "" : raw).replace(/^\s*\n/, "").trimEnd(),
+      title: meta.title, type: meta.type ?? null, locale: meta.locale, encrypted: meta.isEncrypted,
+      text: (m ? m[2] ?? "" : raw).replace(/^\s*\n/, "").trimEnd(),
       version: new Bun.CryptoHasher("sha256").update(raw).digest("hex").slice(0, 32),
       writable: ext === ".md",
     };
@@ -99,7 +101,7 @@ export function readNote(ownerId: string, slug: string): NoteText | null {
   return null;
 }
 
-type NoteEdit = { id: string; locale: string; title?: string; body: string; version: string };
+type NoteEdit = { id: string; locale: string; title?: string; body?: string; version?: string; type?: string | null };
 type Editor = (ownerId: string, note: NoteEdit) => Promise<{ ok: boolean; error?: string }>;
 
 async function editViaGardenTool(ownerId: string, note: NoteEdit) {
@@ -142,6 +144,27 @@ export async function changeNote(ownerId: string, slug: string, change: { title:
       if (!done.ok) throw new Error(done.error);
     } catch (err) {
       console.error("[notes] a note could not be changed:", (err as Error)?.message);
+      return { ok: false, error: "write_failed" };
+    }
+    invalidateNotes(ownerId);
+    const note = readNote(ownerId, slug);
+    return note ? { ok: true, note } : { ok: false, error: "gone" };
+  });
+}
+
+/** Says what the note is; null, or what its folder says already, leaves the
+ *  front matter without a type. The file stays where it is. */
+export async function setNoteType(ownerId: string, slug: string, type: string | null): Promise<NoteChange> {
+  return inTurn(ownerId, slug, async (): Promise<NoteChange> => {
+    invalidateNotes(ownerId);
+    const now = readNote(ownerId, slug);
+    if (!now) return { ok: false, error: "gone" };
+    const byFolder = TEXT_FOLDERS[textPlace(slug, now.locale).folder];
+    try {
+      const done = await editor(ownerId, { id: slug, locale: now.locale, type: type && typeKey(type) === byFolder ? null : type });
+      if (!done.ok) throw new Error(done.error);
+    } catch (err) {
+      console.error("[notes] a note's type could not be changed:", (err as Error)?.message);
       return { ok: false, error: "write_failed" };
     }
     invalidateNotes(ownerId);

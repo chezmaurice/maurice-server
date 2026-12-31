@@ -1,5 +1,5 @@
 import db from "../../db";
-import { estimateTokens, resolveSubtree } from "./notes";
+import { cleanType, estimateTokens, notesOfType, resolveSubtree } from "./notes";
 import { listChapters, type ChapterInfo } from "./calibre";
 import { resolveFileItem, resolveFolderItem } from "./files";
 import { resolveFicheItem } from "./fiches";
@@ -39,7 +39,9 @@ export type ComposerItem =
   // `representation: "full"` pins the transcript.
   | { type: "conversation"; id: string; representation?: "summary" | "full" }
   | { type: "file"; id: string }
-  | { type: "folder"; id: string; recurse?: boolean; exclude?: string[] };
+  | { type: "folder"; id: string; recurse?: boolean; exclude?: string[] }
+  /** every text of the member's of one type, `id` being that type */
+  | { type: "notetype"; id: string; exclude?: string[] };
 
 export interface ItemValidationError {
   index: number;
@@ -69,6 +71,10 @@ export function validateItems(items: any[]): ItemValidationError[] {
     } else if (it.type === "folder") {
       if ("representation" in it || "scope" in it)
         errs.push({ index, message: "folder items take no representation/scope" });
+    } else if (it.type === "notetype") {
+      if (!cleanType(it.id)) errs.push({ index, message: "notetype items name a type" });
+      if ("recurse" in it || "representation" in it || "scope" in it)
+        errs.push({ index, message: "notetype items take no recurse/representation/scope" });
     } else if (it.type === "fiche") {
       if ("recurse" in it || "representation" in it || "scope" in it || "exclude" in it)
         errs.push({ index, message: "fiche items take no recurse/representation/scope/exclude" });
@@ -80,6 +86,23 @@ export function validateItems(items: any[]): ItemValidationError[] {
 }
 
 // ── Per-type resolvers (return weight + the detail the chip needs) ──
+
+/** What a source "every text of this type" loads by itself, in tokens; past
+ *  it the texts are named, and read when a question calls for them. */
+export const TYPE_BUDGET = 30_000;
+
+/** The texts of one type as they are now, the last changed first. */
+export function resolveTypeItem(memberId: string, it: any): { title: string; weight: number; slugs: string[]; held: { id: string; title: string; weight: number }[] } {
+  const out = new Set((it.exclude ?? []) as string[]), all = notesOfType(memberId, String(it.id)).filter((n) => !out.has(n.slug));
+  const slugs: string[] = [], held: { id: string; title: string; weight: number }[] = [];
+  let weight = 0;
+  for (const n of all) {
+    if (weight + n.weight > TYPE_BUDGET) { held.push({ id: n.slug, title: n.title, weight: n.weight }); continue; }
+    slugs.push(n.slug);
+    weight += n.weight;
+  }
+  return { title: all[0]?.type ?? String(it.id), weight, slugs, held };
+}
 
 export interface ResolvedNote {
   weight: number;
@@ -293,6 +316,10 @@ export function weighItems(memberId: string, items: any[]): {
     if (it.type === "fiche") {
       const r = resolveFicheItem(memberId, it);
       return { type: "fiche", id: it.id, title: r.title, weight: r.weight, count: r.count, fragments: r.fragments, missing: r.missing };
+    }
+    if (it.type === "notetype") {
+      const r = resolveTypeItem(memberId, it);
+      return { type: "notetype", id: it.id, title: r.title, weight: r.weight, count: r.slugs.length };
     }
     if (it.type === "folder") {
       const r = resolveFolderItem(memberId, it);

@@ -9,6 +9,7 @@ import { getHighlight } from "../../../data-api/services/highlights";
 import { getArticleHighlight } from "../../../data-api/services/articleHighlights";
 import {
   resolveBookItem,
+  resolveTypeItem,
   conversationWeight,
   validateItems,
   CTX_BUDGET,
@@ -61,7 +62,7 @@ export interface SpecItemSnapshot {
 }
 export interface NoteRef { id: string; title: string; weight: number }
 export interface SpecItem {
-  type: "note" | "book" | "conversation" | "file" | "folder" | "fiche";
+  type: "note" | "book" | "conversation" | "file" | "folder" | "fiche" | "notetype";
   id: string | number;
   [k: string]: any;
   snapshot: SpecItemSnapshot;
@@ -103,6 +104,10 @@ function freeze(memberId: string, it: any): SpecItem {
         resolved_at: at,
       },
     };
+  }
+  if (it.type === "notetype") {
+    const r = resolveTypeItem(memberId, it);
+    return { ...it, snapshot: { weight: r.weight, count: r.slugs.length, slugs: r.slugs, arrived: [], held: r.held, resolved_at: at } };
   }
   if (it.type === "book") {
     const r = resolveBookItem(memberId, it);
@@ -177,6 +182,8 @@ export const ARRIVAL_BUDGET = 30_000;
 export function followLinks(memberId: string, items: SpecItem[]): SpecItem[] {
   let filedRoom = ARRIVAL_BUDGET;
   return items.map((it) => {
+    // Every text of a type is what there is of it now.
+    if (it.type === "notetype") return freeze(memberId, it);
     if (it.type !== "note") return it;
     if (it.filed) {
       const note = getNote(memberId, String(it.id)), now = freeze(memberId, it);
@@ -400,14 +407,14 @@ export function resolveSpecToText(
   may?: (authorId: string) => boolean,
 ): ResolvedPayload {
   const items: ResolvedItemText[] = spec.items.map((it) => {
-    if (it.type === "note") {
+    if (it.type === "note" || it.type === "notetype") {
       const slugs = it.snapshot?.slugs ?? [];
       const parts = slugs
         .map((s) => readNoteBody(memberId, s))
         .filter((n): n is { title: string; body: string } => !!n)
         .map((n) => `# ${n.title}\n\n${n.body}`);
       const text = parts.join("\n\n---\n\n");
-      return { type: "note", id: it.id, text, weight: estimateTokens(text), encrypted: it.snapshot?.encrypted };
+      return { type: it.type, id: it.id, text, weight: estimateTokens(text), encrypted: it.snapshot?.encrypted };
     }
     if (it.type === "book") {
       // A tracked book is the one item that ignores its frozen set: the whole

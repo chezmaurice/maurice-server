@@ -115,7 +115,8 @@ const seenRows = (memberId: string) => db.query(`${seenBy()} AND ?1 IS NULL`).al
 /** A name is one line, whoever wrote it: it is read by Maurice among his own instructions. */
 const oneLine = (s: string) => defangMarkers(s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ")).trim().slice(0, 120);
 
-const notesIn = (items: SpecItem[]) => [...new Set(items.filter((it) => it.type === "note")
+const bringsNotes = (it: SpecItem) => it.type === "note" || it.type === "notetype";
+const notesIn = (items: SpecItem[]) => [...new Set(items.filter(bringsNotes)
   .flatMap((it) => [...(it.snapshot?.slugs ?? []), ...(it.snapshot?.held ?? []).map((n) => n.id)]))];
 
 function toProject(row: ProjectRow, memberId: string): Project {
@@ -238,7 +239,7 @@ export function takeOutNote(id: string, memberId: string, slug: string): Project
   if (!row) return null;
   const items = parseSpec(row.context_json).items.filter((it) => !(it.type === "note" && String(it.id) === slug));
   const live = followLinks(memberId, items);
-  keepItems(id, items.map((it, i) => it.type === "note" && notesIn([live[i]!]).includes(slug) ? { ...it, exclude: [...new Set([...(it.exclude ?? []), slug])] } : it));
+  keepItems(id, items.map((it, i) => bringsNotes(it) && notesIn([live[i]!]).includes(slug) ? { ...it, exclude: [...new Set([...(it.exclude ?? []), slug])] } : it));
   return getProject(id, memberId);
 }
 const keepItems = (id: string, items: SpecItem[]) =>
@@ -348,14 +349,15 @@ export function projectNotesSection(memberId: string, p: Project): string {
     return n && `- ${oneLine(n.title)} — id "${slug}", locale "${n.locale}"`;
   };
   const list = (slugs: string[]) => [...new Set(slugs)].map(line).filter(Boolean).join("\n");
-  const notes = p.context.filter((it) => it.type === "note");
+  const notes = p.context.filter(bringsNotes), kinds = p.context.filter((it) => it.type === "notetype").map((it) => oneLine(String(it.id)));
   const loaded = new Set(notes.flatMap((it) => it.snapshot.slugs ?? []));
   const held = notes.flatMap((it) => (it.snapshot.held ?? []).map((n) => n.id)).filter((id) => !loaded.has(id));
-  if (!loaded.size && !held.length) return "";
+  if (!loaded.size && !held.length && !kinds.length) return "";
   return `\n\n## The project's notes\n` + (loaded.size ? `These notes of the member's are the project's sources. Their text, as it is now, is loaded above:\n${list([...loaded])}\n` : "") +
     `They live in the member's garden: the member edits them too, and earlier versions are kept. ` +
     `When the member asks you to add, change or tick off something that belongs in one of them, change that note, with this id and locale, rather than writing a new one or looking for it elsewhere: read it again first, since writing its body replaces it whole. ` +
     (notes.some((it) => it.recurse) ? `If you write a new note for the project, link it from one of these ([[its-id]]): it then becomes a source of the project too.` : "") +
+    (kinds.length ? ` Every text of these types belongs to the project by itself: ${kinds.map((k) => `"${k}"`).join(", ")}. When the member asks for a new one, create it as a note with that \`type\`; it is private until they publish it.` : "") +
     (held.length ? `\nAlso in the project, but too long to load by themselves; read one when the question calls for it:\n${list(held)}` : "");
 }
 

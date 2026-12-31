@@ -12,8 +12,50 @@ import { gardensRoot } from "../gardensRoot";
 // wiki-links; the B2 descendant resolver picks the model. Weight is a fast,
 // consistent char/4 token estimate of the body.
 
+// What a text is — a recipe, an idea, a blog post — is said by the `type` of
+// its front matter, in the member's own words. Without one, its folder says it:
+// a file of blog/ is a blog post. Nothing is moved when a type is given.
+//
+// The texts of blog/ and essays/ are read here too, beside the notes. Their id
+// says where they are (`blog.fr.my-post`): a post and a note may have the same
+// name, and so may a post and its translation; and a private draft must never
+// take over the name, and with it the readers, of a shared note that is gone.
+// mail/ is not one of these folders: what protects it is where it stands.
+
+/** Folders of texts beside notes/, and the type their files have by default. */
+export const TEXT_FOLDERS: Record<string, string> = { blog: "blog", essays: "essay" };
+const TEXT_ID = /^(blog|essays)\.([a-z]{2})\.([a-z0-9][a-z0-9-]*)$/;
+
+export const TYPE_MAX = 60;
+/** A type as it is kept: one line, or null when there is nothing usable. */
+export function cleanType(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.normalize("NFC").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
+  return t && [...t].length <= TYPE_MAX && !/^[[{&*!|>%@`#]/.test(t) ? t : null;
+}
+/** Two spellings of one type: "Recette" and "recette". */
+export const typeKey = (t: string) => t.normalize("NFC").trim().toLowerCase();
+
+/** Where a text is in its garden, by its id. */
+export function textPlace(id: string, locale: string): { folder: string; locale: string; name: string } {
+  const m = id.match(TEXT_ID);
+  return m ? { folder: m[1]!, locale: m[2]!, name: m[3]! } : { folder: "notes", locale, name: id };
+}
+export const textId = (folder: string, locale: string, name: string) => folder === "notes" ? name : `${folder}.${locale}.${name}`;
+/** The folder a new text of this type is written in: the site publishes a post from blog/. */
+export const folderForType = (type: string | null | undefined) =>
+  Object.keys(TEXT_FOLDERS).find((f) => type && TEXT_FOLDERS[f] === typeKey(type)) ?? "notes";
+/** A note, which can be shared; a post or an essay is read on the site. */
+export const isPlainNote = (id: string) => !TEXT_ID.test(id);
+
+/** Front matter and body of a file. */
+export const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/;
+
 export interface NoteMeta {
+  /** its id: the file's name for a note, `<folder>.<locale>.<name>` for a post or an essay */
   slug: string;
+  /** what it is: its `type`, else what its folder says; none for a plain note */
+  type?: string;
   locale: string;
   title: string;
   description?: string;
@@ -42,10 +84,9 @@ export function estimateTokens(text: string): number {
   return Math.ceil((text?.length ?? 0) / 4);
 }
 
-function notesRootFor(memberId: string): string | null {
+function gardenOf(memberId: string): string | null {
   const user = getUser(memberId);
-  if (!user) return null;
-  return path.join(gardensRoot(), user.username, "notes");
+  return user ? path.join(gardensRoot(), user.username) : null;
 }
 
 const unquote = (s: string) => s.trim().replace(/^["']|["']$/g, "").trim();
@@ -76,10 +117,10 @@ function metaBlock(fmText: string): string {
   return m?.[1] ?? "";
 }
 
-function parseNote(raw: string, slug: string, locale: string, updatedAt: string): NoteMeta | null {
-  const m = raw.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+function parseNote(raw: string, slug: string, locale: string, updatedAt: string, byFolder?: string): NoteMeta | null {
+  const m = raw.match(FRONT_MATTER);
   if (!m) return null;
-  const fmText = m[1];
+  const fmText = m[1]!;
   const body = m[2] ?? "";
   const flags = parseFlags(fmText);
   const links = [...new Set([...body.matchAll(WIKI_RE)].map((x) => x[1]))];
@@ -89,8 +130,9 @@ function parseNote(raw: string, slug: string, locale: string, updatedAt: string)
     unreviewed: /^[ \t]+opened:[ \t]*false[ \t]*$/m.test(meta),
     domain: domain?.[1] ? unquote(domain[1]) : undefined,
     slug,
+    type: cleanType(field(fmText, "type")) ?? byFolder,
     locale,
-    title: field(fmText, "title") || slug,
+    title: field(fmText, "title") || textPlace(slug, locale).name,
     description: field(fmText, "description"),
     flags,
     isMoc: flags.includes("moc"),
@@ -111,14 +153,16 @@ interface CacheEntry {
 const _cache = new Map<string, CacheEntry>();
 const TTL_MS = 15_000;
 
-/** All of a member's notes, keyed by slug. Cached briefly. */
+/** All of a member's notes, posts and essays, keyed by id. Cached briefly. */
 export function scanNotes(memberId: string): Map<string, NoteMeta> {
   const hit = _cache.get(memberId);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.bySlug;
 
   const bySlug = new Map<string, NoteMeta>();
-  const root = notesRootFor(memberId);
-  if (root && fs.existsSync(root)) {
+  const garden = gardenOf(memberId);
+  for (const folder of ["notes", ...Object.keys(TEXT_FOLDERS)]) {
+    const root = garden && path.join(garden, folder);
+    if (!root || !fs.existsSync(root)) continue;
     for (const locale of fs.readdirSync(root)) {
       const dir = path.join(root, locale);
       let stat: fs.Stats;
@@ -130,7 +174,9 @@ export function scanNotes(memberId: string): Map<string, NoteMeta> {
       if (!stat.isDirectory()) continue;
       for (const file of fs.readdirSync(dir)) {
         if (!file.endsWith(".md") && !file.endsWith(".mdx")) continue;
-        const slug = file.replace(/\.mdx?$/, "");
+        const slug = textId(folder, locale, file.replace(/\.mdx?$/, ""));
+        // A post under a name no id can carry is left to the site.
+        if (folder !== "notes" && isPlainNote(slug)) continue;
         // en/fr translations carry different slugs; if a slug somehow repeats,
         // first locale wins (deterministic).
         if (bySlug.has(slug)) continue;
@@ -143,7 +189,7 @@ export function scanNotes(memberId: string): Map<string, NoteMeta> {
         } catch {
           continue;
         }
-        const note = parseNote(raw, slug, locale, mtime.toISOString());
+        const note = parseNote(raw, slug, locale, mtime.toISOString(), TEXT_FOLDERS[folder]);
         if (note) bySlug.set(slug, note);
       }
     }
@@ -154,6 +200,29 @@ export function scanNotes(memberId: string): Map<string, NoteMeta> {
 
 export function getNote(memberId: string, slug: string): NoteMeta | null {
   return scanNotes(memberId).get(slug) ?? null;
+}
+
+/** The member's texts of one type, last changed first. What is behind a
+ *  password or archived is not among them: nobody chose it by name. */
+export function notesOfType(memberId: string, type: string): NoteMeta[] {
+  const key = typeKey(type);
+  return [...scanNotes(memberId).values()]
+    .filter((n) => n.type && typeKey(n.type) === key && !n.isEncrypted && !n.isArchived)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.slug.localeCompare(b.slug));
+}
+
+/** The types the member uses, most used first, each under its commonest spelling. */
+export function noteTypes(memberId: string): { type: string; count: number }[] {
+  const seen = new Map<string, Map<string, number>>();
+  for (const { type } of scanNotes(memberId).values()) {
+    if (!type) continue;
+    const names = seen.get(typeKey(type)) ?? seen.set(typeKey(type), new Map()).get(typeKey(type))!;
+    names.set(type, (names.get(type) ?? 0) + 1);
+  }
+  return [...seen.values()].map((names) => {
+    const by = [...names].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    return { type: by[0]![0], count: by.reduce((n, [, k]) => n + k, 0) };
+  }).sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
 }
 
 // ── B2: descendant resolution + tree preview ──────────────────────────────
@@ -302,14 +371,15 @@ export function invalidateNotes(memberId?: string): void {
 /** Read a note's title + body (frontmatter stripped) for context resolution. */
 export function readNoteBody(memberId: string, slug: string): { title: string; body: string } | null {
   const note = scanNotes(memberId).get(slug);
-  const root = notesRootFor(memberId);
-  if (!note || !root) return null;
+  const garden = gardenOf(memberId);
+  if (!note || !garden) return null;
+  const at = textPlace(slug, note.locale);
   for (const ext of [".md", ".mdx"]) {
-    const p = path.join(root, note.locale, slug + ext);
+    const p = path.join(garden, at.folder, at.locale, at.name + ext);
     if (fs.existsSync(p)) {
       const raw = fs.readFileSync(p, "utf8");
-      const m = raw.match(/^---\n[\s\S]*?\n---\n?([\s\S]*)$/);
-      return { title: note.title, body: (m ? m[1] : raw).trim() };
+      const m = raw.match(FRONT_MATTER);
+      return { title: note.title, body: (m ? m[2] ?? "" : raw).trim() };
     }
   }
   return null;

@@ -362,6 +362,29 @@ DAILY = _JournalType("journal", "journal", "pen-line", "Journal", "## Journal", 
 _FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)", re.DOTALL)
 
 
+# Folders of texts beside notes/, and the type their files have by default.
+_TEXT_FOLDERS = {"blog": "blog", "essays": "essay"}
+_TEXT_ID_RE = re.compile(r"^(blog|essays)\.([a-z]{2})\.([a-z0-9][a-z0-9-]*)$")
+
+
+def _clean_type(value: Any) -> str:
+    """A type as it is kept: one short line (the server's cleanType)."""
+    import unicodedata
+
+    text = " ".join(unicodedata.normalize("NFC", value).split()) if isinstance(value, str) else ""
+    if not text or len(text) > 60 or text[0] in "[{&*!|>%@`#":
+        raise ValueError("a type is one short line, such as 'recipe'")
+    return text
+
+
+def _type_of(fm: dict[str, Any], path: Path) -> str | None:
+    """What a text is: its `type`, else what its folder says."""
+    try:
+        return _clean_type(fm.get("type"))
+    except ValueError:
+        return _TEXT_FOLDERS.get(path.parent.parent.name)
+
+
 def _resolve_note_path(note_id: str, locale: str = "en") -> Path:
     """Path of a note by its id.
 
@@ -374,6 +397,11 @@ def _resolve_note_path(note_id: str, locale: str = "en") -> Path:
     """
     note_id = _safe_slug(note_id, "note_id")
     locale = _safe_locale(locale)
+    # A post or an essay: its id says where it is, whatever locale came with it
+    # (server/src/services/composer/notes.ts).
+    text = _TEXT_ID_RE.match(note_id)
+    if text:
+        return _assert_within(member_root() / text[1] / text[2] / f"{text[3]}.md", member_root())
     path = _assert_within(content_root() / locale / f"{note_id}.md", member_root())
     if not path.exists():
         mail = _assert_within(member_root() / "mail" / locale / f"{note_id}.md", member_root())
@@ -814,9 +842,10 @@ async def list_tools() -> list[Tool]:
                     "icon": {"type": "string", "description": "Lucide icon name (kebab-case, e.g. 'wifi')."},
                     "parent": {"type": "string", "description": "Parent note slug for hierarchy."},
                     "category": {"type": "string", "description": "Category slug (e.g. 'travel')."},
+                    "type": {"type": "string", "description": "What the note is, in the member's own words: recipe, tutorial, idea, blog… One per note; reuse a type list_notes already shows rather than a near-synonym. Not its subject (tags) nor whether it is public (flags). `blog` and `essay` are written among the member's blog posts and essays, private until they are published: use the id that comes back."},
                     "extra_frontmatter": {
                         "type": "object",
-                        "description": "Additional frontmatter fields to set. Keys must not collide with known fields (title, date, flags, locale, description, tags, image, icon, parent, category). Pass null value to remove a key.",
+                        "description": "Additional frontmatter fields to set. Keys must not collide with known fields (title, date, flags, locale, description, tags, image, icon, parent, category, type). Pass null value to remove a key.",
                     },
                 },
             },
@@ -897,6 +926,7 @@ async def list_tools() -> list[Tool]:
                     "order": {"type": "integer", "description": "Sort order (lower = higher priority)."},
                     "parent": {"type": ["string", "null"], "description": "Parent note slug for hierarchy. Null to remove."},
                     "category": {"type": ["string", "null"], "description": "Category slug (e.g. 'travel'). Null to remove."},
+                    "type": {"type": ["string", "null"], "description": "What the note is, in the member's own words: recipe, tutorial, idea, blog… One per note; reuse a type list_notes already shows rather than a near-synonym. Not its subject (tags) nor whether it is public (flags). Null to remove. The file stays where it is."},
                     "extra_frontmatter": {
                         "type": "object",
                         "description": "Additional frontmatter fields to merge. Keys must not collide with known fields. Null values remove keys.",
@@ -919,7 +949,7 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="list_notes",
-            description="List notes with optional filters. `shared_with_you`, when present, holds the notes other people let this member edit.",
+            description="List notes with optional filters. `types` counts the types in use; the member's blog posts (`blog`) and essays (`essay`) are listed only when `type` asks for them. `shared_with_you`, when present, holds the notes other people let this member edit.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -927,6 +957,7 @@ async def list_tools() -> list[Tool]:
                     "flag": {"type": "string", "description": "Filter: only notes with this flag (e.g. 'public', 'encrypted')."},
                     "exclude_flag": {"type": "string", "description": "Filter: exclude notes with this flag."},
                     "tag": {"type": "string", "description": "Filter by tag (case-insensitive)."},
+                    "type": {"type": "string", "description": "Only the notes of this type, posts and essays included (case-insensitive)."},
                 },
             },
         ),
@@ -2210,6 +2241,13 @@ def _handle_create_note(args: dict[str, Any]) -> dict[str, Any]:
     title = args["title"]
     locale = args.get("locale", "en")
     body = args.get("body", "")
+    kind = _clean_type(args["type"]) if args.get("type") else None
+    # A new post is written where the site publishes posts from.
+    folder = next((f for f, t in _TEXT_FOLDERS.items() if kind and kind.lower() == t), None)
+    if folder and not _TEXT_ID_RE.match(note_id):
+        note_id = f"{folder}.{_safe_locale(locale)}.{note_id}"
+        if not _TEXT_ID_RE.match(note_id):
+            raise ValueError("a post's id holds lowercase letters, digits and hyphens")
     path = _resolve_note_path(note_id, locale)
 
     if path.exists():
@@ -2245,9 +2283,11 @@ def _handle_create_note(args: dict[str, Any]) -> dict[str, Any]:
     for key in ("parent", "category"):
         if key in args and args[key]:
             fm[key] = args[key]
+    if kind and not folder:
+        fm["type"] = kind
 
     # Generic extra frontmatter
-    _RESERVED_KEYS = {"id", "title", "date", "flags", "locale", "body", "description", "tags", "image", "icon", "parent", "category", "extra_frontmatter"}
+    _RESERVED_KEYS = {"id", "title", "date", "flags", "locale", "body", "description", "tags", "image", "icon", "parent", "category", "type", "extra_frontmatter"}
     extra = args.get("extra_frontmatter")
     if extra and isinstance(extra, dict):
         bad_keys = set(extra.keys()) & _RESERVED_KEYS
@@ -2484,7 +2524,7 @@ def _handle_update_note(args: dict[str, Any]) -> dict[str, Any]:
     fm, body = _parse_note(path)
     # The body is replaced whole: written from an older reading, it would take
     # with it what someone else added since.
-    if "body" in args and (args.get("version") or _others_write(path.stem)):
+    if "body" in args and (args.get("version") or _others_write(note_id)):
         now = _note_version(path)
         if args.get("version") != now:
             raise ValueError(
@@ -2528,10 +2568,18 @@ def _handle_update_note(args: dict[str, Any]) -> dict[str, Any]:
             else:
                 fm[key] = args[key]
             updated_fields.append(key)
+    if "type" in args:
+        kind = None if args["type"] is None else _clean_type(args["type"])
+        # What its folder says already is not written twice.
+        if kind is None or kind.lower() == _TEXT_FOLDERS.get(path.parent.parent.name):
+            fm.pop("type", None)
+        else:
+            fm["type"] = kind
+        updated_fields.append("type")
 
 
     # Generic extra frontmatter
-    _RESERVED_KEYS = {"id", "title", "date", "flags", "locale", "body", "description", "tags", "image", "icon", "parent", "category", "extra_frontmatter", "status", "order"}
+    _RESERVED_KEYS = {"id", "title", "date", "flags", "locale", "body", "description", "tags", "image", "icon", "parent", "category", "type", "extra_frontmatter", "status", "order"}
     extra = args.get("extra_frontmatter")
     if extra and isinstance(extra, dict):
         bad_keys = set(extra.keys()) & _RESERVED_KEYS
@@ -2586,19 +2634,33 @@ def _handle_list_notes(args: dict[str, Any]) -> dict[str, Any]:
     # First: a long list is cut at its end.
     theirs = {"shared_with_you": shared} if shared else {}
 
-    if not locale_dir.is_dir():
-        return {**theirs, "notes": [], "count": 0}
+    wanted = _clean_type(args["type"]).lower() if args.get("type") else None
+    types: dict[str, int] = {}
+    files = [f for d in (locale_dir, *(member_root() / name / locale for name in _TEXT_FOLDERS)) if d.is_dir() for f in sorted(d.glob("*.md"))]
 
     notes = []
-    for md_file in sorted(locale_dir.glob("*.md")):
+    for md_file in files:
         try:
             fm, _ = _parse_note(md_file)
         except ValueError:
             continue
 
         note_id = md_file.stem
+        folder = md_file.parent.parent.name
+        if folder in _TEXT_FOLDERS:
+            note_id = f"{folder}.{locale}.{note_id}"
+            if not _TEXT_ID_RE.match(note_id):
+                continue
+        kind = _type_of(fm, md_file)
+        if kind:
+            types[kind.lower()] = types.get(kind.lower(), 0) + 1
 
         # Apply filters
+        if wanted:
+            if not kind or kind.lower() != wanted:
+                continue
+        elif folder in _TEXT_FOLDERS:
+            continue
         if "flag" in args and args["flag"] not in fm.get("flags", []):
             continue
         if "exclude_flag" in args and args["exclude_flag"] in fm.get("flags", []):
@@ -2608,9 +2670,9 @@ def _handle_list_notes(args: dict[str, Any]) -> dict[str, Any]:
             if args["tag"].lower() not in note_tags:
                 continue
 
-        notes.append(_note_summary(note_id, fm))
+        notes.append({**_note_summary(note_id, fm), **({"type": kind} if kind else {})})
 
-    return {**theirs, "notes": notes, "count": len(notes)}
+    return {**theirs, **({"types": types} if types else {}), "notes": notes, "count": len(notes)}
 
 
 def _slugify(text: str) -> str:

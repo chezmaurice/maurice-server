@@ -1,6 +1,6 @@
 ---
 title: The site
-date: '2026-12-23'
+date: '2026-12-31'
 flags: []
 locale: en
 description: 'The Astro renderer: per-request theme engine, content collections, wiki-links,
@@ -53,6 +53,8 @@ A **dev bar** on the private view gives its controls back to the reader: toggle 
 Routing is locale-aware: English at `/`, French under `/fr/` (with localized segments — resources live at `/resources/…` in English, `/fr/trouvailles/…` in French). A garden is therefore one site per language, and a member's notes may all be on one side. The app's garden button (`/login`, `web-login.ts`) opens the side of the language the member reads in — unless they have no note there and some on the other (`gardenHomeLocale`, 12 December 2026: a member whose phone speaks English and whose notes were all French opened an empty garden); and a notes index that is empty while the other language has notes says so with a link to them instead of *No notes yet* (`NotesList` in the default theme). Drafts vs. published is the `public` flag (`web/src/lib/flags.ts`). In the engine, a page without it is shown to the site's owner (and a note to the members it is shared with) and answers 404 to anyone else; a static build — the owner's own site or a member's `/@<member>/` pages — leaves it out entirely. Fiches exist only in the engine (`getCollection("fiches")` is empty outside `WEB_SSR`), so no published build has a `/fiches/` page.
 
 **Previewing a draft is not previewing the publication.** The owner reads a draft in the same theme and view it will be published in, when the site is published with that theme (see *SSR vs. static*). What differs: links to private notes and fiches work in the private view and are dead once published (see *Linking*); a MOC lists its private children; an `encrypted` note is in clear; the dev bar, the green *public* dots and the review banner's buttons are the owner's alone. The dev bar's **preview** switch (`sessionStorage.preview`, read by `Nav.astro`) only hides drafts from the lists (`body.hide-drafts [data-draft]`); the page in front of the owner still renders, draft or not, and its dead links stay clickable.
+
+**A note's `type` changes nothing here yet** (31 December 2026): the folder alone still decides which view renders a page. A note typed `recipe` is rendered as a note, there is no list per type, and a note of `notes/` typed `blog` does not join the blog. See [[maurice-knowledge]].
 
 ## Linking
 

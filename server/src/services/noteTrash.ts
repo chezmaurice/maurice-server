@@ -17,7 +17,7 @@ import db from "../db";
 import { autoCommit, gardenFor, type GardenRef } from "../../data-api/services/gardenFiche";
 import { indexGardenPaths } from "../../data-api/services/gardenIndex";
 import { staysInside } from "../../lib/pathInside";
-import { getNote, invalidateNotes } from "./composer/notes";
+import { getNote, invalidateNotes, textPlace } from "./composer/notes";
 import { forgetNote } from "./conversationNotes";
 import { addShare, sharesFor, writersOf } from "./gardens";
 import { getUser, isGuest } from "./users";
@@ -55,9 +55,10 @@ function snapshot(garden: GardenRef, slug: string, locale: string): Kept[] | nul
     kept.push({ path: rel, data: fs.readFileSync(file).toString("base64") });
     return true;
   };
-  if (![".md", ".mdx"].some((ext) => keep(path.join("notes", locale, slug + ext)))) return null;
-  for (const ext of PICTURES) keep(path.join("images", "notes", slug + ext));
-  const fragments = path.join("notes", locale, slug, "_fragments");
+  const at = textPlace(slug, locale);
+  if (![".md", ".mdx"].some((ext) => keep(path.join(at.folder, at.locale, at.name + ext)))) return null;
+  if (at.folder === "notes") for (const ext of PICTURES) keep(path.join("images", "notes", slug + ext));
+  const fragments = path.join(at.folder, at.locale, at.name, "_fragments");
   try {
     for (const name of fs.readdirSync(path.join(garden.root, fragments))) if (name.endsWith(".frag")) keep(path.join(fragments, name));
   } catch { /* it has none */ }
@@ -120,19 +121,20 @@ export function restoreNote(memberId: string, id: string): { slug: string; local
   if (!row || !garden) return null;
   const files = JSON.parse(row.files) as Kept[];
   invalidateNotes(memberId);
-  const folder = path.join(garden.root, "notes", row.locale);
-  const taken = (s: string) => !!getNote(memberId, s) || [".md", ".mdx", ""].some((ext) => fs.existsSync(path.join(folder, s + ext)));
+  const was = textPlace(row.slug, row.locale), within = path.join(was.folder, was.locale);
+  const taken = (s: string) => !!getNote(memberId, s) || [".md", ".mdx", ""].some((ext) => fs.existsSync(path.join(garden.root, within, textPlace(s, row.locale).name + ext)));
   let slug = row.slug;
   for (let n = 2; taken(slug); n++) slug = `${row.slug}-${n}`;
 
+  const name = textPlace(slug, row.locale).name;
   const written: string[] = [];
   try {
     for (const f of files) {
       // The note and its fragments carry its name; a picture keeps its own,
       // which the note's front matter may give.
       const dir = path.dirname(f.path), base = path.basename(f.path), ext = path.extname(base);
-      const rel = dir === path.join("notes", row.locale) ? path.join(dir, slug + ext)
-        : dir === path.join("notes", row.locale, row.slug, "_fragments") ? path.join("notes", row.locale, slug, "_fragments", base) : f.path;
+      const rel = dir === within ? path.join(dir, name + ext)
+        : dir === path.join(within, was.name, "_fragments") ? path.join(within, name, "_fragments", base) : f.path;
       const file = path.join(garden.root, rel);
       if (!staysInside(garden.root, file)) throw new Error("a restored file would leave the garden");
       if (fs.existsSync(file)) continue; // a newer note's picture

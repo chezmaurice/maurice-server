@@ -28,6 +28,7 @@
  * and never takes in a write the garden tool staged at the same moment.
  */
 
+import { textPlace } from "./composer/notes";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -416,7 +417,8 @@ async function domains(files: Files, memberId: string, garden: GardenRef, locale
       for (const it of items) {
         const kind = String(it?.type ?? "");
         let label: string;
-        if (kind === "note") label = `[[${it.id}]]`;
+        if (kind === "note") label = `[[${textPlace(String(it.id), "").name}]]`;
+        else if (kind === "notetype") label = `type: ${it.id}`;
         else if (kind === "fiche") label = `[[${it.id}-fiche]]`;
         else if (kind === "book") {
           const info = await deps.book(Number(it.id)).catch(() => null);
