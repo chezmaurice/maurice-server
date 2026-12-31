@@ -112,6 +112,7 @@ import { requestOrigin } from "./lib/requestOrigin";
 import { JOIN_APPS, joinPlatform, appleAppSiteAssociation, assetLinks } from "./src/services/appLinks";
 import { scheduleGardenExport } from "./src/services/gardenExport";
 import { startSchedules } from "./src/services/actions/schedules";
+import { startRequests } from "./src/services/projectRequests";
 import { scheduleConversationSummaries } from "./data-api/services/entryConversations";
 import { mergeDuplicateDomains } from "./src/services/domainMerge";
 import { fullHealth, hookConsoleErrors, publicHealth, recordError } from "./src/services/health";
@@ -307,6 +308,8 @@ scheduleGardenExport();
 scheduleConversationSummaries();
 // A project's actions, at the hours its owner chose (services/actions/schedules.ts).
 startSchedules();
+// And what members have Maurice asked again by itself (services/projectRequests.ts).
+startRequests();
 // A whole-household archive nobody fetched goes at expiry: swept now and
 // hourly (services/householdExportLinks.ts). An account event is no longer
 // followed by a push: the register is read in the app (services/accountEvents.ts).

@@ -1926,6 +1926,33 @@ db.run(`
     PRIMARY KEY (project_id, action_id)
   )
 `);
+// What a member has asked again by itself in a project, each their own
+// (services/projectRequests.ts). `answered_at` is SQLite's time, as
+// `last_read_at` is, which it is compared with.
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_requests (
+    id              TEXT PRIMARY KEY,
+    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    member_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text            TEXT NOT NULL,
+    every           TEXT NOT NULL,
+    days            TEXT NOT NULL DEFAULT '[]',
+    at              TEXT NOT NULL,
+    is_on           INTEGER NOT NULL DEFAULT 0,
+    paused          INTEGER NOT NULL DEFAULT 0,
+    next_at         TEXT,
+    last_at         TEXT,
+    last_ok         INTEGER,
+    last_said       TEXT NOT NULL DEFAULT '',
+    conversation_id TEXT,
+    runs            INTEGER NOT NULL DEFAULT 0,
+    asking          TEXT,
+    retrying        INTEGER NOT NULL DEFAULT 0,
+    answered_at     TEXT,
+    origin          TEXT NOT NULL DEFAULT ''
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_project_requests_conversation ON project_requests(conversation_id, member_id)`);
 // Everyone who ever had something kept in the project, who has left included:
 // their words are still in its database (services/projectMembers.ts).
 db.run(`

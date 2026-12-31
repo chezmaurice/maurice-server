@@ -124,6 +124,7 @@ const OWNED: [table: string, column: string][] = [
   ["domain_seen", "member_id"],
   ["project_conversations", "member_id"],
   ["project_changes", "member_id"],
+  ["project_requests", "member_id"],
   ["project_members", "member_id"],
   ["projects", "member_id"],
   ["theme_places", "member_id"],

@@ -52,7 +52,7 @@ import { aiAllowed, getConsent, providerInfo } from "./aiConsent";
 import { providerPlugin, type ProviderPlugin, type ProviderTool } from "./providerPlugins";
 import { anthropicTakesTemperature, anthropicThinking } from "./anthropicParams";
 
-interface StreamEvent {
+export interface StreamEvent {
   // thinking: the model is reasoning and nothing visible is coming yet — an
   // activity signal only, the reasoning text stays private.
   type: "text_delta" | "thinking" | "done" | "error" | "tool_call" | "tool_data" | "usage";
@@ -1795,10 +1795,14 @@ export async function* streamResponse(
   userDisplayName: string,
   profileText?: string | null,
   memberId?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** A request asked at its hour, with nobody there (services/
+   *  projectRequests.ts): what Maurice is told of it. Such a turn reads and
+   *  does not write. */
+  alone?: string,
 ): AsyncGenerator<StreamEvent> {
   const trace: TurnTrace = { provider: null, model: null };
-  for await (const ev of streamTurn(conversationId, userDisplayName, profileText, memberId, signal, trace)) {
+  for await (const ev of streamTurn(conversationId, userDisplayName, profileText, memberId, signal, trace, alone)) {
     if (ev.type === "error") logTurnError(conversationId, trace, ev.message);
     yield ev;
   }
@@ -1817,6 +1821,12 @@ function logTurnError(conversationId: string, trace: TurnTrace, message: string 
   );
 }
 
+/** By its name, whether a tool changes nothing: those that say so, and no other. */
+export function onlyReads(name: string): boolean {
+  const own = name.slice(name.indexOf("__") + 1).replace(/^_/, "");
+  return isDomainBriefTool(name) || /^(get|list|search|find|read|browse|show)(_|$)/.test(own) || /_(list|stats|summary|search|status|categories)$/.test(own);
+}
+
 async function* streamTurn(
   conversationId: string,
   userDisplayName: string,
@@ -1824,6 +1834,7 @@ async function* streamTurn(
   memberId: string | undefined,
   signal: AbortSignal | undefined,
   trace: TurnTrace,
+  alone?: string,
 ): AsyncGenerator<StreamEvent> {
   const config = getHouseholdConfig();
   // Language for any fallback/error text we send back (the model's own replies
@@ -1918,7 +1929,7 @@ function trackedBooks(
   // the prompt is assembled (services/domainRecognition.ts). Only where the
   // index is carried: alone with Maurice.
   const recognising: Promise<Recognition | null> =
-    memberId && countParticipants(conversationId) === 1 ? recogniseDomain(memberId, conversationId) : Promise.resolve(null);
+    memberId && !alone && countParticipants(conversationId) === 1 ? recogniseDomain(memberId, conversationId) : Promise.resolve(null);
 
   // Specialized Maurice (persona): a named, hatted assistant with its own
   // behaviour, model preference, creativity, and baked-in context bundle.
@@ -2049,12 +2060,12 @@ function trackedBooks(
         carriesDomainIndex = true;
         // A member who never imported a history may hear of the import once,
         // when it is relevant (design 4f; services/chatImport.ts). "" after.
-        systemPrompt += importHintSection(memberId, userDisplayName);
+        if (!alone) systemPrompt += importHintSection(memberId, userDisplayName);
       }
       // While domain proposals wait for the member (the app lists them): that
       // they exist, the rule, the tools. Only alone with Maurice, like the
       // index; empty when nothing waits.
-      if (carriesDomainIndex) systemPrompt += proposalPromptSection(memberId, userDisplayName, memberLocale(memberId));
+      if (carriesDomainIndex && !alone) systemPrompt += proposalPromptSection(memberId, userDisplayName, memberLocale(memberId));
 
       // Library binaries (img/pdf) → real content blocks on the latest user turn.
       const attSeen = new Set<string>();
@@ -2107,6 +2118,7 @@ function trackedBooks(
     incite ? recognitionNote(recognised!, userDisplayName) : "",
     documents.note,
     beside.note,
+    alone ?? "",
   ].filter(Boolean);
   messages.push(timeReminder(tailNotes.join("\n\n"), [documents.text, beside.text].filter(Boolean).join("\n\n")));
 
@@ -2232,14 +2244,14 @@ function trackedBooks(
   // Maurice, never in a room — what a tool is handed leaves the household for
   // a third party the others present did not choose. After everything else,
   // so that adding a server moves nobody else's cached prefix.
-  if (memberId && countParticipants(conversationId) === 1) {
+  if (memberId && !alone && countParticipants(conversationId) === 1) {
     const taken = new Set(mcpTools.map((t) => t.name));
     mcpTools = [...mcpTools, ...memberToolsFor(memberId).filter((t) => !taken.has(t.name))];
   }
 
   // The member's files (services/fileTools.ts): alone with Maurice, once
   // there is something in them.
-  if (memberId && countParticipants(conversationId) === 1) mcpTools = [...mcpTools, ...fileToolsFor(memberId), ...actionToolsFor(memberId, conversationId, provider)];
+  if (memberId && countParticipants(conversationId) === 1) mcpTools = [...mcpTools, ...fileToolsFor(memberId), ...actionToolsFor(memberId, conversationId, provider, !!alone)];
 
   // Writing a document beside the thread, and changing one once there is one
   // (services/conversationDocuments.ts). Last of all: the roster of a
@@ -2249,6 +2261,7 @@ function trackedBooks(
   if (about && !noteWithheld) mcpTools = [...mcpTools, ...noteTools()];
 
   if (textOnly) mcpTools = [];
+  if (alone) mcpTools = mcpTools.filter((t) => isActionTool(t.name) || isDocumentTool(t.name) || onlyReads(t.name));
 
   // Now that the roster is settled, tell the model what it really holds.
   // The document tools are said in a line of their own: they belong to no

@@ -336,6 +336,7 @@ export function projectPromptSection(p: Project, may: (authorId: string) => bool
   parts.push(p.folder
     ? `The project has a folder of its own in the member's library: "${p.mine ? [...p.folder.path, p.folder.name].join(" / ") : p.name}" — ${p.folder.id}, ${p.folder.files} file(s)${p.folder.shared_with.length ? `, shared with ${p.folder.shared_with.join(", ")}` : ""}. Look there first for its documents, and put there what they ask you to file for it.`
     : `The project has no folder in the member's library yet.`);
+  if (p.state === "active") parts.push(`The member can have you asked something again by itself, every day, week or month ("every Friday, sum up where this stands"): on the project's page in the Maurice app, under repeated requests. You cannot set that up; when they ask for it, give them the words to put there and say where.`);
   return parts.join("\n\n");
 }
 

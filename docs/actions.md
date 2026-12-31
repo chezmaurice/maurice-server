@@ -292,6 +292,20 @@ finished project's hours wait; an action taken out of the folder is turned off.
 - `POST /api/projects/:id/schedules/:action/run` runs it now, sends nothing,
   leaves its hour as it is, and `scheduled` is false.
 
+## A request, not an action
+
+What needs judgement rather than a program can be asked of Maurice at set hours,
+in plain words, by anyone in the project, for themselves
+(`services/projectRequests.ts`). That is a turn of the model; it may call the
+project's actions, those that need to be told something included.
+
+- `GET /api/projects/:id/requests` → the member's own `{ requests: [{ id, text,
+  plan, on, paused, next_at, last_at, last_ok, last_said, conversation_id }] }`.
+- `POST` there `{ text, every, days, at, on }` writes one; `PUT …/:request`
+  changes it, `DELETE …/:request` removes it and leaves its conversation.
+- `POST …/:request/run` asks it now → `{ conversation_id }`, where to follow the
+  answer.
+
 ## Not there yet
 
 A history of the actions' own files; rooms; apps

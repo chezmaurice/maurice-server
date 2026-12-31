@@ -110,6 +110,10 @@ export interface Participant {
 }
 
 /** The project a conversation is filed in, for the participant `p` reading it. */
+/** Maurice answered there on his own since the member last read it
+ *  (services/projectRequests.ts). `p`: the participant's row. */
+const answeredAlone = (p: string) => `EXISTS (SELECT 1 FROM project_requests r WHERE r.conversation_id = ${p}.conversation_id AND r.member_id = ${p}.member_id
+  AND r.answered_at IS NOT NULL AND (${p}.last_read_at IS NULL OR r.answered_at > ${p}.last_read_at))`;
 const PROJECT_OF_VIEWER = `(SELECT pc.project_id FROM project_conversations pc JOIN projects pr ON pr.id = pc.project_id
                 WHERE pc.conversation_id = c.id AND pc.member_id = p.member_id AND pr.state IN ('active', 'done')) AS project_id`;
 
@@ -143,7 +147,7 @@ export function listConversations(userId: string, opts: ListConversationsOptions
               ${PROJECT_OF_VIEWER},
               COUNT(m.id) as message_count,
               MAX(m.created_at) as last_message_at,
-              CASE WHEN c.opened_by = 'maurice' AND p.last_read_at IS NULL THEN 1 ELSE 0 END AS unread,
+              CASE WHEN (c.opened_by = 'maurice' AND p.last_read_at IS NULL) OR ${answeredAlone('p')} THEN 1 ELSE 0 END AS unread,
               p.muted,
               (SELECT COUNT(*) FROM entry_suggestions s
                 WHERE s.conversation_id = c.id AND s.member_id = p.member_id AND s.state = 'proposed') AS suggestions,
@@ -299,6 +303,7 @@ export function unreadRoomCount(memberId: string): number {
        WHERE cp.member_id = ?
          AND (
            (c.opened_by = 'maurice' AND cp.last_read_at IS NULL)
+           OR ${answeredAlone('cp')}
            OR EXISTS (
              SELECT 1 FROM messages m
              WHERE m.conversation_id = cp.conversation_id

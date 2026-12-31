@@ -124,6 +124,18 @@ test("a granted turn streams the plugin's text, for that member, without tools, 
   expect(calls[0]!.tools).toEqual([]);
 });
 
+test("a turn asked at its hour, with nobody there, is told so and only reads", async () => {
+  (globalThis as any).__fakePluginTools = true;
+  calls.length = 0;
+  await turn(ANNA, "Bonjour");
+  const convo = createConversation(ANNA); addMessage(convo.id, "user", "Bonjour", { authorId: ANNA });
+  for await (const _ of streamResponse(convo.id, "X", null, ANNA, undefined, "nobody is there")) { /* drain */ }
+  delete (globalThis as any).__fakePluginTools;
+  expect(calls[0]!.tools).toContain("remember_fact");
+  expect(calls[1]!.tools).not.toContain("remember_fact");
+  expect(calls[1]!.tools).toEqual(expect.arrayContaining(["domain_brief", "write_document", "maurice_docs"]));
+});
+
 test("a plugin that takes tools gets the turn's roster, and the server runs the calls", async () => {
   (globalThis as any).__fakePluginTools = true;
   calls.length = 0;

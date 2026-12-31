@@ -9,6 +9,8 @@ import { DiskRefused, LibraryUnavailable } from "../services/files";
 import { actionsOf, allActions, approveActions, build, openScreen, publishNow, runAction, screensOf, toPublish, viewLibrary, type Action } from "../services/actions";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { planOf, runNow, schedulesOf, setSchedule } from "../services/actions/schedules";
+import { askNow, deleteRequest, requestsOf, saveRequest, TEXT } from "../services/projectRequests";
+import { requestOrigin } from "../../lib/requestOrigin";
 import { takeOutNotes } from "../services/actions/notes";
 import { provider } from "../services/documents/reading";
 import { answer, changesOf, gone, invitations, invite, isShared, peopleOf, takeOut } from "../services/projectMembers";
@@ -295,6 +297,31 @@ projects.put("/:id/schedules/:action", async (c) => {
 projects.post("/:id/schedules/:action/run", async (c) => {
   const p = owned(c), s = p && (await runNow(p, c.req.param("action")));
   return s ? c.json(s) : c.json({ error: "Not found" }, 404);
+});
+
+// What a member has Maurice asked again by itself: each their own, in a
+// project they are in, and seen by nobody else.
+const within = (c: any) => { const p = getProject(c.req.param("id"), c.get("userId")); return p && (p.state === "active" || p.state === "done") ? p : null; };
+projects.get("/:id/requests", (c) => {
+  const p = within(c);
+  return p ? c.json({ requests: requestsOf(p.id, c.get("userId")) }) : c.json({ error: "Not found" }, 404);
+});
+const saveOne = async (c: any) => {
+  const p = within(c), body = await c.req.json().catch(() => null), plan = planOf(body), text = typeof body?.text === "string" ? body.text.trim() : "";
+  if (!p) return c.json({ error: "Not found" }, 404);
+  if (!plan || typeof body.on !== "boolean" || !text || text.length > TEXT) return c.json({ error: `text (${TEXT} characters at most), every (day, week, month), days, at (HH:MM) and on required` }, 400);
+  const id = c.req.param("request") ?? null, r = saveRequest(p.id, c.get("userId"), id, { text, plan, on: body.on, origin: requestOrigin(c.req) });
+  return r ? c.json(r) : id ? c.json({ error: "Not found" }, 404) : c.json({ error: "Too many requests in this project" }, 409);
+};
+projects.post("/:id/requests", saveOne);
+projects.put("/:id/requests/:request", saveOne);
+projects.delete("/:id/requests/:request", (c) =>
+  deleteRequest(c.req.param("id"), c.get("userId"), c.req.param("request")) ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404));
+// The answer is read in the conversation, as it comes.
+projects.post("/:id/requests/:request/run", (c) => {
+  const p = within(c), run = p && askNow(p.id, c.get("userId"), c.req.param("request"));
+  if (run === "busy") return c.json({ error: "A reply is already in progress" }, 409);
+  return run ? c.json({ conversation_id: run.conversation_id }) : c.json({ error: "Not found" }, 404);
 });
 
 // What the actions keep: how large it is, the copies made of it, and the way back to one.
