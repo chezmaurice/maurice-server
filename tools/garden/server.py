@@ -2642,7 +2642,8 @@ def _handle_list_notes(args: dict[str, Any]) -> dict[str, Any]:
     for md_file in files:
         try:
             fm, _ = _parse_note(md_file)
-        except ValueError:
+        except (ValueError, yaml.YAMLError):
+            # One note with a broken front matter does not hide the others.
             continue
 
         note_id = md_file.stem

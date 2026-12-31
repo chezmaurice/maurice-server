@@ -56,6 +56,11 @@ def test_the_type_is_set_removed_and_not_written_twice(root):
             g._handle_update_note({"id": "trip", "locale": "fr", "type": bad})
 
 
+def test_a_broken_note_does_not_hide_the_others(root):
+    (root / "notes/fr/broken.md").write_text("---\ntitle: a: b: c\n---\n")
+    assert g._handle_list_notes({"locale": "fr"})["count"] == 2
+
+
 def test_listing(root):
     plain = g._handle_list_notes({"locale": "fr"})
     assert [n["id"] for n in plain["notes"]] == ["soup", "trip"] and plain["types"] == {"recette": 1, "blog": 1}
