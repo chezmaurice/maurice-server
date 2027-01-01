@@ -4,6 +4,8 @@ import { requireAuth, requireAdmin } from "../middleware/auth";
 import { isLoopbackRequest } from "../middleware/loopback";
 import { createPairingToken } from "../services/auth";
 import { SYSTEM_SPENDER, shownMemberUsage, usageFor } from "../services/budget";
+import { inForce, setTerminalBudget, spentByTerminals, terminalBudget } from "../services/terminalModel";
+import { countedEur, shownEur } from "../services/pricing";
 import { docsStatus } from "../services/mauriceDocsRefresh";
 import { openConversation, openingGuard } from "../services/openedConversations";
 import { mapMember, mappingNightlyStatus, runDomainMapping } from "../services/domainMapping";
@@ -249,6 +251,26 @@ admin.post("/provider", async (c) => {
     return c.json({ error, code: r.code }, r.http as 409);
   }
   return c.json(providerForAdmin(), r.status === "pending" ? 202 : 200);
+});
+
+// ── GET, PUT /api/admin/terminal-budget ─────────────────────────
+// What members may spend of the household's budget from Maurice CLI, per
+// calendar month (services/terminalModel.ts): { monthly_eur }, null for
+// nothing, in euros at Maurice's price. `available` is false on a free trial,
+// which cannot open it. A ceiling inside the household's budget, never more.
+
+const terminalBudgetForAdmin = () => ({
+  available: inForce(),
+  monthly_eur: shownEur(terminalBudget()),
+  spent_eur: Math.round(shownEur(spentByTerminals()) * 100) / 100,
+});
+admin.get("/terminal-budget", (c) => c.json(terminalBudgetForAdmin()));
+admin.put("/terminal-budget", async (c) => {
+  const eur = (await c.req.json().catch(() => null))?.monthly_eur;
+  if (eur !== null && !(typeof eur === "number" && eur > 0 && eur <= 10_000)) return c.json({ error: "monthly_eur must be an amount, or null" }, 400);
+  if (eur !== null && !inForce()) return c.json({ error: "Not during the free trial", code: "trial" }, 409);
+  setTerminalBudget(countedEur(eur));
+  return c.json(terminalBudgetForAdmin());
 });
 
 // ── PUT /api/admin/models/offered ───────────────────────────────

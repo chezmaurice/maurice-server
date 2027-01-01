@@ -123,6 +123,10 @@ services:
       # them the apps show no store at all.
       MAURICE_STORE_ACCOUNT: ${MAURICE_STORE_ACCOUNT:-}
       MAURICE_STORE_URL: ${MAURICE_STORE_URL:-}
+      # Made by the tower, and whether somebody has subscribed: its budget is
+      # not lent to a terminal before that (services/terminalModel.ts).
+      MAURICE_TOWER: ${MAURICE_TOWER:-}
+      MAURICE_PAID: ${MAURICE_PAID:-}
       # Web search (services/webSearch.ts): without a key the web_search tool
       # is not offered and Maurice says he has no internet. Staan (EU) is the
       # provider; Tavily (US) answers only where no Staan key is set. Set it in

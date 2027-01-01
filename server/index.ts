@@ -87,6 +87,7 @@ import { household as entryHousehold } from "./src/services/entryByMail";
 import { chosenProvider, dropOwnKeyLeftBehind } from "./src/services/providerChange";
 import { pinNewInvocations, refreshAutoPins, seedAncillaryPinsOnce } from "./src/services/ancillary";
 import ancillaryRoute from "./src/routes/ancillary";
+import workshop from "./src/routes/workshop";
 import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
 import { staysInside } from "./lib/pathInside";
@@ -475,6 +476,7 @@ app.route("/git", gitRoutes);
 // /api/v1/* on purpose — that prefix requires an authenticated member, and a
 // tool beside the database is not one; its boundary is the machine.
 app.route("/api/ancillary", ancillaryRoute);
+app.route("/api/workshop", workshop);
 // Loopback-only and keyed: the `email` tool reads a member's accounts, passwords
 // included, from here (src/routes/mailAccountsLocal.ts).
 app.route("/api/local/mail-accounts", mailAccountsLocal);

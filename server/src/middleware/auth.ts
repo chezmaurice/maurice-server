@@ -102,18 +102,19 @@ export async function hashToken(raw: string): Promise<string> {
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export type ApiTokenScope = "mcp" | "health" | "full" | "git";
+export type ApiTokenScope = "mcp" | "health" | "full" | "git" | "projects";
 
 /** Look a token hash up. A `health`-scoped token is an operator's probe, not a
  *  member's credential: it never authenticates as the user, so it is refused
  *  here and only honoured by validateHealthToken. A `git` token opens the
- *  member's garden clone and nothing else (validateGitToken). */
+ *  member's garden clone and nothing else (validateGitToken); a `projects` one,
+ *  a terminal's, opens /api/workshop and nothing else (services/terminals.ts). */
 function validateApiToken(tokenHash: string): { id: string; userId: string; scope: ApiTokenScope } | null {
   const row = db
     .query(`SELECT id, user_id, scope FROM api_tokens WHERE token_hash = ?`)
     .get(tokenHash) as { id: string; user_id: string; scope: ApiTokenScope } | undefined;
   if (!row) return null;
-  if (row.scope === "health" || row.scope === "git") return null;
+  if (row.scope === "health" || row.scope === "git" || row.scope === "projects") return null;
   // Touch last_used_at (fire-and-forget)
   db.run(`UPDATE api_tokens SET last_used_at = datetime('now') WHERE token_hash = ?`, [tokenHash]);
   return { id: row.id, userId: row.user_id, scope: row.scope };
@@ -244,6 +245,10 @@ export const proxyAuth = createMiddleware(async (c, next) => {
 
   // Allow auth endpoints
   if (path.startsWith("/api/auth")) return next();
+
+  // A terminal signed in from elsewhere: its token is checked there, and is
+  // refused everywhere else.
+  if (path.startsWith("/api/workshop/") || path === "/api/workshop") return next();
 
   // Allow API health check
   if (path === "/api/health") return next();

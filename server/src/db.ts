@@ -668,7 +668,7 @@ db.run(`
     user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     token_hash  TEXT NOT NULL UNIQUE,
     label       TEXT NOT NULL,
-    scope       TEXT NOT NULL DEFAULT 'full' CHECK (scope IN ('mcp', 'health', 'full', 'git')),
+    scope       TEXT NOT NULL DEFAULT 'full' CHECK (scope IN ('mcp', 'health', 'full', 'git', 'projects')),
     -- Recoverable raw token for self-service 'mcp-settings' tokens. Declared here
     -- so a fresh DB has it; the ALTER above backfills pre-existing databases.
     token_plain TEXT,
@@ -680,10 +680,11 @@ db.run(`
 // Add 'git' to the scope enum (17 October 2026): the token a member pastes into
 // Obsidian or Working Copy opens their garden's clone address and nothing else
 // (routes/git.ts). SQLite can't alter a CHECK in place, so the table is rebuilt
-// once, when 'git' isn't allowed yet. Nothing references api_tokens.
+// once, when the last scope isn't allowed yet. Nothing references api_tokens.
+// 'projects' (1 January 2027) is a terminal's (services/terminals.ts).
 try {
   const cur = db.query(`SELECT sql FROM sqlite_master WHERE type='table' AND name='api_tokens'`).get() as { sql: string } | undefined;
-  if (cur && !cur.sql.includes("'git'")) {
+  if (cur && !cur.sql.includes("'projects'")) {
     const cols = "id, user_id, token_hash, label, scope, token_plain, last_used_at, created_at";
     const before = (db.query(`SELECT COUNT(*) AS n FROM api_tokens`).get() as { n: number }).n;
     db.transaction(() => {
@@ -693,7 +694,7 @@ try {
           user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           token_hash  TEXT NOT NULL UNIQUE,
           label       TEXT NOT NULL,
-          scope       TEXT NOT NULL DEFAULT 'full' CHECK (scope IN ('mcp', 'health', 'full', 'git')),
+          scope       TEXT NOT NULL DEFAULT 'full' CHECK (scope IN ('mcp', 'health', 'full', 'git', 'projects')),
           token_plain TEXT,
           last_used_at TEXT,
           created_at  TEXT NOT NULL DEFAULT (datetime('now'))
@@ -705,10 +706,10 @@ try {
       db.run(`DROP TABLE api_tokens`);
       db.run(`ALTER TABLE api_tokens_new RENAME TO api_tokens`);
     })();
-    console.log(`[db] api_tokens migrated to allow the 'git' scope (${before} rows preserved)`);
+    console.log(`[db] api_tokens migrated to allow the 'projects' scope (${before} rows preserved)`);
   }
 } catch (e) {
-  console.error("[db] git-scope migration failed:", (e as Error).message);
+  console.error("[db] token scope migration failed:", (e as Error).message);
 }
 
 db.run(`
@@ -2210,6 +2211,9 @@ try {
 // share per member: `users.budget_share_pct`, added the same morning, is left
 // unread on the databases that have it.
 try { db.run(`ALTER TABLE households ADD COLUMN budget_monthly_eur REAL`); } catch {}
+// What the members' terminals may spend of it in a month (services/terminalModel.ts),
+// in euros. Null: nothing, until the admin says otherwise.
+try { db.run(`ALTER TABLE households ADD COLUMN terminal_budget_eur REAL`); } catch {}
 // What the ring counts a prepaid balance from (services/budget.ts, "The
 // ring"): the operator's total allowance when it was last seen, and what was
 // left of it then — the ring's "full", moved each time the allowance moves.

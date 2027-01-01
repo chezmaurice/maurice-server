@@ -1,0 +1,179 @@
+/**
+ * The household's model, lent to a terminal (docs/terminal.md): what Maurice
+ * CLI calls when the person working chose their Maurice's budget over a key of
+ * their own. The provider's key stays here; the terminal has its own token.
+ *
+ * Coding reads far more than talking does, so this has a ceiling apart, within
+ * the household's budget and never beyond it: nothing until the admin sets it,
+ * and nothing at all on a free trial. A guest spends their own household's
+ * budget, not this one's.
+ *
+ * It passes text on and keeps none of it. Only the fields named here go
+ * through: one more could cost something, or make the provider fetch an address.
+ */
+import { createHash } from "node:crypto";
+import db from "../db";
+import { aiAllowed, providerInfo } from "./aiConsent";
+import { recordSpend, verdict } from "./budget";
+import { getHouseholdConfig, isOpenAIStyle, openaiStyleBaseUrl, openaiStyleKey } from "./claude";
+import { t, userLocale } from "./i18n";
+import { allowedModelIds, everyonesModel } from "./modelAccess";
+import { configuredProviders, getModel, type Model } from "./models";
+import { PROMPT_CACHE_KEY_PROVIDERS } from "./openaiChat";
+import { newUsage, priceFor, priceUsage } from "./pricing";
+import { storeConfig } from "./store";
+import { getUser } from "./users";
+
+// ── What it may spend ───────────────────────────────────────────────────────
+
+/** A household its host made (MAURICE_TOWER, or the store line the host writes)
+ *  is on a free trial until the host says somebody subscribed. Unsaid, it is a
+ *  trial: the host's key is not lent by mistake. */
+export const inForce = (): boolean => (process.env.MAURICE_TOWER?.trim() !== "1" && !storeConfig()) || process.env.MAURICE_PAID?.trim() === "1";
+
+/** Euros a month at the provider's price, or null: not opened. */
+export function terminalBudget(): number | null {
+  const eur = (db.query(`SELECT terminal_budget_eur AS eur FROM households WHERE id = 'default'`).get() as { eur: number | null } | null)?.eur;
+  return typeof eur === "number" && Number.isFinite(eur) && eur > 0 ? eur : null;
+}
+export const setTerminalBudget = (eur: number | null): void => void db.run(`UPDATE households SET terminal_budget_eur = ? WHERE id = 'default'`, [eur]);
+export const spentByTerminals = (): number =>
+  (db.query(`SELECT sum(cost_usd) AS n FROM spend_ledger WHERE purpose = 'terminal' AND at >= datetime('now', 'start of month')`).get() as { n: number | null }).n ?? 0;
+
+/** What the calls under way may still cost: counted before they are made, so
+ *  that several at once do not walk past the ceiling together. */
+let held = 0;
+
+export type Refusal = { code: "guest" | "trial" | "off" | "spent" | "budget" | "consent" | "no_model"; message: string };
+
+/** The models a member's terminal may call, the household's own first. */
+export function terminalModels(member: string): Model[] {
+  const ready = configuredProviders(), first = everyonesModel();
+  return allowedModelIds(member).map((id) => getModel(id)!)
+    .filter((m) => m.tier === "cloud" && ready.has(m.provider) && isOpenAIStyle(m.provider) && priceFor(m.id) && m.ctx >= 32)
+    .sort((a, b) => Number(b.id === first) - Number(a.id === first));
+}
+
+/** Why this member's terminal may not call now, or null. */
+export function refusal(member: string, model?: Model, pending = 0): Refusal | null {
+  const no = (code: "guest" | "trial" | "off" | "spent"): Refusal => ({ code, message: t(userLocale(member), `terminal.${code}`) });
+  if (getUser(member)?.role === "guest") return no("guest");
+  if (!inForce()) return no("trial");
+  const ceiling = terminalBudget();
+  if (ceiling === null) return no("off");
+  const m = model ?? terminalModels(member)[0];
+  if (!m) return { code: "no_model", message: "This household has no model a terminal can use." };
+  if (!aiAllowed(member, m.provider)) return { code: "consent", message: t(userLocale(member), "chat.ai_consent_required", providerInfo(m.provider).name) };
+  if (!(spentByTerminals() + held + pending < ceiling)) return no("spent");
+  const v = verdict(m.provider, m.id, held + pending, member);
+  return v.ok ? null : { code: "budget", message: v.reason ?? "" };
+}
+
+/** How much of its month is left, 0…1: a member never reads euros. */
+export const share = (): number => { const c = terminalBudget(); return c === null ? 0 : Math.max(0, Math.min(1, 1 - spentByTerminals() / c)); };
+
+// ── A call ──────────────────────────────────────────────────────────────────
+
+const PASSED = ["tools", "tool_choice", "parallel_tool_calls", "temperature", "top_p", "stop", "seed", "frequency_penalty", "presence_penalty", "reasoning_effort", "response_format"];
+const SAID = ["role", "content", "name", "tool_calls", "tool_call_id", "reasoning_content", "reasoning"];
+/** What Mistral answers 422 to. */
+const NOT_MISTRAL = ["seed", "reasoning", "reasoning_content"];
+const MOST_OUT = 65_536, DRAIN_MS = 60_000;
+
+const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
+const isText = (c: unknown) => c == null || typeof c === "string" || (Array.isArray(c) && c.every((x) => x?.type === "text" && typeof x.text === "string"));
+
+/** The body as the provider gets it, or what is wrong with it. */
+export function cleaned(body: any, m: Pick<Model, "id" | "provider">): { body: any } | { error: string } {
+  if (!Array.isArray(body?.messages) || !body.messages.length || !body.messages.every((x: any) => x && typeof x === "object" && isText(x.content))) return { error: "Only text goes through" };
+  if (body.tools !== undefined && !(Array.isArray(body.tools) && body.tools.every((x: any) => x?.type === "function"))) return { error: "Unknown tool" };
+  const mistral = m.provider === "mistral", said = mistral ? SAID.filter((k) => !NOT_MISTRAL.includes(k)) : SAID;
+  const out: any = { ...pick(body, mistral ? PASSED.filter((k) => !NOT_MISTRAL.includes(k)) : PASSED), model: m.id, stream: body.stream === true,
+    messages: body.messages.map((x: any) => { const y: any = pick(x, said); if (Array.isArray(y.content)) y.content = y.content.map((z: any) => ({ type: "text", text: z.text })); return y; }) };
+  const wanted = Number(body.max_completion_tokens ?? body.max_tokens);
+  out[m.provider === "openai" ? "max_completion_tokens" : "max_tokens"] = wanted >= 1 ? Math.min(Math.floor(wanted), MOST_OUT) : 16_000;
+  if (out.stream) out.stream_options = { include_usage: true };
+  // The start of a conversation names it: what was read once is read again at the reduced price.
+  if (PROMPT_CACHE_KEY_PROVIDERS.has(m.provider)) out.prompt_cache_key = createHash("sha256").update(JSON.stringify(out.messages.slice(0, 2))).digest("hex").slice(0, 32);
+  return { body: out };
+}
+
+function costOf(m: Model, u: any): ReturnType<typeof priceUsage> {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  const cached = Math.min(n(u?.prompt_tokens_details?.cached_tokens), n(u?.prompt_tokens));
+  return priceUsage({ ...newUsage(m.provider, m.id), rounds: 1, input: n(u?.prompt_tokens) - cached, cache_read: cached, output: n(u?.completion_tokens) });
+}
+
+const say = (status: number, code: string, message: string) => Response.json({ error: { message, code, type: "maurice" } }, { status });
+
+/** `gone`: the terminal hung up, which a stream not yet begun is never told otherwise. */
+export async function callModel(member: string, asked: any, gone?: AbortSignal): Promise<Response> {
+  const m = terminalModels(member).find((x) => x.id === asked?.model);
+  const shut = refusal(member, m);
+  if (shut) return say(shut.code === "spent" || shut.code === "budget" ? 402 : 403, shut.code, shut.message);
+  if (!m) return say(404, "no_model", "This household does not offer that model");
+  const c = cleaned(asked, m);
+  if ("error" in c) return say(400, "refused", c.error);
+  const sent = JSON.stringify(c.body);
+  // Rather too much than too little: a call whose count never comes is written down at this.
+  const guess = costOf(m, { prompt_tokens: Math.ceil(Buffer.byteLength(sent) / 3), completion_tokens: 8_000 });
+  const stop = refusal(member, m, guess.cost!);
+  if (stop) return say(402, stop.code, stop.message);
+
+  held += guess.cost!;
+  let settled = false;
+  /** Once per call. `u`: what the provider counted; null: it said nothing; false: it did no work. */
+  const settle = (u: any) => {
+    if (settled) return;
+    settled = true; held = Math.max(0, held - guess.cost!);
+    if (u !== false) recordSpend(u ? costOf(m, u) : guess, member, null, "terminal");
+  };
+  const config = getHouseholdConfig(), ctrl = new AbortController();
+  let r: Response;
+  try {
+    r = await fetch(`${openaiStyleBaseUrl(m.provider, config)}/chat/completions`, { method: "POST", body: sent, signal: ctrl.signal, redirect: "error",
+      headers: { Authorization: `Bearer ${openaiStyleKey(m.provider, config)}`, "Content-Type": "application/json" } });
+  } catch { settle(false); return say(502, "provider", `${providerInfo(m.provider).name} did not answer`); }
+  if (!r.ok) {
+    settle(false);
+    const said = (await r.text().catch(() => "")).slice(0, 2_000);
+    // What is wrong with the request is the terminal's to know (a conversation
+    // too long); what is wrong with the key is not, and a 401 would read as its own.
+    if (r.status === 400 || r.status === 413 || r.status === 422) return say(400, "provider", said);
+    console.error(`[terminal-model] ${m.provider} answered ${r.status}`);
+    return say(r.status === 429 ? 429 : 502, "provider", `${providerInfo(m.provider).name} answered ${r.status}`);
+  }
+  if (!c.body.stream) {
+    try { const d = (await r.json()) as any; settle(d?.usage ?? null); return Response.json(d); }
+    catch { settle(null); return say(502, "provider", "Unreadable answer"); }
+  }
+
+  const up = r.body!.getReader(), dec = new TextDecoder();
+  let rest = "", usage: any = null;
+  const read = (line: string) => { if (line.startsWith("data:") && line.includes('"usage"')) try { usage = JSON.parse(line.slice(5)).usage ?? usage; } catch {} };
+  const take = (v: Uint8Array) => { rest += dec.decode(v, { stream: true }); const lines = rest.split("\n"); rest = lines.pop()!; lines.forEach(read); };
+  // The terminal let go: the count comes at the very end, so the answer is
+  // heard out for a minute, and its cost is the real one.
+  let left = false;
+  const hearOut = async () => {
+    if (left || settled) return;
+    left = true;
+    const late = setTimeout(() => ctrl.abort(), DRAIN_MS);
+    try { for (;;) { const { done, value } = await up.read(); if (done) { read(rest); break; } take(value); } } catch {}
+    clearTimeout(late); settle(usage);
+  };
+  gone?.addEventListener("abort", () => void hearOut());
+  if (gone?.aborted) void hearOut();
+  return new Response(new ReadableStream({
+    async pull(out) {
+      try {
+        const { done, value } = await up.read();
+        if (!done) take(value);
+        if (left) return;
+        if (done) { read(rest); settle(usage); return out.close(); }
+        out.enqueue(value);
+      } catch (e) { settle(usage); out.error(e); }
+    },
+    cancel: hearOut,
+  }), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+}

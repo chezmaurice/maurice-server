@@ -32,6 +32,7 @@ const PUBLIC_PREFIXES = [
 
 /** Path prefixes that receive files, longest first. */
 const LARGE: Array<[prefix: string, cap: number]> = [
+  ["/api/workshop/model", 16 * MB], // a terminal's turn: text, held in memory
   ["/api/import", 4 * GB],         // a ChatGPT or Claude export, with its media
   ["/api/me/import", 4 * GB],      // a member's own archive
   ["/admin", 4 * GB],              // the console: a household archive (loopback only)

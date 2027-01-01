@@ -30,6 +30,7 @@ const APP = new Set([
   "GET /models", "PUT /models/offered", "PUT /models/:id/members",
   "POST /pairing-token",
   "GET /provider", "POST /provider",
+  "GET /terminal-budget", "PUT /terminal-budget",
 ]);
 
 const endpoints = (admin.routes as { method: string; path: string }[]).filter((r) => r.method !== "ALL");

@@ -13,6 +13,8 @@ import { ArchiveError } from "../services/archive";
 import { listAccountEvents, markAccountEventsSeen } from "../services/accountEvents";
 import db from "../db";
 import { closeOtherSessions, closeOwnSession, createDeviceLinkCode, deviceLinkCodeState, listOwnSessions, verifyPassword, verifyPin } from "../services/auth";
+import { askedBy, endTerminal, letIn, terminalsOf } from "../services/terminals";
+import { makeLimiter } from "../services/loginBrake";
 import { householdBudget, shownMemberUsage, usageFor } from "../services/budget";
 import { gardensRoot } from "../services/gardensRoot";
 import { storeConfig } from "../services/store";
@@ -114,6 +116,22 @@ me.post("/device-code", (c) => {
   const { code, expiresAt } = createDeviceLinkCode(user.id);
   return c.json({ code, expires_at: expiresAt }, 201);
 });
+
+// ── A terminal let in ───────────────────────────────────────────
+// services/terminals.ts: the code a terminal shows is typed here, by a member
+// who is signed in, a guest too; and the terminals they let in, to end one.
+// From a session: a key does not let another in.
+const terminalCodes = makeLimiter("terminal-code", 10 * 60 * 1000, 20, 300);
+me.use("/terminals/*", async (c, next) => (viaApiToken(c) ? c.json({ error: "session_required" }, 403) : next()));
+me.get("/terminals", (c) => (viaApiToken(c) ? c.json({ error: "session_required" }, 403) : c.json({ terminals: terminalsOf(c.get("userId")) })));
+me.post("/terminals/:what{look|let-in}", async (c) => {
+  const who = c.get("userId"), { code } = (await c.req.json().catch(() => null)) ?? {}, retry = terminalCodes.retryAfter(who);
+  if (retry !== null) { c.header("Retry-After", String(retry)); return c.json({ error: "Too many attempts. Try again later." }, 429); }
+  const asked = askedBy(code);
+  if (!asked) { terminalCodes.recordFailure(who); return c.json({ error: "Not found" }, 404); }
+  return c.req.param("what") === "look" ? c.json(asked) : c.json({ ok: letIn(who, code) });
+});
+me.delete("/terminals/:id", (c) => (endTerminal(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404)));
 
 // ── A friend from another household, as a guest ─────────────────
 // specs/cross-household-share.md, section A. A member invites someone to be

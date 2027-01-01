@@ -34,6 +34,8 @@ const PUBLIC: Record<string, string> = {
   "POST /api/auth/nonce": "anyone about to present an attestation asks for one; rate limited",
   "POST /api/auth/attested": "the tower's signed attestation is the credential",
   "POST /api/auth/pair": "a pairing token is the credential",
+  "POST /api/auth/terminal": "a terminal asks for the code a member then types in the app; rate limited, and worth nothing until they do",
+  "POST /api/auth/terminal/token": "the secret the terminal was given is the credential",
   "POST /api/auth/setup": "answers only while no administrator exists, and then only from the machine (api-token-reach.test.ts)",
   "GET /login": "the web sign-in link: the token in it is the credential",
   "GET /export/:token": "a household export: the single-use token in the address is the credential",

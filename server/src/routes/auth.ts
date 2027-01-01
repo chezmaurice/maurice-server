@@ -29,6 +29,7 @@ import { requireAuth, viaApiToken } from "../middleware/auth";
 import { isLoopbackRequest } from "../middleware/loopback";
 import { accountInUse, deviceByCodeIsTold, recordAccountEvent, recordDeviceByCode } from "../services/accountEvents";
 import { household as entryHousehold, issueNonce, memberByFingerprint, spendAttestation, verifyAttestation } from "../services/entryByMail";
+import { ask as askTerminal, collect as collectTerminal } from "../services/terminals";
 import { closeSessionsAfterPinReset, nameSessionInstall } from "../services/auth";
 import { pushToUser } from "../services/push";
 import { t, userLocale } from "../services/i18n";
@@ -468,6 +469,26 @@ auth.post("/logout", requireAuth, (c) => {
   const token = authHeader.slice(7);
   revokeSession(token);
   return c.json({ ok: true });
+});
+
+// ── POST /api/auth/terminal ─────────────────────────────────────
+// A terminal asks to be let in (services/terminals.ts): { name } → the code it
+// shows, and what it asks again with. The member types the code in the app.
+// /terminal/token answers 202 until they have, then { token } once.
+
+const terminalLimiter = makeLimiter("terminal", 10 * 60 * 1000, 20, 300);
+auth.post("/terminal", async (c) => {
+  const ip = clientIp(c), body = await c.req.json().catch(() => ({})), retry = terminalLimiter.retryAfter(ip);
+  if (retry !== null) { c.header("Retry-After", String(retry)); return c.json({ error: "Too many attempts. Try again later." }, 429); }
+  terminalLimiter.recordFailure(ip);
+  const asked = askTerminal(body?.name);
+  return asked ? c.json({ ...asked, household: householdInfo().name }, 201) : c.json({ error: "busy" }, 503);
+});
+auth.post("/terminal/token", async (c) => {
+  const got = await collectTerminal((await c.req.json().catch(() => ({})))?.poll);
+  c.header("Cache-Control", "no-store");
+  if (got === "waiting") return c.json({ waiting: true }, 202);
+  return got === "over" ? c.json({ error: "over" }, 410) : c.json({ token: got.token, member: getUser(got.member)?.display_name ?? "", household: householdInfo().name });
 });
 
 // ── POST /api/auth/pair ─────────────────────────────────────────
