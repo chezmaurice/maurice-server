@@ -92,7 +92,6 @@ import { household as entryHousehold } from "./src/services/entryByMail";
 import { chosenProvider, dropOwnKeyLeftBehind } from "./src/services/providerChange";
 import { pinNewInvocations, refreshAutoPins, seedAncillaryPinsOnce } from "./src/services/ancillary";
 import ancillaryRoute from "./src/routes/ancillary";
-import workshop from "./src/routes/workshop";
 import db, { dataDir } from "./src/db";
 import { getAppDir } from "./lib/appDir";
 import { staysInside } from "./lib/pathInside";
