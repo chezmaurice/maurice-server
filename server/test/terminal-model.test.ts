@@ -40,7 +40,7 @@ const house = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => app.fetc
 
 const before = { url: OPENAI_STYLE_BASE_URL.lyceum!, household: db.query(`SELECT default_model, lyceum_api_key, terminal_budget_eur, budget_monthly_eur FROM households WHERE id = 'default'`).get() as any, had: !!getModel(MODEL),
   spent: (db.query(`SELECT coalesce(sum(cost_usd), 0) AS n FROM spend_ledger`).get() as { n: number }).n };
-const ENV = ["MAURICE_TOWER", "MAURICE_PAID", "MAURICE_STORE_ACCOUNT", "MAURICE_STORE_URL", "MAURICE_PRICE_FACTOR", "MAURICE_SPEND_CAP_USD"], env = ENV.map((k) => process.env[k]);
+const ENV = ["MAURICE_TOWER", "MAURICE_PAID", "MAURICE_STORE_ACCOUNT", "MAURICE_STORE_URL", "MAURICE_PRICE_FACTOR", "MAURICE_SPEND_CAP_USD", "MAURICE_METADATA_RELAY_TOKEN"], env = ENV.map((k) => process.env[k]);
 const wipe = () => {
   T._forget(); db.run(`DELETE FROM login_brake`); db.run(`DELETE FROM spend_ledger WHERE purpose = 'terminal'`);
   for (const u of ALL) db.run(`DELETE FROM users WHERE id = ?`, [u]);
@@ -219,6 +219,57 @@ test("a provider that goes quiet is given up, and the call stays written at its 
     expect((await turn(ben, { max_tokens: 32_000 })).status).toBe(502);
     expect(L.spentByTerminals()).toBeGreaterThanOrEqual(2 * MOST);
   } finally { L.QUIET.ms = was; }
+});
+
+test("on the admin's own key: the household is billed nothing, the ceiling counts, and no other line is touched", async () => {
+  const OWN = "greenpt/deepseek-v4.1-flash", had = !!getModel(OWN), url = OPENAI_STYLE_BASE_URL["inference-coop"]!;
+  const old = (db.query(`SELECT inference_coop_api_key AS k FROM households WHERE id = 'default'`).get() as any).k;
+  const others = () => db.query(`SELECT count(*) AS n, sum(cost_usd) AS eur FROM spend_ledger WHERE provider = 'zz-staan'`).get();
+  try {
+    if (!had) addModel({ id: OWN, name: "Coop", tier: "cloud", provider: "inference-coop", ctx: 1000 });
+    OPENAI_STYLE_BASE_URL["inference-coop"] = `http://127.0.0.1:${provider.port}`;
+    db.run(`UPDATE households SET default_model = ?, inference_coop_api_key = 'own-key' WHERE id = 'default'`, [OWN]);
+    Object.assign(process.env, { MAURICE_STORE_ACCOUNT: "a", MAURICE_STORE_URL: "https://h.test", MAURICE_METADATA_RELAY_TOKEN: "t", MAURICE_PAID: "1", MAURICE_PRICE_FACTOR: "2" });
+    setConsent(BEN, "accepted", ["inference-coop"]);
+    for (let i = 0; i < 3; i++) db.run(`INSERT INTO spend_ledger (provider, model, cost_usd, purpose) VALUES ('zz-staan', 'web-search', 1, 'search')`);
+    answer = big(10_000);
+    L.setTerminalBudget(0.05);
+    const got: number[] = [];
+    for (let i = 0; i < 8; i++) { const r = await turn(ben, { model: OWN, max_tokens: 10_000 }); got.push(r.status); await r.text(); }
+    expect(seen[0]!.key).toBe("Bearer own-key");
+    expect(got.slice(0, 3)).toEqual([200, 200, 200]);
+    expect(got.at(-1)).toBe(402);
+    expect(others()).toEqual({ n: 3, eur: 3 });
+    const sums = db.query(`SELECT sum(cost_usd) AS billed, sum(own_key_eur) AS own FROM spend_ledger WHERE purpose = 'terminal'`).get() as any;
+    expect(sums.billed).toBe(0);
+    // Shown times the factor, it is what the provider asks: 10 000 tokens at 1.45 a call.
+    expect(sums.own * 2).toBeCloseTo(got.filter((x) => x === 200).length * 0.0145, 3);
+  } finally {
+    db.run(`DELETE FROM spend_ledger WHERE provider = 'zz-staan'`);
+    db.run(`UPDATE households SET inference_coop_api_key = ?, default_model = ? WHERE id = 'default'`, [old, MODEL]);
+    OPENAI_STYLE_BASE_URL["inference-coop"] = url; if (!had) db.run(`DELETE FROM models WHERE id = ?`, [OWN]);
+  }
+});
+
+test("a count given as it goes is not the count, and a line cut is not free", async () => {
+  const was = L.QUIET.ms; L.QUIET.ms = 200;
+  try {
+    answer = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 1 } })}\n\n`)); } }), { headers: { "Content-Type": "text/event-stream" } });
+    const c = new AbortController(), r = await call("POST", "/api/workshop/model/chat/completions", ben, ask({ max_tokens: 32_000 }), c.signal);
+    await r.body!.getReader().read(); c.abort(); await Bun.sleep(500);
+    expect(L.spentByTerminals()).toBeGreaterThanOrEqual(MOST);
+  } finally { L.QUIET.ms = was; }
+  db.run(`DELETE FROM spend_ledger WHERE purpose = 'terminal'`);
+  // Cut before a word: it may have worked. Nobody there: it has not.
+  const net = await import("node:net"), cut = net.createServer((s) => void s.once("data", () => s.destroy())).listen(0, "127.0.0.1");
+  await new Promise((ok) => cut.once("listening", ok));
+  OPENAI_STYLE_BASE_URL.lyceum = `http://127.0.0.1:${(cut.address() as any).port}`;
+  expect((await turn(ben, { max_tokens: 32_000 })).status).toBe(502);
+  const after = L.spentByTerminals();
+  expect(after).toBeGreaterThanOrEqual(MOST);
+  cut.close(); OPENAI_STYLE_BASE_URL.lyceum = "http://127.0.0.1:1";
+  expect((await turn(ben)).status).toBe(502);
+  expect(L.spentByTerminals()).toBe(after);
 });
 
 test("a closed door does not read the body", async () => {

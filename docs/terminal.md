@@ -53,7 +53,9 @@ Each call is a line of `spend_ledger`, purpose `terminal`. It is written before
 the call at the most it may cost, with the output it asks for (32 000 tokens at
 most), and put right at what the provider counted: every ceiling sees the calls
 under way, and one that is never counted, or that a restart cuts, stays at its
-most. A member has six calls at once (429 `busy`). When the terminal hangs up,
+most. On a key of the admin's own (services/host.ts)
+the household is billed nothing: the amount goes in `own_key_eur`, which counts
+against the terminals' ceiling and nowhere else. A member has six calls at once (429 `busy`). When the terminal hangs up,
 the answer is heard out for a minute so that its cost is the real one; a
 provider silent for three minutes is given up. Nothing of what was said is kept
 or logged.

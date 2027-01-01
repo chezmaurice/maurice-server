@@ -308,6 +308,10 @@ db.run(`CREATE INDEX IF NOT EXISTS idx_spend_ledger_job_at ON spend_ledger(job_i
 // the spend by it: a household nobody writes in can still spend, at night,
 // on what it asked Maurice to read.
 try { db.run(`ALTER TABLE spend_ledger ADD COLUMN purpose TEXT`); } catch {}
+// What a terminal's call cost the admin on a key of their own (1 January 2027,
+// services/terminalModel.ts). Apart from cost_usd, which is the household's and
+// stays at zero then: this counts against the terminals' ceiling and nothing else.
+try { db.run(`ALTER TABLE spend_ledger ADD COLUMN own_key_eur REAL`); } catch {}
 
 /** What a ledger row was spent on: a member's turn, or a kind of Maurice's own work. */
 export type SpendPurpose =

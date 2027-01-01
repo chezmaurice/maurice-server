@@ -14,13 +14,14 @@
 import { createHash } from "node:crypto";
 import db from "../db";
 import { aiAllowed, providerInfo } from "./aiConsent";
-import { recordSpend, verdict } from "./budget";
+import { verdict } from "./budget";
 import { getHouseholdConfig, isOpenAIStyle, openaiStyleBaseUrl, openaiStyleKey } from "./claude";
 import { t, userLocale } from "./i18n";
 import { allowedModelIds, everyonesModel } from "./modelAccess";
 import { configuredProviders, getModel, type Model } from "./models";
 import { PROMPT_CACHE_KEY_PROVIDERS } from "./openaiChat";
-import { newUsage, priceFor, priceUsage } from "./pricing";
+import { newUsage, priceFactor, priceFor, priceListed } from "./pricing";
+import { isUnmetered } from "./providerPlugins";
 import { getUser } from "./users";
 
 // ── What it may spend ───────────────────────────────────────────────────────
@@ -40,7 +41,7 @@ export function terminalBudget(): number | null {
 }
 export const setTerminalBudget = (eur: number | null): void => void db.run(`UPDATE households SET terminal_budget_eur = ? WHERE id = 'default'`, [eur]);
 export const spentByTerminals = (): number =>
-  (db.query(`SELECT sum(cost_usd) AS n FROM spend_ledger WHERE purpose = 'terminal' AND at >= datetime('now', 'start of month')`).get() as { n: number | null }).n ?? 0;
+  (db.query(`SELECT sum(cost_usd + coalesce(own_key_eur, 0)) AS n FROM spend_ledger WHERE purpose = 'terminal' AND at >= datetime('now', 'start of month')`).get() as { n: number | null }).n ?? 0;
 
 /** Calls under way, by member. Each may ask much, and is held in memory. */
 const AT_ONCE = 6;
@@ -80,6 +81,8 @@ const PASSED = ["tools", "tool_choice", "parallel_tool_calls", "temperature", "t
 const SAID = ["role", "content", "name", "tool_calls", "tool_call_id", "reasoning_content", "reasoning"];
 /** What Mistral answers 422 to. */
 const NOT_MISTRAL = ["seed", "reasoning", "reasoning_content"];
+/** What fetch says when nothing was asked of anyone (Bun's words). */
+const NO_WORK = new Set(["ConnectionRefused", "FailedToOpenSocket", "UnexpectedRedirect", "ENOTFOUND", "ECONNREFUSED"]);
 const MOST_OUT = 32_000, DRAIN_MS = 60_000;
 /** Nothing heard from the provider for that long: it is given up. */
 export const QUIET = { ms: 180_000 };
@@ -102,10 +105,13 @@ export function cleaned(body: any, m: Pick<Model, "id" | "provider">): { body: a
   return { body: out };
 }
 
-function costOf(m: Model, u: any): ReturnType<typeof priceUsage> {
+/** In the ledger's euros, whoever's key it is on. */
+function costOf(m: Model, u: any): number {
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
   const cached = Math.min(n(u?.prompt_tokens_details?.cached_tokens), n(u?.prompt_tokens));
-  return priceUsage({ ...newUsage(m.provider, m.id), rounds: 1, input: n(u?.prompt_tokens) - cached, cache_read: cached, output: n(u?.completion_tokens) });
+  const eur = priceListed({ ...newUsage(m.provider, m.id), rounds: 1, input: n(u?.prompt_tokens) - cached, cache_read: cached, output: n(u?.completion_tokens) }).cost!;
+  // Shown, every amount is multiplied by the household's factor; the admin's own key has none.
+  return isUnmetered(m.provider) ? eur / priceFactor() : eur;
 }
 
 const say = (status: number, code: string, message: string) => Response.json({ error: { message, code, type: "maurice" } }, { status });
@@ -139,16 +145,16 @@ async function oneCall(member: string, asked: any, end: () => void, gone?: Abort
   // right after it. So every ceiling sees the calls under way, and one cut
   // short, by a restart or a provider that never counts, is not free.
   const most = costOf(m, { prompt_tokens: Math.ceil(Buffer.byteLength(sent) / 2), completion_tokens: c.body.max_tokens ?? c.body.max_completion_tokens });
-  const stop = refusal(member, m, most.cost!);
+  const stop = refusal(member, m, most);
   if (stop) return refused(stop);
-  const line = hold(most, member);
+  const line = hold(m, most, member);
   let settled = false;
   /** Once per call. `u`: what the provider counted; null: it said nothing; false: it did no work. */
   const settle = (u: any) => {
     if (settled) return;
     settled = true; clearTimeout(quiet); end();
     if (u && !(u.prompt_tokens > 0)) u = null;   // a count of nothing is no count
-    if (u !== null) putRight(line, u === false ? 0 : costOf(m, u).cost!);
+    if (u !== null) putRight(line, u === false ? 0 : costOf(m, u));
   };
 
   const config = getHouseholdConfig(), ctrl = new AbortController(), name = providerInfo(m.provider).name;
@@ -159,9 +165,10 @@ async function oneCall(member: string, asked: any, end: () => void, gone?: Abort
   try {
     r = await fetch(`${openaiStyleBaseUrl(m.provider, config)}/chat/completions`, { method: "POST", body: sent, signal: ctrl.signal, redirect: "error",
       headers: { Authorization: `Bearer ${openaiStyleKey(m.provider, config)}`, "Content-Type": "application/json" } });
-  } catch {
-    // Silent for too long, it may have worked all the same; not reached, it has not.
-    settle(ctrl.signal.aborted ? null : false);
+  } catch (e) {
+    // Never reached, or answering with another address, it did no work. Silent
+    // for too long, or cut, it may have.
+    settle(NO_WORK.has((e as { code?: string }).code ?? "") ? false : null);
     return say(502, "provider", `${name} did not answer`);
   }
   if (!r.ok) {
@@ -183,14 +190,16 @@ async function oneCall(member: string, asked: any, end: () => void, gone?: Abort
   const readLine = (line: string) => { if (line.startsWith("data:") && line.includes('"usage"')) try { usage = JSON.parse(line.slice(5)).usage ?? usage; } catch {} };
   const take = (v: Uint8Array) => { heard(); rest += dec.decode(v, { stream: true }); const lines = rest.split("\n"); rest = lines.pop()!; lines.forEach(readLine); };
   // The terminal let go: the count comes at the very end, so the answer is
-  // heard out for a minute, and its cost is the real one.
+  // heard out for a minute, and its cost is the real one. Only the count of an
+  // answer that came to its end is one: some providers give it as they go.
   let left = false;
   const hearOut = async () => {
     if (left || settled) return;
     left = true;
     const late = setTimeout(() => ctrl.abort(), DRAIN_MS);
-    try { for (;;) { const { done, value } = await up.read(); if (done) { readLine(rest); break; } take(value); } } catch {}
-    clearTimeout(late); settle(usage);
+    let whole = false;
+    try { for (;;) { const { done, value } = await up.read(); if (done) { readLine(rest); whole = true; break; } take(value); } } catch {}
+    clearTimeout(late); settle(whole ? usage : null);
   };
   gone?.addEventListener("abort", () => void hearOut());
   if (gone?.aborted) void hearOut();
@@ -202,7 +211,7 @@ async function oneCall(member: string, asked: any, end: () => void, gone?: Abort
         if (left) return;
         if (done) { readLine(rest); settle(usage); return out.close(); }
         out.enqueue(value);
-      } catch (e) { settle(usage); out.error(e); }
+      } catch (e) { settle(null); out.error(e); }
     },
     cancel: hearOut,
   }), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
@@ -213,9 +222,15 @@ function reasonIn(said: string): string | null {
   try { const d = JSON.parse(said), e = d?.error?.message ?? d?.message ?? d?.error; return typeof e === "string" && e ? e.slice(0, 500) : null; } catch { return null; }
 }
 
-/** The line of a call under way, at the most it may cost; then at what it did. */
-function hold(most: ReturnType<typeof priceUsage>, member: string): number {
-  recordSpend(most, member, null, "terminal");
-  return (db.query(`SELECT last_insert_rowid() AS id`).get() as { id: number }).id;
+/** The line of a call under way, at the most it may cost; then at what it did.
+ *  On a key of the admin's own the household is billed nothing, and the amount
+ *  goes beside. */
+function hold(m: Model, most: number, member: string): number {
+  const own = isUnmetered(m.provider);
+  return Number(db.run(`INSERT INTO spend_ledger (provider, model, cost_usd, own_key_eur, user_id, purpose) VALUES (?, ?, ?, ?, ?, 'terminal')`,
+    [m.provider, m.id, own ? 0 : most, own ? most : null, member]).lastInsertRowid);
 }
-const putRight = (line: number, eur: number): void => void (eur > 0 ? db.run(`UPDATE spend_ledger SET cost_usd = ? WHERE id = ?`, [eur, line]) : db.run(`DELETE FROM spend_ledger WHERE id = ?`, [line]));
+function putRight(line: number, eur: number): void {
+  if (eur > 0) db.run(`UPDATE spend_ledger SET cost_usd = iif(own_key_eur IS NULL, ?1, 0), own_key_eur = iif(own_key_eur IS NULL, NULL, ?1) WHERE id = ?2 AND purpose = 'terminal'`, [eur, line]);
+  else db.run(`DELETE FROM spend_ledger WHERE id = ? AND purpose = 'terminal'`, [line]);
+}

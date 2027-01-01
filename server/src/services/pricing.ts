@@ -179,6 +179,12 @@ export function priceUsage(u: TurnUsage): TurnUsage {
     u.cost_uncached = 0;
     return u;
   }
+  return priceListed(u);
+}
+
+/** The same at the list's price, whoever is billed: what it costs an admin on
+ *  a key of their own, which the household's own sums leave out. */
+export function priceListed(u: TurnUsage): TurnUsage {
   const p = priceFor(u.model);
   if (!p) {
     u.cost = null;
