@@ -72,6 +72,6 @@ being tried. Its author sees what became of theirs at the same address.
 ## Gaps
 
 - One address at a time: a household does not know the others its member is in.
-- The command runs on a Mac with Docker, and is handed over as an archive.
+- The command, Maurice CLI, runs on a Mac with Docker only.
 - The model's key is that person's own; a household lends none.
 - Documents and database do not come back from a copy made over the network.
