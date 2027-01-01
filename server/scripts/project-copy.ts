@@ -12,6 +12,7 @@
  *   bun scripts/project-copy.ts publish <project id> <expected.json>
  *       publish a version of its actions, if they are the expected ones:
  *       { "<folder>": { "<file>": "<sha256>" } }
+ *       and tell the people in it, as the app does; "told" is who got it
  *   bun scripts/project-copy.ts database <project id> <file.db> <sha256 of the one it came from, or none>
  *       put a database in the place of the one it was copied from
  *
@@ -30,11 +31,13 @@ import { signed, trace } from "../src/services/actions/authors";
 import { authorsIn, bringDatabase, databasePath } from "../src/services/actions/database";
 import { rootOf } from "../src/services/libraryDisk";
 import { isShared, peopleOf } from "../src/services/projectMembers";
+import { tellVersion } from "../src/services/projectNews";
 import { getProject, listProjects, type Project } from "../src/services/projects";
 import { latest } from "../src/services/projectVersions";
 
 const MOST = 50 << 20, WAIT = Number(process.env.MAURICE_COPY_WAIT) || 60_000;
-function answer(o: Record<string, unknown>, code = 0): never { console.log(JSON.stringify(o)); process.exit(code); }
+console.log = console.error;   // the answer alone is on the output
+function answer(o: Record<string, unknown>, code = 0): never { process.stdout.write(JSON.stringify(o) + "\n"); process.exit(code); }
 const fail = (error: string): never => answer({ error }, 1);
 const sha = (b: string | Uint8Array) => createHash("sha256").update(b).digest("hex");
 
@@ -75,7 +78,9 @@ if (what === "publish") {
   if (!waits) answer({ version: latest(id, build)?.number ?? null, nothing: true });
   const n = publishNow(owner, project, waits!.hash, rest[1] ?? "");
   if (typeof n === "string") fail(n === "changed" ? "the actions changed meanwhile" : "the actions are too large");
-  answer({ version: n, people: peopleOf(id).map((x) => x.name) });
+  // It is published, whatever becomes of the notices.
+  const told = await Promise.race([tellVersion(project).catch(() => []), Bun.sleep(20_000).then(() => [])]);
+  answer({ version: n, people: peopleOf(id).map((x) => x.name), told });
 }
 
 if (what === "database") {

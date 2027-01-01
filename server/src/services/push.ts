@@ -52,7 +52,7 @@ export function removeDeviceToken(userId: string, token: string): void {
 /** Send an alert push to every device registered to `userId`: Apple tokens to
  *  APNs, Web Push subscriptions to their endpoint. Fire-and-forget from request
  *  handlers; prunes what is reported gone. A non-Apple token without keys is
- *  skipped and kept: nothing delivers it. */
+ *  skipped and kept: nothing delivers it. Answers how many took it. */
 export async function pushToUser(
   userId: string,
   push: {
@@ -69,18 +69,20 @@ export async function pushToUser(
   },
   send: typeof sendApns = sendApns,
   sendWeb: typeof sendWebPush = sendWebPush,
-): Promise<void> {
+): Promise<number> {
   const { app, ...payload } = push;
   const rows = (db.query(`SELECT token, household_tag, platform, p256dh, auth, entries FROM device_tokens WHERE user_id = ?`)
     .all(userId) as { token: string; household_tag: string | null; platform: string | null; p256dh: string | null; auth: string | null; entries: number }[])
     .filter((r) => !app || appFor(r.platform) === app || (app === "carnet" && r.entries === 1));
   console.log(`[push] pushToUser ${userId}: ${rows.length} token(s)`);
+  let taken = 0;
   for (const { token, household_tag, platform, p256dh, auth } of rows) {
     const short = token.startsWith("http") ? new URL(token).host : token.slice(0, 10) + "…";
     if (p256dh && auth && isPushEndpoint(token)) {
       try {
         const r = await sendWeb(token, p256dh, auth, { ...payload, householdTag: household_tag ?? undefined });
         console.log(`[push]   webpush=${short} tag=${household_tag} platform=${platform} → status=${r.status}`);
+        if (r.status >= 200 && r.status < 300) taken++;
         if (r.status === 404 || r.status === 410) db.run(`DELETE FROM device_tokens WHERE token = ?`, [token]);
       } catch (e) {
         console.log(`[push]   webpush=${short} send threw: ${e}`);
@@ -96,6 +98,7 @@ export async function pushToUser(
       const sealed = p256dh && auth ? await sealForDevice(content, p256dh, auth) : undefined;
       const r = await send(token, { ...content, platform: platform ?? undefined, sealed });
       console.log(`[push]   token=${short} tag=${household_tag} platform=${platform}${sealed ? " sealed" : ""} → status=${r.status} reason=${r.reason ?? "ok"}`);
+      if (r.ok) taken++;
       if (r.reason === "BadDeviceToken" || r.reason === "Unregistered" || r.status === 410) {
         db.run(`DELETE FROM device_tokens WHERE token = ?`, [token]);
       }
@@ -104,4 +107,5 @@ export async function pushToUser(
       // transient APNs error — leave the token, try again next time
     }
   }
+  return taken;
 }

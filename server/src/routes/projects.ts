@@ -15,6 +15,7 @@ import { takeOutNotes } from "../services/actions/notes";
 import { provider } from "../services/documents/reading";
 import { answer, changesOf, gone, invitations, invite, isShared, peopleOf, takeOut } from "../services/projectMembers";
 import { accept as acceptVersion, latest, newsFor, setDeveloping } from "../services/projectVersions";
+import { tellVersion } from "../services/projectNews";
 import { pushToUser } from "../services/push";
 import { t } from "../services/i18n";
 import { memberLocale } from "../services/domainBriefs";
@@ -201,7 +202,7 @@ projects.post("/:id/version", async (c) => {
   await upToDate([me]);
   const did = publishNow(me, p, hash, note);
   if (typeof did === "string") return c.json({ error: did }, 409);
-  tell(p);
+  void tellVersion(p);
   return c.json({ number: did });
 });
 projects.post("/:id/version/accept", async (c) => {
@@ -209,10 +210,6 @@ projects.post("/:id/version/accept", async (c) => {
   if (!p) return c.json({ error: "Not found" }, 404);
   return acceptVersion(p.id, me, Number(number)) ? c.json(getProject(p.id, me)) : c.json({ error: "changed" }, 409);
 });
-/** The people in it, that a version waits for them. */
-function tell(p: { id: string; name: string; owner: { name: string } }): void {
-  for (const x of peopleOf(p.id)) if (x.state === "in") void pushToUser(x.id, { title: p.name, body: t(memberLocale(x.id).slice(0, 2), "push.project_version", p.owner.name), app: "maurice" });
-}
 // Its owner's turns run the files as they are, for a few hours.
 projects.put("/:id/developing", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me), { on, hash } = (await c.req.json().catch(() => null)) ?? {};
@@ -246,7 +243,7 @@ projects.put("/:id/approvals", async (c) => {
   await upToDate([me]);
   const was = latest(p.id, build)?.number;
   if (!approveActions(me, p, given)) return c.json({ error: "changed" }, 409);
-  if (latest(p.id, build)?.number !== was) tell(p);
+  if (latest(p.id, build)?.number !== was) void tellVersion(p);
   return c.json({ ok: true });
 });
 

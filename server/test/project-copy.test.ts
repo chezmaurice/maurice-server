@@ -53,8 +53,32 @@ test("a version is published of the expected actions, and of no others", () => {
   put("something else");
   expect(script("publish", project, expected).error).toContain("does not see");
   put(ADD);
-  expect(script("publish", project, expected)).toEqual({ version: 1, people: [] });
+  expect(script("publish", project, expected)).toEqual({ version: 1, people: [], told: [] });
   expect(script("publish", project, expected)).toEqual({ version: 1, nothing: true });
+});
+
+test("the people in it are told of a version, once, and those only asked in are not", async () => {
+  const sent: any[] = [], relay = Bun.serve({ port: 0, async fetch(r) { sent.push(await r.json()); return Response.json({ ok: true, status: 200 }); } });
+  const CY = "pc-cy", code = ADD + "\n", expected = path.join(tmp, "second.json");
+  try {
+    db.run(`INSERT INTO users (id, username, display_name, role) VALUES (?, ?, 'cy', 'standard')`, [CY, CY]);
+    db.run(`INSERT INTO project_members (project_id, member_id, state) VALUES (?, ?, 'in'), (?, ?, 'invited')`, [project, BEN, project, CY]);
+    db.run(`INSERT INTO library_shares (item_id, kind, owner_id, member_id) VALUES (?, 'folder', ?, ?)`, [P.getProject(project, ADA)!.folder!.id, ADA, BEN]);
+    for (const id of [BEN, CY]) db.run(`INSERT INTO device_tokens (token, user_id, platform) VALUES (?, ?, 'ios')`, [`token-${id}`, id]);
+    fs.writeFileSync(path.join(script("state", project).folder, "Actions/Add/action.js"), code); await lib.syncLibrary(ADA);
+    fs.writeFileSync(expected, JSON.stringify({ Add: { "ACTION.md": sha(files["ACTION.md"]!), "action.js": sha(code) } }));
+    const publish = async () => {
+      const r = Bun.spawn([process.execPath, "scripts/project-copy.ts", "publish", project, expected], { cwd: path.join(import.meta.dir, ".."), env: { ...process.env, MAURICE_COPY_WAIT: "500", APNS_KEY_ID: "", MAURICE_PUSH_RELAY_URL: `http://127.0.0.1:${relay.port}` } });
+      return JSON.parse(await new Response(r.stdout).text());
+    };
+    expect(await publish()).toEqual({ version: 2, people: ["ben", "cy"], told: ["ben"] });
+    expect(await publish()).toEqual({ version: 2, nothing: true });
+    expect(sent.map((x) => x.token)).toEqual([`token-${BEN}`]);
+  } finally {
+    relay.stop(true);
+    db.run(`DELETE FROM project_members WHERE project_id = ?`, [project]); db.run(`DELETE FROM library_shares WHERE member_id = ?`, [BEN]);
+    db.run(`DELETE FROM device_tokens WHERE user_id IN (?, ?)`, [BEN, CY]); db.run(`DELETE FROM users WHERE id = ?`, [CY]);
+  }
 });
 
 test("a database comes back only in the place of the one it was copied from, which is kept", async () => {
