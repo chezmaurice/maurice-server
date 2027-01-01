@@ -1900,6 +1900,23 @@ try { db.run(`ALTER TABLE project_versions ADD COLUMN name TEXT NOT NULL DEFAULT
 // Until when its owner's own turns run its files as they are (UTC).
 try { db.run(`ALTER TABLE projects ADD COLUMN dev_until TEXT`); } catch {}
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_members ON project_members(member_id, state)`);
+// A change to its actions that someone made apart and asks its owner to take
+// (1 January 2027, services/projectProposals.ts); and the one the owner tries.
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_proposals (
+    id           TEXT PRIMARY KEY,
+    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    member_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    note         TEXT NOT NULL DEFAULT '',
+    actions_json TEXT NOT NULL,
+    state        TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'published', 'refused')),
+    answer       TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    decided_at   TEXT
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_project_proposals ON project_proposals(project_id, state)`);
+try { db.run(`ALTER TABLE projects ADD COLUMN dev_proposal TEXT`); } catch {}
 db.run(`
   CREATE TABLE IF NOT EXISTS project_changes (
     id         INTEGER PRIMARY KEY,
@@ -1971,6 +1988,9 @@ db.run(`CREATE TRIGGER IF NOT EXISTS project_share_ended AFTER DELETE ON library
 END`);
 db.run(`CREATE TRIGGER IF NOT EXISTS project_member_gone AFTER DELETE ON project_members BEGIN
   DELETE FROM project_conversations WHERE project_id = OLD.project_id AND member_id = OLD.member_id;
+END`);
+db.run(`CREATE TRIGGER IF NOT EXISTS project_proposer_gone AFTER DELETE ON project_members BEGIN
+  DELETE FROM project_proposals WHERE project_id = OLD.project_id AND member_id = OLD.member_id AND state = 'waiting';
 END`);
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_conversations ON project_conversations(conversation_id, member_id)`);
 

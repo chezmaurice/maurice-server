@@ -22,6 +22,9 @@ const SOMEONE: Record<string, string> = { en: "Someone else", fr: "Quelqu’un d
 /** A guest knows the people they may reach, and of the others only that there are some. */
 const nameFor = (viewer: string, id: string) => (guestCanReach(viewer, id) ? nameOf(id) : SOMEONE[memberLocale(viewer).slice(0, 2)] ?? SOMEONE.en!);
 
+/** What a project's owner sees them called. */
+export const nameToOwner = (ownerId: string, id: string): string => nameFor(ownerId, id);
+
 /** SQL: the member ?2 is in the project `p`, which is somebody else's. */
 export const IN_IT = `EXISTS (SELECT 1 FROM project_members m JOIN library_shares s ON s.item_id = p.folder_id AND s.member_id = m.member_id
   WHERE m.project_id = p.id AND m.member_id = ?2 AND m.state = 'in')`;

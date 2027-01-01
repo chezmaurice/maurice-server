@@ -48,6 +48,9 @@ page (`PATCH /api/projects/:id { actions_everywhere: true }`); they still see
 that project's files and keep its database, and no other. In a shared
 conversation there are none.
 
+A change can also be made apart, by someone else, and proposed: nothing of it is
+in the project until its owner publishes it ([terminal.md](terminal.md)).
+
 ## In a shared project
 
 Each person says yes to a version, whole. From the moment a new one is

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, viaApiToken } from "../middleware/auth";
 import {
   createProject, deleteProject, fileNote, getProject, isProjectState, listProjects,
   projectConversations, setEverywhere, takeOutNote, updateProject, type ProjectInput,
@@ -15,6 +15,7 @@ import { takeOutNotes } from "../services/actions/notes";
 import { provider } from "../services/documents/reading";
 import { answer, changesOf, gone, invitations, invite, isShared, peopleOf, takeOut } from "../services/projectMembers";
 import { accept as acceptVersion, latest, newsFor, setDeveloping } from "../services/projectVersions";
+import { authorOf, proposalsOf, publishProposal, refuse, seeProposal, tryProposal } from "../services/projectProposals";
 import { tellVersion } from "../services/projectNews";
 import { pushToUser } from "../services/push";
 import { t } from "../services/i18n";
@@ -224,6 +225,41 @@ projects.put("/:id/developing", async (c) => {
   }
   await inTurn(p.id, async () => setDeveloping(me, p.id, on));
   return c.json(getProject(p.id, me));
+});
+
+// What others propose to change in its actions (services/projectProposals.ts):
+// to its owner what waits for their answer, and all there is to see of one;
+// to the others what became of their own.
+projects.get("/:id/proposals", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  return p ? c.json({ proposals: proposalsOf(p, me) }) : c.json({ error: "Not found" }, 404);
+});
+projects.get("/:id/proposals/:proposal", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  await upToDate([me]);
+  const seen = p && seeProposal(p, c.req.param("proposal"));
+  return seen ? c.json(seen) : c.json({ error: "Not found" }, 404);
+});
+// Their owner's word, given in the app and not by a connected tool.
+projects.post("/:id/proposals/:proposal/:what{try|publish|refuse}", async (c) => {
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me), id = c.req.param("proposal"), what = c.req.param("what");
+  if (viaApiToken(c)) return c.json({ error: "session_required" }, 403);
+  if (!p?.mine) return c.json({ error: "Not found" }, 404);
+  const body = (await c.req.json().catch(() => null)) ?? {}, who = authorOf(p.id, id);
+  const tell = (key: string) => { if (who && who !== me) void pushToUser(who, { title: p.name, body: t(memberLocale(who).slice(0, 2), key as any, p.owner.name), app: "maurice" }); };
+  await upToDate([me]);
+  if (what === "try") return (await inTurn(p.id, async () => tryProposal(p, id, body.on === true))) ? c.json(getProject(p.id, me)) : c.json({ error: "Not found" }, 404);
+  if (what === "refuse") {
+    if (!(await inTurn(p.id, async () => refuse(p, id, body.why)))) return c.json({ error: "Not found" }, 404);
+    tell("push.project_proposal_refused");
+    return c.json(getProject(p.id, me));
+  }
+  if (typeof body.also_hash !== "string" || (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 1_000))) return c.json({ error: "also_hash required" }, 400);
+  const did = await inTurn(p.id, async () => publishProposal(p, id, body.also_hash, body.note ?? ""));
+  if (typeof did === "string") return c.json({ error: did }, did === "gone" ? 404 : did === "failed" ? 500 : 409);
+  // Whoever is in the project is told a version waits, its author like the others.
+  void tellVersion(p);
+  return c.json({ number: did });
 });
 
 // The actions: to its owner those in its folder, published or not; to the

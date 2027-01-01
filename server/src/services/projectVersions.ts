@@ -117,11 +117,13 @@ export function accept(projectId: string, memberId: string, number: number): boo
 
 // ── While it is being made ──────────────────────────────────────
 
-/** Until when (UTC), or null. */
+/** Until when (UTC), or null. What is tried may be someone's proposal
+ *  (projectProposals.ts): gone, it leaves nothing running in its place. */
 export const developingUntil = (projectId: string): string | null =>
-  (db.query(`SELECT dev_until AS u FROM projects WHERE id = ? AND dev_until > datetime('now')`).get(projectId) as { u: string } | null)?.u ?? null;
-export function setDeveloping(ownerId: string, projectId: string, on: boolean): void {
+  (db.query(`SELECT dev_until AS u FROM projects WHERE id = ? AND dev_until > datetime('now')
+    AND (dev_proposal IS NULL OR EXISTS (SELECT 1 FROM project_proposals x WHERE x.id = dev_proposal AND x.state = 'waiting'))`).get(projectId) as { u: string } | null)?.u ?? null;
+export function setDeveloping(ownerId: string, projectId: string, on: boolean, proposal: string | null = null): void {
   // Each time from what the others have then.
-  if (!on || !developingUntil(projectId)) dropTrial(ownerId, projectId);
-  db.run(`UPDATE projects SET dev_until = ${on ? `datetime('now', '+${HOURS} hours')` : "NULL"} WHERE id = ?`, [projectId]);
+  if (!on || proposal || !developingUntil(projectId) || db.query(`SELECT 1 FROM projects WHERE id = ? AND dev_proposal IS NOT NULL`).get(projectId)) dropTrial(ownerId, projectId);
+  db.run(`UPDATE projects SET dev_until = ${on ? `datetime('now', '+${HOURS} hours')` : "NULL"}, dev_proposal = ? WHERE id = ?`, [on ? proposal : null, projectId]);
 }

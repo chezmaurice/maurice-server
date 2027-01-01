@@ -37,6 +37,7 @@ import { getProject, notesForActions, projectForTurn, projectsEverywhere, type P
 import { aiAllowed } from "../aiConsent";
 import { isShared, noteChange, notAgreed } from "../projectMembers";
 import { developingUntil, latest, pending, publish, waits } from "../projectVersions";
+import { tryingOf, withProposal } from "../projectProposals";
 import { getUser } from "../users";
 import { defangMarkers, wrapThirdParty } from "../thirdParty";
 import { signed } from "./authors";
@@ -139,10 +140,12 @@ export function publishedActions(memberId: string, project: Project, provider: s
 }
 
 /** Those that may run, one of each name: as they were published, or as the
- *  files are for its owner while they make them. */
+ *  files are for its owner while they make them, or with what someone proposes
+ *  while they try that: on a copy then, always. */
 export function actionsOf(memberId: string, project: Project, provider: string | null = null): Action[] {
-  const live = project.mine && !!developingUntil(project.id), trial = live && isShared(project.id), out: Action[] = [];
-  for (const a of live ? allActions(memberId, project, provider) : publishedActions(memberId, project, provider)) if (out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(trial ? { ...a, trial } : a);
+  const live = project.mine && !!developingUntil(project.id), trying = live ? tryingOf(project.id) : null, trial = live && (!!trying || isShared(project.id)), out: Action[] = [];
+  const files = () => { const all = allActions(memberId, project, provider); return trying ? withProposal(all, project.id, trying) : all; };
+  for (const a of live ? files() : publishedActions(memberId, project, provider)) if (out.length < MOST && !out.some((o) => o.slug === a.slug)) out.push(trial ? { ...a, trial } : a);
   return out;
 }
 

@@ -5,6 +5,7 @@ import { countParticipants } from "./conversations";
 import { IN_IT, peopleOf, takeOut, type ProjectPerson } from "./projectMembers";
 import { defangMarkers } from "./thirdParty";
 import { developingUntil, nameFor, waits, wordsFor } from "./projectVersions";
+import { tryingOf } from "./projectProposals";
 import { getUser, guestCanReach } from "./users";
 import { budgetOf, followLinks, freezeItems, resolveSpecToText, resolveSpecAttachments, type ContextSpec, type SpecItem } from "./composer/specs";
 import type { ItemValidationError } from "./composer/weights";
@@ -72,6 +73,9 @@ export interface Project {
   waiting: boolean;
   /** to its owner: until when their turns run its files as they are (projectVersions.ts) */
   developing_until: string | null;
+  /** to its owner: the proposal those turns try, and how many wait for an answer (projectProposals.ts) */
+  trying: string | null;
+  proposals: number;
   conversations: number;
   last_activity: string | null;
   created_at: string;
@@ -145,6 +149,8 @@ function toProject(row: ProjectRow, memberId: string): Project {
     folder: mine || !folder ? folder : { ...folder, path: [], place: null, shared_with: [owner.name, ...people.filter((x) => x.id !== memberId).map((x) => x.name)] },
     actions_everywhere: row.actions_everywhere === 1,
     waiting: !mine && waits(row.id, memberId) !== null, developing_until: mine ? developingUntil(row.id) : null,
+    trying: mine ? tryingOf(row.id) : null,
+    proposals: mine ? (db.query(`SELECT COUNT(*) AS n FROM project_proposals WHERE project_id = ? AND state = 'waiting'`).get(row.id) as { n: number }).n : 0,
     conversations: use.n, last_activity: use.last,
     created_at: row.created_at, updated_at: row.updated_at, ended_at: row.ended_at,
   };

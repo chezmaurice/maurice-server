@@ -6,6 +6,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "en": {
     "push.entry_shared": "%@ shared it with you",
     "push.project_version": "%@ published a new version: accept it to go on using it",
+    "push.project_proposal": "%@ proposes a change: look at it, and publish it if it suits you",
+    "push.project_proposal_refused": "%@ did not take your proposal",
     "push.action_failed": "\"%@\" could not run",
     "push.request_failed": "Maurice could not answer",
     "push.request_paused": "He stops here: his last answers were not opened. You can turn this request on again on the project's page.",
@@ -416,6 +418,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "fr": {
     "push.entry_shared": "%@ l’a partagé avec vous",
     "push.project_version": "%@ a publié une nouvelle version : acceptez-la pour continuer à vous en servir",
+    "push.project_proposal": "%@ propose une modification : regardez-la, et publiez-la si elle vous convient",
+    "push.project_proposal_refused": "%@ n’a pas retenu votre proposition",
     "push.action_failed": "« %@ » n’a pas pu se lancer",
     "push.request_failed": "Maurice n’a pas pu répondre",
     "push.request_paused": "Il s’arrête là : ses dernières réponses n’ont pas été ouvertes. Vous pouvez réactiver cette demande sur la page du projet.",
@@ -801,6 +805,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "it": {
     "push.entry_shared": "%@ l’ha condiviso con te",
     "push.project_version": "%@ ha pubblicato una nuova versione: accettala per continuare a usarla",
+    "push.project_proposal": "%@ propone una modifica: guardala e pubblicala se ti va bene",
+    "push.project_proposal_refused": "%@ non ha accettato la tua proposta",
     "push.action_failed": "«%@» non è potuta partire",
     "push.request_failed": "Maurice non ha potuto rispondere",
     "push.request_paused": "Si ferma qui: le sue ultime risposte non sono state aperte. Puoi riattivare questa richiesta nella pagina del progetto.",
@@ -1114,6 +1120,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "de": {
     "push.entry_shared": "%@ hat es mit dir geteilt",
     "push.project_version": "%@ hat eine neue Version veröffentlicht: nimm sie an, um sie weiter zu nutzen",
+    "push.project_proposal": "%@ schlägt eine Änderung vor: sieh sie dir an und veröffentliche sie, wenn sie dir passt",
+    "push.project_proposal_refused": "%@ hat deinen Vorschlag nicht übernommen",
     "push.action_failed": "„%@“ konnte nicht laufen",
     "push.request_failed": "Maurice konnte nicht antworten",
     "push.request_paused": "Er hört hier auf: Seine letzten Antworten wurden nicht geöffnet. Du kannst diese Anfrage auf der Projektseite wieder einschalten.",
@@ -1427,6 +1435,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "es": {
     "push.entry_shared": "%@ lo ha compartido contigo",
     "push.project_version": "%@ ha publicado una nueva versión: acéptala para seguir usándola",
+    "push.project_proposal": "%@ propone un cambio: míralo y publícalo si te conviene",
+    "push.project_proposal_refused": "%@ no ha aceptado tu propuesta",
     "push.action_failed": "«%@» no ha podido ejecutarse",
     "push.request_failed": "Maurice no ha podido responder",
     "push.request_paused": "Se detiene aquí: sus últimas respuestas no se han abierto. Puedes reactivar esta petición en la página del proyecto.",
@@ -1740,6 +1750,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "pt": {
     "push.entry_shared": "%@ partilhou-o contigo",
     "push.project_version": "%@ publicou uma nova versão: aceita-a para continuar a usá-la",
+    "push.project_proposal": "%@ propõe uma alteração: vê-a e publica-a se te convier",
+    "push.project_proposal_refused": "%@ não aceitou a tua proposta",
     "push.action_failed": "«%@» não conseguiu correr",
     "push.request_failed": "O Maurice não conseguiu responder",
     "push.request_paused": "Fica por aqui: as suas últimas respostas não foram abertas. Pode reativar este pedido na página do projeto.",
@@ -2053,6 +2065,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
   "nl": {
     "push.entry_shared": "%@ heeft het met je gedeeld",
     "push.project_version": "%@ heeft een nieuwe versie uitgebracht: aanvaard ze om ze te blijven gebruiken",
+    "push.project_proposal": "%@ stelt een wijziging voor: bekijk ze en breng ze uit als ze je bevalt",
+    "push.project_proposal_refused": "%@ heeft je voorstel niet overgenomen",
     "push.action_failed": "‘%@’ kon niet draaien",
     "push.request_failed": "Maurice kon niet antwoorden",
     "push.request_paused": "Hij stopt hier: zijn laatste antwoorden zijn niet geopend. Je kunt dit verzoek weer aanzetten op de projectpagina.",

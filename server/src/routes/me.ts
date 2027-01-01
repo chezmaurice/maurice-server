@@ -1,5 +1,7 @@
 // /api/me — what the signed-in member may know about themselves that no
 // other route carries. (Their profile is /api/users/me.)
+import { askedBy, endTerminal, letIn, terminalsOf } from "../services/terminals";
+import { makeLimiter } from "../services/loginBrake";
 import { userLocale } from "../services/i18n";
 import { HOSTED_PROVIDERS, providerToChoose } from "../services/providerChange";
 import { OWN_KEY_PROVIDERS } from "../services/host";
