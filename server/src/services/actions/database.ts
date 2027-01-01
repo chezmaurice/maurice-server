@@ -13,7 +13,8 @@
 // within its reach, and writes a new one beside it, which takes its place only
 // if the action ended well. So an action that fails leaves nothing behind, and
 // the file on the disk is whole at any moment.
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getMauriceDbPath } from "../../../lib/appDir";
 import type { Authors } from "./authors";
@@ -114,6 +115,29 @@ export function restoreDatabase(memberId: string, projectId: string, copy: strin
   renameSync(incoming, databasePath(memberId, projectId));
   keepAuthors(databasePath(memberId, projectId), authors);
   return true;
+}
+
+/** What file is there now: another one in its place is another database. */
+export function databaseMark(path: string): string {
+  const s = statSync(path, { throwIfNoEntry: false });
+  return s ? `${s.ino}/${s.size}/${s.mtimeMs}` : "";
+}
+const fingerprint = (path: string) => (existsSync(path) ? createHash("sha256").update(readFileSync(path)).digest("hex") : "");
+
+/** One worked on apart, back in the place of the one it was copied from
+ *  (scripts/project-copy.ts). `was` is the fingerprint of that one: if it is
+ *  no longer there, something was kept since, and nothing is replaced. */
+export function bringDatabase(memberId: string, projectId: string, from: string, was: string, authors: Authors): "done" | "changed" {
+  const at = databasePath(memberId, projectId), incoming = incomingDatabase(memberId, projectId);
+  try {
+    copyFileSync(from, incoming);
+    chmodSync(incoming, 0o600);
+    keepCopy(memberId, projectId);
+    if (fingerprint(at) !== was) return "changed";
+    renameSync(incoming, at);
+    keepAuthors(at, authors);
+    return "done";
+  } finally { rmSync(incoming, { force: true }); }
 }
 
 export function dropDatabase(memberId: string, projectId: string): void {

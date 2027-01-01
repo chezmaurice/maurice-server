@@ -39,7 +39,7 @@ import { developingUntil, latest, pending, publish, waits } from "../projectVers
 import { getUser } from "../users";
 import { defangMarkers, wrapThirdParty } from "../thirdParty";
 import { signed } from "./authors";
-import { authorsIn, databasePath, dropTrial, inTurn, incomingDatabase, takeDatabase, takeTrial, trialDatabase } from "./database";
+import { authorsIn, databasePath, dropTrial, inTurn, incomingDatabase, takeDatabase, takeTrial, trialDatabase, databaseMark } from "./database";
 import { confined } from "./confined";
 import type { FromRunner, Job, Left, ToRunner } from "./runner";
 
@@ -366,6 +366,7 @@ export function runAction(memberId: string, project: Project, action: Action, in
     // A try that is over leaves nothing, the notes of others in it least of all.
     if (!trial) dropTrial(owner, project.id);
     let wrote = false;
+    const mark = databaseMark(at);
     try {
       const given = input && typeof input === "object" && !Array.isArray(input) ? input : {}, authors = trial ? {} : authorsIn(at);
       const { result, database } = await runProgram(
@@ -376,6 +377,8 @@ export function runAction(memberId: string, project: Project, action: Action, in
       const now = getProject(project.id, memberId);
       if (!now) throw new Error("the project is no longer shared with you");
       if (now.waiting) throw new Error("a new version of the project was published: accept it first");
+      // Another process may have put one in its place meanwhile (bringDatabase).
+      if (database && databaseMark(at) !== mark) throw new Error("the project's database was replaced while it ran: run it again");
       if (database && trial) takeTrial(owner, project.id, to);
       else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId, owner)); wrote = true; }
       if (action.screen && !result.isError) remember(memberId, project, action, result.badges ?? [], at);
