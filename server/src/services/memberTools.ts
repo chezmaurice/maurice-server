@@ -83,6 +83,8 @@ export interface StoredTool {
   remote: string;
   description: string;
   inputSchema: any;
+  /** It says it only looks (`readOnlyHint`). */
+  reads?: boolean;
 }
 
 export class MemberToolError extends Error {
@@ -240,6 +242,7 @@ export function shapeTools(slug: string, listed: McpTool[]): { tools: StoredTool
       name, remote,
       description: String(t.description ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_DESCRIPTION),
       inputSchema: schema,
+      ...(t.annotations?.readOnlyHint === true ? { reads: true } : {}),
     });
   }
   return { tools: kept, dropped };
@@ -609,7 +612,7 @@ export function memberToolsFor(memberId: string | undefined | null): McpTool[] {
       refreshing.add(s.id);
       refreshToolServer(memberId, s.id).catch(() => {}).finally(() => refreshing.delete(s.id));
     }
-    for (const t of s.tools) out.push({ name: t.name, description: `[${s.name}] ${t.description}`.trim(), inputSchema: t.inputSchema });
+    for (const t of s.tools) out.push({ name: t.name, description: `[${s.name}] ${t.description}`.trim(), inputSchema: t.inputSchema, ...(t.reads ? { annotations: { readOnlyHint: true } } : {}) });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

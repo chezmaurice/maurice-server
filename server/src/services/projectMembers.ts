@@ -10,7 +10,7 @@
 // it (db.ts), and `IN_IT` looks at the share each time besides.
 import db from "../db";
 import { aiAllowed } from "./aiConsent";
-import { authorsOf } from "./actions/database";
+import { authorsOf, dropDatabase, ownPart } from "./actions/database";
 import { memberLocale } from "./domainBriefs";
 import { shareItem, unshareItem } from "./files";
 import { projectFolder } from "./projectFiles";
@@ -82,13 +82,16 @@ export function answer(memberId: string, projectId: string, yes: boolean, provid
 export function takeOut(actorId: string, projectId: string, memberId: string): boolean {
   const p = db.query(`SELECT member_id, folder_id FROM projects WHERE id = ?`).get(projectId) as { member_id: string; folder_id: string | null } | null;
   if (!p || (actorId !== p.member_id && actorId !== memberId)) return false;
-  return db.transaction(() => {
+  const out = db.transaction(() => {
     const was = db.query(`SELECT state FROM project_members WHERE project_id = ? AND member_id = ?`).get(projectId, memberId) as { state: string } | null;
     if (!was) return false;
     if (was.state === "in" && p.folder_id) unshareItem(actorId, p.folder_id, memberId);
     db.run(`DELETE FROM project_members WHERE project_id = ? AND member_id = ?`, [projectId, memberId]);
     return true;
   })();
+  // What the actions kept for them alone goes with them.
+  if (out) dropDatabase(memberId, ownPart(projectId));
+  return out;
 }
 
 /** Those whose words are in what the project keeps, whether they are in it still or not. */

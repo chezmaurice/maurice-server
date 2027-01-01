@@ -3,6 +3,7 @@
 //
 //   <app dir>/projects/<member>/<project>.db          the present one
 //   <app dir>/projects/<member>/<project>~trial.db    the one its owner tries things on, in a project shared with others
+//   <app dir>/projects/<member>/<project>~own.db      what they keep for that member alone, in a project of theirs or another's
 //   <app dir>/projects/<member>/<project>/<when>.db   copies kept of it: the last
 //                                                     ones, and the first of each day
 // Beside the present one and each copy, `<its name>.authors.json` when some of its
@@ -42,6 +43,15 @@ export function authorsOf(memberId: string, projectId: string): Map<string, { al
     if (all.length === 1) n.alone++; else n.together++;
   }
   return out;
+}
+
+/** What the actions keep for one person alone, whoever's the project is: beside
+ *  their own projects' databases, as if it were the one of another project.
+ *  Nobody else's run reads it, and it is in no copy worked on elsewhere. */
+export const ownPart = (projectId: string) => `${projectId}~own`;
+/** Everyone's, when the project is no more. */
+export function dropOwnParts(projectId: string): void {
+  if (existsSync(projectsDir())) for (const d of readdirSync(projectsDir(), { withFileTypes: true })) if (d.isDirectory()) dropDatabase(d.name, ownPart(projectId));
 }
 
 /** What its owner tries things on while others use the project: as the present

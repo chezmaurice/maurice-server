@@ -195,6 +195,12 @@ export const ANCILLARY_INVOCATIONS: AncillaryInvocation[] = [
   { id: "mail_read_full", side: "server", tier: "standard", label: "Mail reading",
     blurb: "The full pass of the mail reading: one structured reading per kept message, sealed in the member's mail store.",
     defaultModel: () => householdDefaultModel() },
+  // A question an action of a project asks (services/actions/tools.ts), where
+  // its owner switched that on: the household's everyday model, in the name of
+  // whoever runs the action and charged to them.
+  { id: "project_model", side: "server", tier: "standard", label: "Project actions",
+    blurb: "A question an action of a project asks, where the project's owner allowed it.",
+    defaultModel: () => householdDefaultModel() },
   // The documentation tool (services/mauriceDocsTool.ts): a question about
   // Maurice himself, answered from the system documentation in a sub-turn of
   // the member's own turn, charged to that member. The model was Maurice

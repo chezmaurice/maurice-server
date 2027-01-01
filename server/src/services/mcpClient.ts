@@ -13,6 +13,8 @@ export interface McpTool {
   name: string;
   description?: string;
   inputSchema: any;
+  /** What the tool says of itself (MCP): `readOnlyHint` when it only looks. */
+  annotations?: { readOnlyHint?: boolean };
 }
 
 function gatewayUrl(): string {
@@ -185,6 +187,7 @@ export class McpSession {
       name: t.name,
       description: t.description,
       inputSchema: t.inputSchema || t.input_schema || { type: "object" },
+      ...(typeof t.annotations?.readOnlyHint === "boolean" ? { annotations: { readOnlyHint: t.annotations.readOnlyHint } } : {}),
     }));
   }
 

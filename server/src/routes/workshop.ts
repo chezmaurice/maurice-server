@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createMiddleware } from "hono/factory";
 import { memberLocale } from "../services/domainBriefs";
 import { inTurn } from "../services/actions/database";
+import { toldOf } from "../services/actions/tools";
 import { t } from "../services/i18n";
 import { upToDate } from "../services/libraryWatch";
 import { getProject, listProjects, type Project } from "../services/projects";
@@ -51,6 +52,8 @@ workshop.get("/projects/:id", async (c) => {
     actions: [...heldActions(p).actions].map(([folder, h]) => ({ folder, files: Object.fromEntries([...h.files].map(([n, f]) => [n, f.text])) })),
     database: base instanceof Uint8Array ? sha(base) : null, database_withheld: base === "withheld",
     proposals: proposalsOf({ ...p, mine: false }, me),
+    // What the actions may call beyond the project, described and never called from there.
+    tools: toldOf(p.id),
   });
 });
 workshop.get("/projects/:id/documents/:file", (c) => {

@@ -1970,6 +1970,27 @@ db.run(`
   )
 `);
 db.run(`CREATE INDEX IF NOT EXISTS idx_project_requests_conversation ON project_requests(conversation_id, member_id)`);
+// The functions of its owner's tools the actions of a project may call, each
+// switched on by name, and what they changed (services/actions/tools.ts).
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_tools (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    tool       TEXT NOT NULL,
+    told       TEXT NOT NULL DEFAULT '{}', -- what it said of itself then
+    PRIMARY KEY (project_id, tool)
+  )
+`);
+db.run(`
+  CREATE TABLE IF NOT EXISTS project_tool_uses (
+    id         INTEGER PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    action     TEXT NOT NULL,
+    tool       TEXT NOT NULL,
+    summary    TEXT NOT NULL,
+    at         TEXT NOT NULL DEFAULT (datetime('now'))
+  )
+`);
+db.run(`CREATE INDEX IF NOT EXISTS idx_project_tool_uses ON project_tool_uses(project_id, id)`);
 // Everyone who ever had something kept in the project, who has left included:
 // their words are still in its database (services/projectMembers.ts).
 db.run(`

@@ -150,9 +150,14 @@ const EMAIL_SERVER_ONLY = [
   "email__reading_material", "email__reading_reset", "email__documents_record", "email__documents_reset", "email__forget_mailbox", "email__list_boxes",
 ];
 
+// What changes a mailbox (1 January 2027). Never a conversation's either, nor a
+// connected client's: only an action of a project calls them, where its owner
+// switched them on and has just pressed a button (actions/tools.ts).
+export const EMAIL_ACTING = ["email__move", "email__archive", "email__mark_read", "email__delete", "email__send"];
+
 /** True for a tool the server calls itself and a model may never hold. */
 export function isServerOnlyTool(toolName: string): boolean {
-  return CORPUS_ADMIN.includes(toolName) || EMAIL_SERVER_ONLY.includes(toolName);
+  return CORPUS_ADMIN.includes(toolName) || EMAIL_SERVER_ONLY.includes(toolName) || EMAIL_ACTING.includes(toolName);
 }
 
 // What "remembering" needs and no more: ask the index a question, then widen
@@ -301,12 +306,12 @@ const META: Record<string, { title: string; icon: string; blurb: string }> = {
   "garden-publish":   { title: "Site · Publishing",  icon: "paperplane",                   blurb: "Deploy and publish the site." },
   "garden-other":     { title: "Notes · Other",      icon: "leaf",                         blurb: "Other notes tools." },
   corpus:   { title: "Corpus",     icon: "doc.text.magnifyingglass",       blurb: "Search your corpus." },
-  email:    { title: "Email",      icon: "envelope",                       blurb: "Search and read your own mailboxes — never sends, never marks read." },
+  email:    { title: "Email",      icon: "envelope",                       blurb: "Search and read your own mailboxes — in a conversation, never sends, never marks read." },
   domains:  { title: "Theme proposals", icon: "book.closed",              blurb: "Propose, adjust and adopt themes — in the conversation Maurice opened for it." },
 };
 
 /** How a family is shown: the server's own word, else the tool's, else its id. */
-function metaOf(id: string): { title: string; icon: string; blurb: string } {
+export function familyMeta(id: string): { title: string; icon: string; blurb: string } {
   return META[id] ?? declaredFamilies()[id] ?? { title: id.charAt(0).toUpperCase() + id.slice(1), icon: "wrench.and.screwdriver", blurb: "" };
 }
 
@@ -396,7 +401,7 @@ export async function listFamilies(memberId: string): Promise<ToolFamily[]> {
   }
   const all = Object.entries(counts)
     .map(([id, count]) => {
-      const m = metaOf(id);
+      const m = familyMeta(id);
       return { id, title: m.title, icon: m.icon, blurb: m.blurb, count, group: groupOf(id), alwaysOn: ALWAYS_ON.includes(id) };
     })
     .sort((a, b) => (a.id === "web" ? -1 : b.id === "web" ? 1 : b.count - a.count));

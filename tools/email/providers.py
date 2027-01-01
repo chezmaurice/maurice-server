@@ -32,12 +32,15 @@ class Provider:
     # one \All folder, which changes what "search everything" means.
     gmail: bool = False
     password_help: str = ""
+    # Where a message leaves from: host, port, tls or starttls. None: nowhere.
+    smtp: tuple[str, int, str] | None = None
 
 
 GMAIL = Provider(
     "gmail",
     "Gmail",
     "imap.gmail.com",
+    smtp=("smtp.gmail.com", 465, "tls"),
     gmail=True,
     password_help=(
         "An app password: turn on 2-Step Verification, then create one at "
@@ -48,18 +51,21 @@ ICLOUD = Provider(
     "icloud",
     "iCloud",
     "imap.mail.me.com",
+    smtp=("smtp.mail.me.com", 587, "starttls"),
     password_help="An app-specific password, from https://account.apple.com (Sign-In and Security).",
 )
 FASTMAIL = Provider(
     "fastmail",
     "Fastmail",
     "imap.fastmail.com",
+    smtp=("smtp.fastmail.com", 465, "tls"),
     password_help="An app password, from Settings → Privacy & Security → Integrations.",
 )
 YAHOO = Provider(
     "yahoo",
     "Yahoo",
     "imap.mail.yahoo.com",
+    smtp=("smtp.mail.yahoo.com", 465, "tls"),
     password_help="An app password, from Account Security → Generate app password.",
 )
 OUTLOOK = Provider(
@@ -76,12 +82,13 @@ PROTON = Provider(
     port=1143,
     security="starttls",
     auth="bridge",
+    smtp=("127.0.0.1", 1025, "starttls"),
     password_help="The password Proton Bridge shows under Mailbox details, not the Proton login.",
 )
-ORANGE = Provider("orange", "Orange", "imap.orange.fr")
-FREE = Provider("free", "Free", "imap.free.fr")
-SFR = Provider("sfr", "SFR", "imap.sfr.fr")
-LAPOSTE = Provider("laposte", "La Poste", "imap.laposte.net")
+ORANGE = Provider("orange", "Orange", "imap.orange.fr", smtp=("smtp.orange.fr", 465, "tls"))
+FREE = Provider("free", "Free", "imap.free.fr", smtp=("smtp.free.fr", 465, "tls"))
+SFR = Provider("sfr", "SFR", "imap.sfr.fr", smtp=("smtp.sfr.fr", 465, "tls"))
+LAPOSTE = Provider("laposte", "La Poste", "imap.laposte.net", smtp=("smtp.laposte.net", 465, "tls"))
 
 PROVIDERS: dict[str, Provider] = {
     p.key: p for p in (GMAIL, ICLOUD, FASTMAIL, YAHOO, OUTLOOK, PROTON, ORANGE, FREE, SFR, LAPOSTE)

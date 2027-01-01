@@ -13,19 +13,20 @@ import { getQuickJS, type QuickJSHandle } from "quickjs-emscripten";
 import initSql from "sql.js";
 import { takeOutRows, trace, type Traced } from "./authors.ts";
 
-export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown; scheduled?: boolean }; database: { from: string | null; to: string }; /** Whose each row is matters: some of its people are not its owner. */ trace?: boolean; /** No program then: these rows are taken out of the database. */ erase?: Record<string, string[]> }
+export interface Job { modules: Record<string, string>; context: { today: string; locale: string; member: string; input: unknown; scheduled?: boolean }; database: { from: string | null; to: string }; /** What is kept for whoever runs it alone, beside what the project shares. */ own?: { from: string | null; to: string }; /** Whose each row is matters: some of its people are not its owner. */ trace?: boolean; /** No program then: these rows are taken out of the database. */ erase?: Record<string, string[]> }
 /** What its tables became, and which rows are new, moved or gone (authors.ts). */
 export interface Left { tables: boolean; rows: Traced }
 const NONE: Traced = { fresh: [], moved: [], reworded: [], gone: [] };
 const ERASED = JSON.stringify({ content: [{ type: "text", text: "done" }] });
-export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: Left } | { failed: string };
+export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: Left; own?: true } | { failed: string };
 export type ToRunner = { job: Job } | { answer: number; value?: string; error?: string };
 
 const MEMORY = 512 << 20, STACK = 1 << 20, DATABASE = 50 << 20, ROWS = 100_000;
 /** What SQLite may take, what one query may answer, and the process in all. */
 const SQLITE = 256 << 20, ANSWERED = 64_000_000, PROCESS = 1 << 30;
-/** What a program may ask of the server in one run, a call at a time. */
-const CALLS = 500, ASKED = 32_000_000, RESULT = 400_000;
+/** What a program may ask of the server in one run: of the project a call at a
+ *  time, of the tools beyond it a few at once. */
+const CALLS = 500, AT_ONCE = 4, ASKED = 32_000_000, RESULT = 400_000;
 const send = (m: FromRunner) => process.send!(m);
 
 const MAIN = `import action from "./action.js";
@@ -38,10 +39,11 @@ const callTool = async (name, args = {}) => {
   for (let i = 0; i < args.ids.length; i += 1000) files.push(...(await ask(name, { ids: args.ids.slice(i, i + 1000) })).files);
   return { files };
 };
-const sql = (one, text, params = []) => { const r = JSON.parse(__sql(one, String(text), JSON.stringify(params) ?? "[]")); if (r.error) throw new Error("db: " + r.error); return r.ok; };
-const db = { query: (text, params) => sql(false, text, params), run: (text, params) => sql(true, text, params) };
+const sql = (own, one, text, params = []) => { const r = JSON.parse(__sql(own, one, String(text), JSON.stringify(params) ?? "[]")); if (r.error) throw new Error((own ? "own: " : "db: ") + r.error); return r.ok; };
+const base = (own) => ({ query: (text, params) => sql(own, false, text, params), run: (text, params) => sql(own, true, text, params) });
+const db = base(false), own = base(true);
 if (typeof action !== "function") throw new Error("action.js must export a function by default");
-globalThis.__result = Promise.resolve(action({ input, db, callTool, today, locale, member, scheduled })).then((r) => JSON.stringify(r) ?? "null");`;
+globalThis.__result = Promise.resolve(action({ input, db, own, callTool, today, locale, member, scheduled })).then((r) => JSON.stringify(r) ?? "null");`;
 
 /** The database, opened when it is first asked for. */
 async function database(at: Job["database"], tracing: boolean) {
@@ -107,8 +109,8 @@ async function database(at: Job["database"], tracing: boolean) {
   };
 }
 
-async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer: number }>) => void>): Promise<{ done: string; database?: Left }> {
-  const base = await database(job.database, job.trace === true);
+async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer: number }>) => void>): Promise<{ done: string; database?: Left; own?: true }> {
+  const base = await database(job.database, job.trace === true), apart = await database(job.own ?? { from: null, to: "" }, false);
   if (job.erase) {
     base.erase(job.erase);
     const left = base.leave();
@@ -128,29 +130,35 @@ async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer
     return e && typeof e === "object" && "message" in e ? `${e.name ?? "Error"}: ${e.message}${e.stack ? `\n${String(e.stack).trim()}` : ""}` : String(e);
   };
   vm.newString(JSON.stringify(job.context)).consume((h) => vm.setProp(vm.global, "__context", h));
-  let n = 0, asked = 0, busy = false;
-  // One at a time: the server answers its members between two of them.
-  const waiting: { call: number; name: string; args: string }[] = [];
-  const next = () => { const m = waiting.shift(); busy = !!m; if (m) send(m); };
+  let n = 0, asked = 0;
+  // Of the project, one at a time: the server answers its members between two
+  // of them. Of what answers from elsewhere, a few are waited for together.
+  type Asked = { call: number; name: string; args: string };
+  const lane = (wide: number) => {
+    const waiting: Asked[] = [];
+    let out = 0;
+    const next = () => { while (out < wide && waiting.length) { out++; send(waiting.shift()!); } };
+    return { add: (m: Asked) => { waiting.push(m); next(); }, over: () => { out--; next(); } };
+  };
+  const near = lane(1), far = lane(AT_ONCE);
   vm.newFunction("__call", (name, args) => {
     if (n >= CALLS) return { error: vm.newError(`more than ${CALLS} calls in one run`) };
     const given = vm.getString(args);
     if ((asked += given.length) > ASKED) return { error: vm.newError("too much was asked in one run") };
-    const id = ++n, p = vm.newPromise();
+    const id = ++n, p = vm.newPromise(), called = vm.getString(name).slice(0, 100), by = called.startsWith("project_") ? near : far;
     answers.set(id, (m) => {
       answers.delete(id);
       if (m.error !== undefined) vm.newError(m.error).consume((h) => p.reject(h));
       else vm.newString(m.value ?? "null").consume((h) => p.resolve(h));
-      next();
+      by.over();
       rt.executePendingJobs();
     });
-    waiting.push({ call: id, name: vm.getString(name).slice(0, 100), args: given });
-    if (!busy) next();
+    by.add({ call: id, name: called, args: given });
     return p.handle;
   }).consume((h) => vm.setProp(vm.global, "__call", h));
-  vm.newFunction("__sql", (change, text, params) => {
+  vm.newFunction("__sql", (own, change, text, params) => {
     let r: unknown;
-    try { r = { ok: base.ask(vm.dump(change) === true, vm.getString(text), JSON.parse(vm.getString(params))) }; }
+    try { r = { ok: (vm.dump(own) === true ? apart : base).ask(vm.dump(change) === true, vm.getString(text), JSON.parse(vm.getString(params))) }; }
     catch (e: any) { r = { error: String(e?.message ?? e) }; }
     return vm.newString(JSON.stringify(r));
   }).consume((h) => vm.setProp(vm.global, "__sql", h));
@@ -169,8 +177,8 @@ async function run(job: Job, answers: Map<number, (m: Extract<ToRunner, { answer
   const done = vm.getString(r.value);
   if (done.length > RESULT) throw new Error(`its result is too large (${done.length} characters; ${RESULT} at most)`);
   // What it says went wrong is not kept, any more than what stopped it.
-  const left = JSON.parse(done)?.isError === true ? null : base.leave();
-  return { done, ...(left ? { database: left } : {}) };
+  const well = JSON.parse(done)?.isError !== true, left = well ? base.leave() : null, mine = well && job.own ? apart.leave() : null;
+  return { done, ...(left ? { database: left } : {}), ...(mine ? { own: true as const } : {}) };
 }
 
 if (typeof process.send === "function") {

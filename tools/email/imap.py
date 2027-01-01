@@ -1,6 +1,7 @@
-"""One IMAP session per account, read-only by construction.
+"""One IMAP session per account, which looks and leaves no trace.
 
-Three things this layer guarantees, whatever the caller asks:
+What changes a mailbox is apart, in ``acting.py``, and is no conversation's to
+call. Three things this layer guarantees, whatever the caller asks:
 
 * **Nothing is marked read.** Every folder is opened with EXAMINE (read-only
   SELECT) and every fetch is a ``BODY.PEEK``: looking at a message through
@@ -526,8 +527,8 @@ class Session:
         return {"messages": int(status.get(b"MESSAGES", 0)), "unread": int(status.get(b"UNSEEN", 0))}
 
     def examine(self, folder: str, refresh: bool = False) -> int:
-        """Open a folder read-only (EXAMINE) and return its UIDVALIDITY. There
-        is no read-write path.
+        """Open a folder read-only (EXAMINE) and return its UIDVALIDITY. The one
+        read-write path is ``acting.py``'s.
 
         The UIDVALIDITY is what makes a stored UID meaningful: when it changes
         the folder was renumbered and every UID remembered for it is void.

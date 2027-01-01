@@ -316,7 +316,7 @@ try { db.run(`ALTER TABLE spend_ledger ADD COLUMN own_key_eur REAL`); } catch {}
 /** What a ledger row was spent on: a member's turn, or a kind of Maurice's own work. */
 export type SpendPurpose =
   | "chat" | "mail" | "domains" | "suggestions" | "articles" | "books"
-  | "life" | "carnet" | "dictation" | "docs" | "ancillary" | "search" | "files" | "terminal";
+  | "life" | "carnet" | "dictation" | "docs" | "ancillary" | "search" | "files" | "terminal" | "projects";
 
 /** Record what a completed turn cost, whose turn it was, for a night's job
  *  rather than a turn which job, and what it was for. Called wherever usage is

@@ -117,7 +117,7 @@ async function pass(project: Project, actionId: string, asked: boolean, deps: De
     action = runnable(project, to).find((a) => a.id === actionId);
     if (!action || !alone(action)) throw new Error("the action is not available");
     if (notAgreed(project, to, owner).length) throw new Error("someone in the project has not agreed to the AI provider");
-    const r = await runAction(owner, project, action, {}, to, !asked);
+    const r = await runAction(owner, project, action, {}, to, { scheduled: !asked });
     ok = !r.isError;
     notice = r.notify ?? "";
     said = notice || r.content.map((c) => c.text).join("\n");

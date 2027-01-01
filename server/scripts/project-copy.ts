@@ -29,6 +29,7 @@ import db from "../src/db";
 import { allActions, build, publishNow, toPublish } from "../src/services/actions";
 import { signed, trace } from "../src/services/actions/authors";
 import { authorsIn, bringDatabase, databasePath } from "../src/services/actions/database";
+import { toldOf } from "../src/services/actions/tools";
 import { rootOf } from "../src/services/libraryDisk";
 import { isShared, peopleOf } from "../src/services/projectMembers";
 import { tellVersion } from "../src/services/projectNews";
@@ -63,7 +64,7 @@ const owner = row?.member_id ?? fail("no such project"), project = getProject(id
 if (!project.folder) fail("this project has no folder");
 
 if (what === "state") {
-  answer({ id, name: project.name, folder: placeOf(project), member: owner, database: databasePath(owner, id), version: latest(id, build)?.number ?? null, people: peopleOf(id).map((x) => x.name), pending: toPublish(owner, project), maurice: getMauriceDbPath() });
+  answer({ id, name: project.name, folder: placeOf(project), member: owner, database: databasePath(owner, id), version: latest(id, build)?.number ?? null, people: peopleOf(id).map((x) => x.name), pending: toPublish(owner, project), tools: toldOf(id), maurice: getMauriceDbPath() });
 }
 
 if (what === "publish") {

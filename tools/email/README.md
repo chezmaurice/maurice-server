@@ -38,9 +38,17 @@ syntax (`X-GM-RAW`), which also allows `has_attachment` and a free
   The server also withholds the family from any conversation with a second
   participant (`PRIVATE_ONLY` in `server/src/services/toolFamilies.ts`): the
   tool sees who asked, not who else is listening.
-- **Read-only, and invisible.** Folders are opened with EXAMINE and every fetch
+- **Reading is invisible.** Folders are opened with EXAMINE and every fetch
   is a `BODY.PEEK`: reading through Maurice leaves a message exactly as unread
-  as it was. There is no send, move, flag or delete — not disabled, absent.
+  as it was.
+- **Changing is apart, and is no conversation's.** `move`, `archive`,
+  `mark_read`, `delete` and `send` (`acting.py`) are offered to the actions of
+  a project alone, where its owner switched them on, and run only after a press
+  of theirs (`docs/actions.md`). Neither Maurice in a conversation nor a
+  connected client holds them. Each message is named by its `message_id`
+  besides its UID, so that one that took its number is left alone; `delete`
+  moves to the trash and nothing erases; `send` writes from the account's own
+  address, through the provider's server.
 - **Every message is hostile input.** Bodies and attachments come back inside
   `UNTRUSTED` markers a message cannot forge; HTML is stripped; nothing a
   message references is ever fetched. Subjects and sender names are flagged as

@@ -1,6 +1,6 @@
 import db from "../db";
 import { projectFolder, type ProjectFolder } from "./projectFiles";
-import { dropDatabase } from "./actions/database";
+import { dropDatabase, dropOwnParts } from "./actions/database";
 import { countParticipants } from "./conversations";
 import { IN_IT, peopleOf, takeOut, type ProjectPerson } from "./projectMembers";
 import { defangMarkers } from "./thirdParty";
@@ -269,7 +269,7 @@ export function deleteProject(id: string, memberId: string): boolean {
   if (!getRow(id, memberId)) return false;
   for (const x of peopleOf(id)) takeOut(memberId, id, x.id);
   const gone = db.run(`DELETE FROM projects WHERE id = ? AND member_id = ?`, [id, memberId]).changes > 0;
-  if (gone) dropDatabase(memberId, id);
+  if (gone) { dropDatabase(memberId, id); dropOwnParts(id); }
   return gone;
 }
 

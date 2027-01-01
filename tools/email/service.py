@@ -19,6 +19,7 @@ from . import accounts as accounts_mod
 from .accounts import Account, ConfigError, EmailConfig
 from .boxes import OWN, display_name, left_out, own_root, shared_box, under
 from .imap import SKIPPED_BY_DEFAULT, AccountUnavailable, MailboxError, Session, build_criteria, default_client_factory, gmail_query
+from . import acting
 from . import calibrate as calibrate_mod
 from . import sealing
 from . import triage as triage_mod
@@ -222,6 +223,8 @@ class EmailService:
         self.store_for: Callable[[str], MailStore] = MailStore.for_member
         # Reading a scan asks the server for a model's turn; a test gives its own.
         self.read_scan = vision_mod.read_scan
+        # How an account's mail leaves; a test gives its own.
+        self.smtp_factory: Callable[[Account], Any] = acting.default_smtp_factory
 
     # ── who ──────────────────────────────────────────────────────────────
     def accounts(self, *, member_id: str | None = None, username: str | None = None) -> Accounts:
@@ -289,6 +292,19 @@ class EmailService:
         if len(picked) > 1:
             raise MailboxError(f"say which account: {', '.join(a.name for a in picked)}")
         return picked[0]
+
+    def act(self, accounts: list[Account], what: str, args: dict[str, Any]) -> dict[str, Any]:
+        """Change something, for an action of a project (``acting.py``)."""
+        session = self._session(self._one(accounts, args.get("account")))
+        if what == "send":
+            return acting.send(session, to=args.get("to"), cc=args.get("cc"), subject=args.get("subject") or "",
+                               text=args.get("text") or "", reply_to=args.get("reply_to"), smtp_factory=self.smtp_factory)
+        folder, messages = args.get("folder"), args.get("messages")
+        if what == "move":
+            return acting.move(session, folder, messages, str(args.get("to") or ""))
+        if what == "mark_read":
+            return acting.mark_read(session, folder, messages, args.get("read") is not False)
+        return (acting.archive if what == "archive" else acting.delete)(session, folder, messages)
 
     def close(self) -> None:
         for scanner, thread in list(self._scans.values()):

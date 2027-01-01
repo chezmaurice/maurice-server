@@ -7,6 +7,7 @@ import {
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
 import { actionsOf, allActions, approveActions, build, openScreen, publishNow, runAction, screensOf, toPublish, viewLibrary, type Action } from "../services/actions";
+import { missing, switchOn, switchedOn, toolsOf, usesOf } from "../services/actions/tools";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { planOf, runNow, schedulesOf, setSchedule } from "../services/actions/schedules";
 import { askNow, deleteRequest, requestsOf, saveRequest, TEXT } from "../services/projectRequests";
@@ -49,7 +50,7 @@ function problem(body: ProjectInput): string | null {
 projects.get("/", (c) => c.json(listProjects(c.get("userId"))));
 
 // What others ask them into, and what they answer (services/projectMembers.ts).
-const shown = (a: Action) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, notes: a.notes, files: [...a.sources].map(([name, text]) => ({ name, text })) });
+const shown = (a: Action) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, notes: a.notes, tools: a.tools, files: [...a.sources].map(([name, text]) => ({ name, text })) });
 /** What a version brings, for whoever is to say yes to it. */
 const news = (projectId: string, memberId: string) => { const n = newsFor(projectId, memberId, build); return n && { ...n, actions: n.actions.map(shown) }; };
 projects.get("/invitations", (c) => c.json({ invitations: invitations(c.get("userId")).map((i) => ({ ...i, version: news(i.id, c.get("userId")) })) }));
@@ -268,7 +269,7 @@ projects.get("/:id/actions", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
   if (!p) return c.json({ error: "Not found" }, 404);
   await upToDate([me]);
-  return c.json({ actions: (p.mine ? allActions(me, p) : actionsOf(me, p)).map(shown) });
+  return c.json({ actions: (p.mine ? allActions(me, p).map((a) => ({ ...shown(a), missing: missing(p.id, a.tools) })) : actionsOf(me, p).map(shown)) });
 });
 projects.put("/:id/approvals", async (c) => {
   const me = c.get("userId"), p = getProject(c.req.param("id"), me);
@@ -293,7 +294,7 @@ projects.post("/:id/actions/:slug", async (c) => {
   const to = provider() ?? "", a = p && actionsOf(me, p, to).find((x) => x.slug === c.req.param("slug"));
   if (!p || !a) return c.json({ error: "Not found" }, 404);
   const body = await c.req.json().catch(() => ({}));
-  try { return c.json(await runAction(me, p, a, body?.input, to)); }
+  try { return c.json(await runAction(me, p, a, body?.input, to, { pressed: body?.pressed === true && !viaApiToken(c) })); }
   catch (e: any) { return c.json({ content: [{ type: "text", text: String(e?.message ?? e) }], isError: true }); }
 });
 
@@ -330,6 +331,33 @@ projects.put("/:id/schedules/:action", async (c) => {
 projects.post("/:id/schedules/:action/run", async (c) => {
   const p = owned(c), s = p && (await runNow(p, c.req.param("action")));
   return s ? c.json(s) : c.json({ error: "Not found" }, 404);
+});
+
+// The functions of its owner's tools its actions may call (services/actions/
+// tools.ts), each switched on by name, with the actions that say they use it;
+// and what was changed with them. The owner's to see, and to say in the app:
+// not for a connected tool.
+projects.get("/:id/tools", async (c) => {
+  const p = owned(c);
+  if (!p) return c.json({ error: "Not found" }, 404);
+  await upToDate([c.get("userId")]);
+  const uses = allActions(p.owner.id, p), on = switchedOn(p.id), all = await toolsOf(p.owner.id).catch(() => null);
+  const by = (name: string) => uses.filter((a) => a.tools.includes(name)).map((a) => a.title), there = new Set(all?.flatMap((t) => t.functions.map((f) => f.name)));
+  return c.json({
+    available: all !== null, shared: isShared(p.id), on,
+    tools: (all ?? []).map((t) => ({ ...t, functions: t.functions.map((f) => ({ name: f.name, description: f.description, changes: f.changes, on: on.includes(f.name), used_by: by(f.name) })) })),
+    // Switched on or asked for, and not there now.
+    away: [...new Set([...on, ...uses.flatMap((a) => a.tools)])].filter((n) => !there.has(n)).map((name) => ({ name, on: on.includes(name), used_by: by(name) })),
+    uses: usesOf(p.id),
+  });
+});
+projects.put("/:id/tools", async (c) => {
+  const p = owned(c), given = ((await c.req.json().catch(() => null)) ?? {}).on;
+  if (!p) return c.json({ error: "Not found" }, 404);
+  if (viaApiToken(c)) return c.json({ error: "session_required" }, 403);
+  if (!Array.isArray(given) || !given.every((n) => typeof n === "string") || given.length > 1_000) return c.json({ error: "on required: the names of the functions" }, 400);
+  try { await switchOn(p, given); } catch { return c.json({ error: "unavailable" }, 503); }
+  return c.json({ on: switchedOn(p.id) });
 });
 
 // What a member has Maurice asked again by itself: each their own, in a

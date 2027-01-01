@@ -15,22 +15,24 @@ const PROFILE = `(version 1)
 (allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom")
   (subpath "/usr/lib") (subpath "/System/Library") (subpath "/private/var/db/dyld")
   (literal "/private/etc/localtime") (subpath "/private/var/db/timezone") (subpath "/usr/share/icu")
-  (literal (param "BUN")) (subpath (param "HERE")) (subpath (param "MODULES")) (literal (param "FROM")))
-(allow file-write* (require-all (literal (param "TO")) (vnode-type REGULAR-FILE)))`;
+  (literal (param "BUN")) (subpath (param "HERE")) (subpath (param "MODULES")) (literal (param "FROM")) (literal (param "OWNFROM")))
+(allow file-write* (require-all (require-any (literal (param "TO")) (literal (param "OWNTO"))) (vnode-type REGULAR-FILE)))`;
 /** The names in the folders above, and nothing of what they hold: Bun looks for its modules from the top. */
 const above = (dir: string): string[] => (dirname(dir) === dir ? [] : [dirname(dir), ...above(dirname(dir))]);
 
 /** Where it is, the links above it followed and never itself. */
 const placed = (path: string) => join(realpathSync(dirname(path)), basename(path));
 
-/** The command that starts the runner, which reads its database at `from` and writes the new one at `to`. */
-export function confined(runner: string, args: string[], database: { from: string | null; to: string }): string[] {
+type Place = { from: string | null; to: string };
+/** The command that starts the runner, which reads its databases at `from` and writes the new ones at `to`. */
+export function confined(runner: string, args: string[], database: Place, own?: Place): string[] {
   const bun = realpathSync(process.execPath), here = realpathSync(dirname(runner)), run = [bun, "--smol", "--no-install", join(here, basename(runner)), ...args];
   if (process.platform !== "darwin" || !existsSync(SANDBOX)) return run;
-  if (database.from && !lstatSync(database.from).isFile()) throw new Error("this project's database is not a file");
+  for (const d of [database, own]) if (d?.from && !lstatSync(d.from).isFile()) throw new Error("this project's database is not a file");
   const given = {
     BUN: bun, HERE: here, MODULES: realpathSync(join(here, "../../../node_modules")),
     FROM: database.from ? placed(database.from) : "/dev/null", TO: placed(database.to),
+    OWNFROM: own?.from ? placed(own.from) : "/dev/null", OWNTO: own ? placed(own.to) : "/dev/null",
   };
   const up = Object.fromEntries(above(here).map((dir, i) => [`UP${i}`, dir]));
   const profile = `${PROFILE}\n(allow file-read-data ${Object.keys(up).map((k) => `(literal (param "${k}"))`).join(" ")})`;

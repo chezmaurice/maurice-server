@@ -10,6 +10,7 @@
 //
 //   <project's folder>/Actions/<any name>/
 //     ACTION.md   what it is for, in words; `name` and `description` at its head
+//                 and, when it uses some, the `tools` beyond its project (tools.ts)
 //     action.js   what it does: `export default async ({ input, db, callTool }) => result`
 //     input.json  what it is to be given (optional): a JSON Schema
 //     view.html   how it is shown (optional): an MCP App
@@ -41,14 +42,18 @@ import { tryingOf, withProposal } from "../projectProposals";
 import { getUser } from "../users";
 import { defangMarkers, wrapThirdParty } from "../thirdParty";
 import { signed } from "./authors";
-import { authorsIn, databasePath, dropTrial, inTurn, incomingDatabase, takeDatabase, takeTrial, trialDatabase, databaseMark } from "./database";
+import { authorsIn, databasePath, dropTrial, inTurn, incomingDatabase, ownPart, takeDatabase, takeTrial, trialDatabase, databaseMark } from "./database";
 import { confined } from "./confined";
+import { ASK, outsideTools } from "./tools";
 import type { FromRunner, Job, Left, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
 const PREFIX = "action__";
 const MOST = 60, IDS = 1_000, WRITTEN = 20 << 20, WRITES = 50, SCHEMA = 20_000, SOURCE = 1 << 20, RESULT = 400_000, CONTENT = 8_000, READ = 40 << 20, VIEW = 200_000;
 const TIME = () => Number(process.env.MAURICE_ACTION_SECONDS) * 1000 || 30_000;
+/** In all, what it waits for included: someone looks at the screen, and the way
+ *  to a phone cuts an answer after a hundred seconds; at its hour, nobody waits. */
+const IN_ALL = (scheduled: boolean) => Math.max(TIME(), Number(process.env.MAURICE_ACTION_SECONDS_IN_ALL) * 1000 || (scheduled ? 300_000 : 90_000));
 
 export interface Action { slug: string; title: string; description: string;
   /** The folder it is in, which it is told by from one version to the next. */
@@ -67,6 +72,8 @@ export interface Action { slug: string; title: string; description: string;
   /** What it reads of the notes among the project's sources: fields of their
    *  front matter, and `body` for the text. None when it does not say. */
   notes: string[];
+  /** The functions it uses beyond its project, by name. */
+  tools: string[];
   /** The hour its author suggests for it to run by itself (schedules.ts). */
   schedule: string | null;
 }
@@ -110,7 +117,7 @@ export function build(id: string, folder: string, sources: Map<string, string>):
   const h = head(words), title = (h.name || folder).slice(0, 80), slug = slugOf(title);
   if (!slug || !h.description) return null;
   const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex");
-  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null, notes: [...new Set((h.notes ?? "").split(",").map((x) => x.trim()).filter((x) => /^[\w-]{1,60}$/.test(x)))].slice(0, 40), schedule: h.schedule || null };
+  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null, notes: [...new Set((h.notes ?? "").split(",").map((x) => x.trim()).filter((x) => /^[\w-]{1,60}$/.test(x)))].slice(0, 40), tools: [...new Set((h.tools ?? "").split(",").map((x) => x.trim()).filter((x) => /^[\w-]{1,80}$/.test(x)))].slice(0, 60), schedule: h.schedule || null };
 }
 
 /** The actions its folder holds now, to its owner alone, published so or not;
@@ -343,7 +350,7 @@ export function projectTools(memberId: string, project: Project, provider: strin
         return [{ ...is, fields, ...body, ...(all ? {} : { error: "its front matter cannot be read" }) }];
       }) };
     }
-    throw new Error(`no tool named ${name}; there are project_files, project_read, project_notes and project_write`);
+    throw new Error(`no tool named ${name}; there are project_files, project_read, project_notes and project_write, and those the project's owner switched on`);
   };
 }
 
@@ -369,46 +376,64 @@ function checked(json: string): Result {
     ...(typeof r.notify === "string" && r.notify.trim() ? { notify: r.notify.replace(/\s+/g, " ").trim().slice(0, 200) } : {}) };
 }
 
-export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: Left }> {
+export function runProgram(job: Job, tools: (name: string, args: any) => unknown, signal?: AbortSignal): Promise<{ result: Result; database?: Left; own?: boolean }> {
+  const inAll = IN_ALL(job.context.scheduled === true);
   return new Promise((resolve, reject) => {
-    let over = false;
-    const end = (f: () => void) => { if (over) return; over = true; clearTimeout(timer); signal?.removeEventListener("abort", stop); child.kill(9); f(); };
-    const child = Bun.spawn(confined(join(import.meta.dir, "runner.ts"), [String(TIME())], job.database), {
+    // Its own time does not pass while it waits for an answer from elsewhere.
+    let over = false, left = TIME(), since = 0, awaited = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    const late = (ms: number) => end(() => reject(new Error(`it took more than ${ms / 1000} seconds`)));
+    const counts = () => { since = Date.now(); timer = setTimeout(() => late(TIME()), left); };
+    const stops = () => { clearTimeout(timer); left = Math.max(0, left - (Date.now() - since)); };
+    const answers = async (call: number, asked: Promise<unknown>) => {
+      if (awaited++ === 0) stops();
+      const said: ToRunner = await asked.then((v) => ({ answer: call, value: JSON.stringify(v) ?? "null" }), (e: any) => ({ answer: call, error: String(e?.message ?? e) }));
+      if (--awaited === 0 && !over) counts();
+      if (!over) child.send(said);
+    };
+    const end = (f: () => void) => { if (over) return; over = true; clearTimeout(timer); clearTimeout(whole); signal?.removeEventListener("abort", stop); child.kill(9); f(); };
+    const child = Bun.spawn(confined(join(import.meta.dir, "runner.ts"), [String(inAll)], job.database, job.own), {
       cwd: import.meta.dir, env: {}, stdin: "ignore", stdout: "ignore", stderr: "ignore", serialization: "json",
       ipc(m: FromRunner) {
         if (over) return;
         const say = (x: ToRunner) => child.send(x);
         if ("ready" in m) return say({ job });
         if ("failed" in m) return end(() => reject(new Error(m.failed)));
-        if ("done" in m) return end(() => { try { resolve({ result: checked(m.done), database: m.database }); } catch (e) { reject(e); } });
-        try { say({ answer: m.call, value: JSON.stringify(tools(m.name, JSON.parse(m.args))) }); }
+        if ("done" in m) return end(() => { try { resolve({ result: checked(m.done), database: m.database, own: m.own }); } catch (e) { reject(e); } });
+        try {
+          const r = tools(m.name, JSON.parse(m.args));
+          if (r instanceof Promise) void answers(m.call, r); else say({ answer: m.call, value: JSON.stringify(r) });
+        }
         catch (e: any) { say({ answer: m.call, error: String(e?.message ?? e) }); }
       },
       onExit() { end(() => reject(new Error("it stopped without an answer (too much memory?)"))); },
     });
-    const timer = setTimeout(() => end(() => reject(new Error(`it took more than ${TIME() / 1000} seconds`))), TIME());
+    const whole = setTimeout(() => late(inAll), inAll);
+    counts();
     const stop = () => end(() => reject(new Error("stopped")));
     signal?.addEventListener("abort", stop);
   });
 }
 
 /** Run one with what it is given. Its database takes the place of the present
- *  one only when it has ended well. */
-export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null, scheduled = false): Promise<Result> {
+ *  one only when it has ended well. `pressed`: in a view, by a hand, just now. */
+export function runAction(memberId: string, project: Project, action: Action, input: unknown, provider: string | null, how: { scheduled?: boolean; pressed?: boolean } = {}): Promise<Result> {
   return inTurn(project.id, async () => {
     const modules = Object.fromEntries([...action.sources].filter(([file]) => file.endsWith(".js")));
     // One database for all of its people, kept where its owner's are.
     const owner = project.owner.id, trial = !!action.trial, at = trial ? trialDatabase(owner, project.id) : databasePath(owner, project.id);
     const to = incomingDatabase(owner, project.id), tools = projectTools(memberId, project, provider, trial, action.notes);
+    const beyond = outsideTools(memberId, project, action, { trial, pressed: how.pressed === true && !how.scheduled });
+    // What it keeps for whoever runs it alone.
+    const part = ownPart(project.id), ownAt = trial ? trialDatabase(memberId, part) : databasePath(memberId, part), ownTo = incomingDatabase(memberId, part);
     // A try that is over leaves nothing, the notes of others in it least of all.
-    if (!trial) dropTrial(owner, project.id);
+    if (!trial) { dropTrial(owner, project.id); dropTrial(memberId, part); }
     let wrote = false;
     const mark = databaseMark(at);
     try {
       const given = input && typeof input === "object" && !Array.isArray(input) ? input : {}, authors = trial ? {} : authorsIn(at);
-      const { result, database } = await runProgram(
-        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given, scheduled }, database: { from: existsSync(at) ? at : null, to }, trace: !trial && (isShared(project.id) || Object.keys(authors).length > 0) },
-        (name, args) => { const r = tools(name, args); wrote ||= name === "project_write"; return r; },
+      const { result, database, own } = await runProgram(
+        { modules, context: { today: localDay(), locale: memberLocale(memberId), member: getUser(memberId)?.display_name ?? "", input: given, scheduled: how.scheduled === true }, database: { from: existsSync(at) ? at : null, to }, own: { from: existsSync(ownAt) ? ownAt : null, to: ownTo }, trace: !trial && (isShared(project.id) || Object.keys(authors).length > 0) },
+        (name, args) => { if (!name.startsWith("project_") && (name === ASK || name.includes("__") || action.tools.includes(name))) return beyond(name, args); const r = tools(name, args); wrote ||= name === "project_write"; return r; },
       );
       // Taken out while it ran, or another version published: what it was to keep is not kept.
       const now = getProject(project.id, memberId);
@@ -418,9 +443,10 @@ export function runAction(memberId: string, project: Project, action: Action, in
       if (database && databaseMark(at) !== mark) throw new Error("the project's database was replaced while it ran: run it again");
       if (database && trial) takeTrial(owner, project.id, to);
       else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId, owner)); wrote = true; }
-      if (action.screen && !result.isError) remember(memberId, project, action, result.badges ?? [], at);
+      if (own && trial) takeTrial(memberId, part, ownTo); else if (own) takeDatabase(memberId, part, ownTo, false, {});
+      if (action.screen && !result.isError) remember(memberId, project, action, result.badges ?? [], [at, ownAt]);
       return trial ? { ...result, content: [...result.content, { type: "text", text: "(A try, on a copy: nobody else sees it, and no file was written.)" }] } : result;
-    } finally { rmSync(to, { force: true }); if (wrote && !trial && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
+    } finally { for (const f of [to, ownTo]) rmSync(f, { force: true }); if (wrote && !trial && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
   });
 }
 
@@ -431,12 +457,12 @@ export function runAction(memberId: string, project: Project, action: Action, in
 // the main pane. The badges beside its title are those of its last answer, kept
 // in memory only: they may hold what people noted, and are soon worked out again.
 
-const lastBadges = new Map<string, { hash: string; day: string; database: number; badges: Badge[] }>();
+const lastBadges = new Map<string, { hash: string; day: string; database: string; badges: Badge[] }>();
 const badgeKey = (memberId: string, project: Project, a: Action) => [project.id, a.id, memberId, a.trial ? "trial" : ""].join("/");
-const changedAt = (file: string) => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-function remember(memberId: string, project: Project, a: Action, badges: Badge[], database: string): void {
+const changedAt = (files: string[]) => files.map((f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0).join("/");
+function remember(memberId: string, project: Project, a: Action, badges: Badge[], databases: string[]): void {
   if (lastBadges.size > 5_000) lastBadges.clear();
-  lastBadges.set(badgeKey(memberId, project, a), { hash: a.hash, day: localDay(), database: changedAt(database), badges });
+  lastBadges.set(badgeKey(memberId, project, a), { hash: a.hash, day: localDay(), database: changedAt(databases), badges });
 }
 
 export interface Screen { slug: string; title: string; badges: Badge[]; stale: boolean }
@@ -444,7 +470,7 @@ export interface Screen { slug: string; title: string; badges: Badge[]; stale: b
  *  the badges, or it has not run yet. A file added since is seen when it runs. */
 export function screensOf(memberId: string, project: Project, provider: string | null): Screen[] {
   return actionsOf(memberId, project, provider).filter((a) => a.screen).map((a) => {
-    const was = lastBadges.get(badgeKey(memberId, project, a)), at = (a.trial ? trialDatabase : databasePath)(project.owner.id, project.id);
+    const was = lastBadges.get(badgeKey(memberId, project, a)), where = a.trial ? trialDatabase : databasePath, at = [where(project.owner.id, project.id), where(memberId, ownPart(project.id))];
     const known = was?.hash === a.hash ? was : undefined;
     return { slug: a.slug, title: a.screen!, badges: known?.badges ?? [], stale: !known || known.day !== localDay() || known.database !== changedAt(at) };
   });

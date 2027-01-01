@@ -145,6 +145,12 @@ SERVER_ONLY_TOOLS = frozenset({
     "email__documents_reset",
     "email__forget_mailbox",
     "email__list_boxes",
+    # What changes a mailbox: for the actions of a project alone.
+    "email__move",
+    "email__archive",
+    "email__mark_read",
+    "email__delete",
+    "email__send",
 })
 
 
