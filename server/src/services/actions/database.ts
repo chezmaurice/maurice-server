@@ -110,7 +110,8 @@ export function takeDatabase(memberId: string, projectId: string, incoming: stri
   // The process wrote it: a link left there would be followed, and let read, at the next run.
   if (!lstatSync(incoming).isFile()) { rmSync(incoming, { force: true, recursive: true }); throw new Error("the action left no database"); }
   const today = copiesOf(memberId, projectId)[0]?.id.startsWith(new Date().toISOString().slice(0, 10));
-  if (tablesChanged || !today) keepCopy(memberId, projectId);
+  // What is someone's alone may come from their mail: erased is erased.
+  if (!projectId.endsWith("~own") && (tablesChanged || !today)) keepCopy(memberId, projectId);
   renameSync(incoming, databasePath(memberId, projectId));
   keepAuthors(databasePath(memberId, projectId), authors);
 }

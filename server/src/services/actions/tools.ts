@@ -25,13 +25,13 @@ import { wrapThirdParty } from "../thirdParty";
 import { EMAIL_ACTING, canUseExperimental, familyMeta, familyOf, hasMailAccount, isExperimentalTool, isServerOnlyTool, noteCallInput } from "../toolFamilies";
 import { isGuest } from "../users";
 
-export const ASK = "ask_model";
+export const ASK = "ask_model", SEND = "email__send";
 /** Of the mail tool, what the household itself drives: its reading of a mailbox. */
 const INSIDE = new Set(["scan_mailbox", "scan_status", "scan_stop", "reconcile_mailbox", "triage_mailbox", "mailbox_report", "calibrate_reading", "estimate_reading", "get_by_id"].map((n) => `email__${n}`));
 const LOOKS = /^(list|get|search|find|match|read|show|stats|exchanges|corpus_stats|count|status|check|query|upcoming|recent|today)(_|$)/;
 const MOST = 400, ASKS = 60, ASKED = 200_000, SENDS = 10, KEPT = 500;
 
-export interface ToolFunction { name: string; description: string; inputSchema: any; /** Runs only after a press. */ changes: boolean }
+export interface ToolFunction { name: string; description: string; inputSchema: any; /** Runs only after a press. */ changes: boolean; /** Of a server they added: it says it only looks, and its owner may believe it. */ says?: boolean }
 export interface Tool { id: string; title: string; icon: string; functions: ToolFunction[] }
 
 const ASKING: ToolFunction = {
@@ -47,12 +47,14 @@ export const doors = {
   ask: (req: AncillaryRequest): Promise<AncillaryResult> => ancillaryComplete(req),
 };
 
-/** Whether a function only looks. What a tool says of itself first; then, for
- *  the household's own, what its name says; anything else is taken to change something. */
+/** Whether a function only looks. What a tool of the household says of itself
+ *  first, then what its name says. One of a server they added is taken to change
+ *  something whatever it says, until its owner believes it (`believed`). */
 function looks(t: McpTool): boolean {
+  if (isMemberTool(t.name)) return false;
   if (EMAIL_ACTING.includes(t.name)) return false;
   if (typeof t.annotations?.readOnlyHint === "boolean") return t.annotations.readOnlyHint;
-  return !isMemberTool(t.name) && LOOKS.test(t.name.slice(t.name.indexOf("__") + 2));
+  return LOOKS.test(t.name.slice(t.name.indexOf("__") + 2));
 }
 
 const offered = (memberId: string, name: string): boolean =>
@@ -70,7 +72,7 @@ async function householdTools(memberId: string): Promise<McpTool[]> {
 
 /** The member's tools, as they may be switched on for a project of theirs. */
 export async function toolsOf(memberId: string): Promise<Tool[]> {
-  const shape = (t: McpTool): ToolFunction => ({ name: t.name, description: (t.description ?? "").slice(0, 2_000), inputSchema: t.inputSchema, changes: !looks(t) });
+  const shape = (t: McpTool): ToolFunction => ({ name: t.name, description: (t.description ?? "").slice(0, 2_000), inputSchema: t.inputSchema, changes: !looks(t), ...(isMemberTool(t.name) && t.annotations?.readOnlyHint === true ? { says: true } : {}) });
   const all = new Map<string, Tool>([["model", { id: "model", title: "", icon: "sparkles", functions: [ASKING] }]]);
   for (const t of await householdTools(memberId)) if (offered(memberId, t.name)) {
     const id = familyOf(t.name);
@@ -88,12 +90,15 @@ export async function toolsOf(memberId: string): Promise<Tool[]> {
 
 export const switchedOn = (projectId: string): string[] => (db.query(`SELECT tool FROM project_tools WHERE project_id = ? ORDER BY tool`).all(projectId) as { tool: string }[]).map((r) => r.tool);
 
+/** Those of servers they added whose word they took: they only look. */
+export const believed = (projectId: string): string[] => toldOf(projectId).filter((f) => f.says && !f.changes).map((f) => f.name);
+
 /** The whole list, in the place of the one before: what a tool learns to do
  *  later is not in it. A name that is no function of theirs is left out, unless
  *  it was on already: the tool may be away for the moment. */
-export async function switchOn(project: Project, names: string[]): Promise<void> {
+export async function switchOn(project: Project, names: string[], believe: string[] = believed(project.id)): Promise<void> {
   const was = new Map((db.query(`SELECT tool, told FROM project_tools WHERE project_id = ?`).all(project.id) as { tool: string; told: string }[]).map((r) => [r.tool, r.told]));
-  const there = new Map((await toolsOf(project.owner.id)).flatMap((t) => t.functions.map((f) => [f.name, JSON.stringify(f)] as const)));
+  const there = new Map((await toolsOf(project.owner.id)).flatMap((t) => t.functions.map((f) => [f.name, JSON.stringify(f.says && believe.includes(f.name) ? { ...f, changes: false } : f)] as const)));
   const now = [...new Set(names)].filter((n) => there.has(n) || was.has(n)).slice(0, MOST);
   db.transaction(() => {
     db.run(`DELETE FROM project_tools WHERE project_id = ?`, [project.id]);
@@ -173,11 +178,58 @@ function answerIn(r: { text: string; isError: boolean }): unknown {
 
 /** `pressed`: the member has just pressed something in a view of the project,
  *  as the app saw it. `trial`: on a copy, for its owner to see. */
-export interface How { pressed: boolean; trial: boolean }
+export interface How { pressed: boolean; trial: boolean; hold: (m: Held) => void }
+
+// ── Sending ─────────────────────────────────────────────────────
+//
+// What is moved can be moved back; a message sent cannot. A press says that a
+// hand touched the view, not what it agreed to: so an action does not send, it
+// puts messages forward, and the app shows them in a window of its own.
+
+export interface Held { account?: string; to: string[]; cc: string[]; subject: string; text: string; reply_to?: unknown }
+export type Waiting = Omit<Held, "reply_to"> & { token: string; reply: boolean };
+const waiting = new Map<string, { member: string; project: string; action: string; message: Held; until: number }>();
+const WAITS = 10 * 60_000;
+const addresses = (v: unknown, what: string): string[] => {
+  const list = v === undefined || v === null || v === "" ? [] : Array.isArray(v) ? v : [v];
+  if (list.some((x) => typeof x !== "string" || !x.trim())) throw new Error(`${what} is a list of addresses`);
+  return list.map((x) => x.trim());
+};
+/** Everything that would leave, in the shape it is shown in: what is not shown is refused. */
+function heldOf(given: any): Held {
+  const extra = Object.keys(given).filter((k) => !["account", "to", "cc", "subject", "text", "reply_to", "member_id"].includes(k));
+  if (extra.length) throw new Error(`email__send does not take ${extra.join(", ")}`);
+  const m: Held = { to: addresses(given.to, "to"), cc: addresses(given.cc, "cc"), subject: String(given.subject ?? ""), text: String(given.text ?? "") };
+  if (!m.to.length || !m.text.trim()) throw new Error("email__send takes { to, subject, text }");
+  if (m.text.length > 50_000) throw new Error("the message is too long");
+  if (given.account) m.account = String(given.account);
+  if (given.reply_to) m.reply_to = given.reply_to;
+  return m;
+}
+export function hold(member: string, project: string, action: string, messages: Held[]): Waiting[] {
+  for (const [k, w] of waiting) if (w.until < Date.now()) waiting.delete(k);
+  return messages.map((message) => {
+    const token = crypto.randomUUID(), { reply_to, ...seen } = message;
+    waiting.set(token, { member, project, action, message, until: Date.now() + WAITS });
+    return { ...seen, token, reply: !!reply_to };
+  });
+}
+/** They said yes to one. It goes once, as it was shown. */
+export async function sendHeld(member: string, project: Project, token: string): Promise<{ sent: boolean; summary: string }> {
+  const w = waiting.get(token);
+  if (!w || w.member !== member || w.project !== project.id || w.until < Date.now()) return { sent: false, summary: "this message is no longer waiting" };
+  waiting.delete(token);
+  if (!project.mine || !switchedOn(project.id).includes(SEND)) return { sent: false, summary: "sending is no longer switched on for this project" };
+  try {
+    const said = answerIn(await (await doors.open(member)).callTool(SEND, noteCallInput(SEND, { ...w.message }, false))) as { summary?: string };
+    noteUse(project.id, w.action, SEND, said, w.message);
+    return { sent: true, summary: String(said.summary ?? "") };
+  } catch (e: any) { return { sent: false, summary: String(e?.message ?? e).slice(0, 500) }; }
+}
 
 /** The functions one run of an action may call. */
 export function outsideTools(memberId: string, project: Project, action: { title: string; tools: string[] }, how: How): (name: string, args: any) => Promise<unknown> {
-  const on = new Set(switchedOn(project.id));
+  const on = new Set(switchedOn(project.id)), trusted = new Set(believed(project.id));
   let session: Promise<Pick<McpSession, "callTool">> | null = null, asks = 0, sends = 0;
   return async (name, args) => {
     if (!action.tools.includes(name)) throw new Error(`ACTION.md must say that it uses ${name}, at its head: \`tools: ${[...action.tools, name].join(", ")}\``);
@@ -193,10 +245,15 @@ export function outsideTools(memberId: string, project: Project, action: { title
     if (given.member_id !== undefined && given.member_id !== memberId) throw new Error("member_id: an action acts for whoever runs it");
     const fn = (await toolsOf(memberId)).flatMap((t) => t.functions).find((f) => f.name === name);
     if (!fn) throw new Error(`${name} is not there at the moment`);
-    if (fn.changes) {
+    const changes = fn.changes && !(fn.says && trusted.has(name));
+    if (changes) {
       if (how.trial) return { trial: true };
       if (!how.pressed) throw new Error(`${name} changes something: it runs only when the person has just pressed a button in a view`);
-      if (name === "email__send" && ++sends > SENDS) throw new Error(`more than ${SENDS} messages sent in one run`);
+      if (name === SEND) {
+        if (++sends > SENDS) throw new Error(`more than ${SENDS} messages sent in one run`);
+        how.hold(heldOf(given));
+        return { held: true, summary: "waits for the person's yes, in a window of Maurice's" };
+      }
     }
     let r: { text: string; isError: boolean };
     if (isMemberTool(name)) r = await runMemberTool(name, given, memberId);
@@ -206,7 +263,7 @@ export function outsideTools(memberId: string, project: Project, action: { title
       r = name === "garden__delete_note" ? await trashing(memberId, String(given.id ?? ""), String(given.locale ?? "en"), call, (d) => !d.isError && !d.text.startsWith("Error")) : await call();
     }
     const said = answerIn(r);
-    if (fn.changes) noteUse(project.id, action.title, name, said, given);
+    if (changes) noteUse(project.id, action.title, name, said, given);
     return said;
   };
 }

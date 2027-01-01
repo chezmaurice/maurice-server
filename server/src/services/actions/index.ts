@@ -44,7 +44,7 @@ import { defangMarkers, wrapThirdParty } from "../thirdParty";
 import { signed } from "./authors";
 import { authorsIn, databasePath, dropTrial, inTurn, incomingDatabase, ownPart, takeDatabase, takeTrial, trialDatabase, databaseMark } from "./database";
 import { confined } from "./confined";
-import { ASK, outsideTools } from "./tools";
+import { ASK, outsideTools, hold, type Held, type Waiting } from "./tools";
 import type { FromRunner, Job, Left, ToRunner } from "./runner";
 
 export const ACTIONS_FOLDER = "Actions";
@@ -359,7 +359,9 @@ export function projectTools(memberId: string, project: Project, provider: strin
 export interface Badge { text: string; tone: "good" | "warn" | "bad" | "none" }
 export interface Result { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; badges?: Badge[];
   /** What it has to say when it ran by itself; nothing most of the time. */
-  notify?: string }
+  notify?: string;
+  /** Messages it puts forward, for the app to show and the member to agree to. */
+  confirm?: Waiting[] }
 
 /** A word or a figure beside a screen's title: three at most, and short. */
 const badgesOf = (v: unknown): Badge[] => (Array.isArray(v) ? v : [])
@@ -422,7 +424,8 @@ export function runAction(memberId: string, project: Project, action: Action, in
     // One database for all of its people, kept where its owner's are.
     const owner = project.owner.id, trial = !!action.trial, at = trial ? trialDatabase(owner, project.id) : databasePath(owner, project.id);
     const to = incomingDatabase(owner, project.id), tools = projectTools(memberId, project, provider, trial, action.notes);
-    const beyond = outsideTools(memberId, project, action, { trial, pressed: how.pressed === true && !how.scheduled });
+    const held: Held[] = [];
+    const beyond = outsideTools(memberId, project, action, { trial, pressed: how.pressed === true && !how.scheduled, hold: (m) => held.push(m) });
     // What it keeps for whoever runs it alone.
     const part = ownPart(project.id), ownAt = trial ? trialDatabase(memberId, part) : databasePath(memberId, part), ownTo = incomingDatabase(memberId, part);
     // A try that is over leaves nothing, the notes of others in it least of all.
@@ -444,6 +447,9 @@ export function runAction(memberId: string, project: Project, action: Action, in
       if (database && trial) takeTrial(owner, project.id, to);
       else if (database) { takeDatabase(owner, project.id, to, database.tables, signed(authors, database.rows, memberId, owner)); wrote = true; }
       if (own && trial) takeTrial(memberId, part, ownTo); else if (own) takeDatabase(memberId, part, ownTo, false, {});
+      delete result.confirm;
+      // What it would send waits for a yes of theirs in a window of the app's.
+      if (held.length && !result.isError) result.confirm = hold(memberId, project.id, action.title, held);
       if (action.screen && !result.isError) remember(memberId, project, action, result.badges ?? [], [at, ownAt]);
       return trial ? { ...result, content: [...result.content, { type: "text", text: "(A try, on a copy: nobody else sees it, and no file was written.)" }] } : result;
     } finally { for (const f of [to, ownTo]) rmSync(f, { force: true }); if (wrote && !trial && getProject(project.id, memberId)) noteChange(project.id, memberId, action.title); }
@@ -512,7 +518,10 @@ export async function runActionTool(name: string, input: unknown, ctx: { memberI
 const LIBRARY = join(import.meta.dir, "components.js");
 /** Nothing outside: the page holds all it shows. The first policy of a page
  *  cannot be widened by one that comes after it. */
-const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+/** Only the scripts its author wrote run, and those we put there: a text that
+ *  reached the page as markup — a message's subject, a row of the database —
+ *  carries none that does, whatever the view did with it. */
+const policy = (nonce: string, libraries: string[]) => `default-src 'none'; script-src 'nonce-${nonce}'${libraries.map((h) => ` '${h}'`).join("")}; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'`;
 
 /** What a view may draw with, besides the components. Named in it, not written
  *  in: they are ten times its size, and an answer is kept with its view. The
@@ -521,6 +530,9 @@ const LIBRARIES: Record<string, { version: string; file: string }> = {
   "chart.js": { version: "4.6.4", file: "chart.js/dist/chart.umd.js" },
   d3: { version: "7.9.2", file: "d3/dist/d3.min.js" },
 };
+/** The app puts a library's text in the place of its tag, and nothing else there. */
+const hashes = new Map<string, string>();
+const hashOf = (name: string) => hashes.get(name) ?? hashes.set(name, `sha256-${createHash("sha256").update(viewLibrary(name)!).digest("base64")}`).get(name)!;
 const asked = (name: string) => `<script src="maurice:${name}@${LIBRARIES[name]!.version}"></script>`;
 /** By the name an answer kept, whose version may be an older one. */
 export function viewLibrary(name: string): string | null {
@@ -534,6 +546,9 @@ export function viewLibrary(name: string): string | null {
  *  expect other data, and show zeros in the place of what was found. */
 export function viewPage(html: string): string | null {
   if (!html.trim() || html.length > VIEW) return null;
-  const used = html.replace(/<script\s+src=(["'])maurice:([a-z0-9.]+)\1\s*><\/script>/gi, (all, _, n) => (n in LIBRARIES ? asked(n) : all));
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><script>${readFileSync(LIBRARY, "utf8")}</script>\n${/mc-chart/.test(html) ? asked("chart.js") : ""}${used.replace(/^\ufeff?\s*<!doctype[^>]*>/i, "")}`;
+  const nonce = crypto.randomUUID().replace(/-/g, ""), chart = /mc-chart/.test(html), named = new Set<string>(chart ? ["chart.js"] : []);
+  const used = html.replace(/<script\s+src=(["'])maurice:([a-z0-9.]+)\1\s*><\/script>/gi, (all, _, n) => (n in LIBRARIES ? (named.add(n), asked(n)) : all))
+    // Without quotes: it may be a tag in a string of the program's.
+    .replace(/<script(?=[\s>])(?!\s+src="maurice:)/gi, (tag) => `${tag} nonce=${nonce}`);
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy(nonce, [...named].map(hashOf))}"><script nonce=${nonce}>${readFileSync(LIBRARY, "utf8")}</script>\n${chart ? asked("chart.js") : ""}${used.replace(/^\ufeff?\s*<!doctype[^>]*>/i, "")}`;
 }

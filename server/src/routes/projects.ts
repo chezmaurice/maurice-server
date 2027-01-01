@@ -7,7 +7,7 @@ import {
 import { chooseKinds, gather, moveGathered, setProjectFolder } from "../services/projectFiles";
 import { DiskRefused, LibraryUnavailable } from "../services/files";
 import { actionsOf, allActions, approveActions, build, openScreen, publishNow, runAction, screensOf, toPublish, viewLibrary, type Action } from "../services/actions";
-import { missing, switchOn, switchedOn, toolsOf, usesOf } from "../services/actions/tools";
+import { believed, missing, sendHeld, switchOn, switchedOn, toolsOf, usesOf } from "../services/actions/tools";
 import { databaseState, inTurn, restoreDatabase } from "../services/actions/database";
 import { planOf, runNow, schedulesOf, setSchedule } from "../services/actions/schedules";
 import { askNow, deleteRequest, requestsOf, saveRequest, TEXT } from "../services/projectRequests";
@@ -333,6 +333,13 @@ projects.post("/:id/schedules/:action/run", async (c) => {
   return s ? c.json(s) : c.json({ error: "Not found" }, 404);
 });
 
+// They said yes, in the app's own window, to a message an action put forward.
+projects.post("/:id/sends/:token", async (c) => {
+  if (viaApiToken(c)) return c.json({ error: "session_required" }, 403);
+  const me = c.get("userId"), p = getProject(c.req.param("id"), me);
+  return p ? c.json(await sendHeld(me, p, c.req.param("token"))) : c.json({ error: "Not found" }, 404);
+});
+
 // The functions of its owner's tools its actions may call (services/actions/
 // tools.ts), each switched on by name, with the actions that say they use it;
 // and what was changed with them. The owner's to see, and to say in the app:
@@ -341,22 +348,22 @@ projects.get("/:id/tools", async (c) => {
   const p = owned(c);
   if (!p) return c.json({ error: "Not found" }, 404);
   await upToDate([c.get("userId")]);
-  const uses = allActions(p.owner.id, p), on = switchedOn(p.id), all = await toolsOf(p.owner.id).catch(() => null);
+  const uses = allActions(p.owner.id, p), on = switchedOn(p.id), trusted = believed(p.id), all = await toolsOf(p.owner.id).catch(() => null);
   const by = (name: string) => uses.filter((a) => a.tools.includes(name)).map((a) => a.title), there = new Set(all?.flatMap((t) => t.functions.map((f) => f.name)));
   return c.json({
     available: all !== null, shared: isShared(p.id), on,
-    tools: (all ?? []).map((t) => ({ ...t, functions: t.functions.map((f) => ({ name: f.name, description: f.description, changes: f.changes, on: on.includes(f.name), used_by: by(f.name) })) })),
+    tools: (all ?? []).map((t) => ({ ...t, functions: t.functions.map((f) => ({ name: f.name, description: f.description, changes: f.changes && !trusted.includes(f.name), ...(f.says ? { says: true } : {}), on: on.includes(f.name), used_by: by(f.name) })) })),
     // Switched on or asked for, and not there now.
     away: [...new Set([...on, ...uses.flatMap((a) => a.tools)])].filter((n) => !there.has(n)).map((name) => ({ name, on: on.includes(name), used_by: by(name) })),
     uses: usesOf(p.id),
   });
 });
 projects.put("/:id/tools", async (c) => {
-  const p = owned(c), given = ((await c.req.json().catch(() => null)) ?? {}).on;
+  const p = owned(c), body = (await c.req.json().catch(() => null)) ?? {}, given = body.on, names = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 1_000 && v.every((n) => typeof n === "string");
   if (!p) return c.json({ error: "Not found" }, 404);
   if (viaApiToken(c)) return c.json({ error: "session_required" }, 403);
-  if (!Array.isArray(given) || !given.every((n) => typeof n === "string") || given.length > 1_000) return c.json({ error: "on required: the names of the functions" }, 400);
-  try { await switchOn(p, given); } catch { return c.json({ error: "unavailable" }, 503); }
+  if (!names(given) || (body.believe !== undefined && !names(body.believe))) return c.json({ error: "on required: the names of the functions" }, 400);
+  try { await switchOn(p, given, body.believe); } catch { return c.json({ error: "unavailable" }, 503); }
   return c.json({ on: switchedOn(p.id) });
 });
 

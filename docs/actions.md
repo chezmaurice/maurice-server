@@ -172,8 +172,9 @@ function answers, and throws when it fails.
   vouches for (`{ input, pressed: true }`, heeded from an app's session and
   never from an API token): not when a screen opens, not at an hour, not in a
   turn of Maurice's. What a tool does not say of itself is taken to change
-  something. Each change is in a list on the same page. It stays done if the
-  action fails afterwards.
+  something, and so is everything on a server the member added, whatever it
+  says, until they say on the Tools page that they believe it. Each change is in
+  a list on the same page. It stays done if the action fails afterwards.
 - **In a shared project** they answer the owner alone; the others get
   `{ withheld: true }`. A try gets `{ trial: true }` from what would change
   something.
@@ -182,7 +183,14 @@ function answers, and throws when it fails.
   actions only: neither Maurice in a conversation nor a connected client has
   them. A message is named by its `uid` and its `message_id` together; one that
   no longer matches is left alone and listed in `not_found`. 200 messages a
-  call, ten sends a run.
+  call.
+- **Sending**: `email__send` puts a message forward and answers `{ held: true }`.
+  Once the action has ended well, its answer has `confirm`, which the app keeps
+  from the view and shows in a window of its own: recipients, subject, text. On
+  a yes it posts `/api/projects/:id/sends/:token` (once, within ten minutes,
+  from an app's session), and the view reads what left in
+  `structuredContent.sends: [{ to, subject, sent, summary }]`. Ten a run; no
+  hidden copy, no attachment.
 - **`ask_model { prompt, material?, json?, max_tokens? }`** → `{ text, data }`.
   `material` is handed over as third parties' words. It is the household's
   model, counted in its budget; everyone whose words are in the project must
@@ -216,7 +224,8 @@ they like of. Maurice knows nothing of what is in it.
 A second database, used like `db`, that Maurice keeps for whoever runs the
 action: no other member reads it, and it is never in the copy a terminal works
 on. What comes from someone's mail or other tools belongs there, not in `db`.
-It goes with the project, or when the person leaves it.
+It goes with the project, or when the person leaves it. No copies are kept of
+it: what is erased there is erased.
 
 ### What it answers
 
@@ -262,6 +271,11 @@ maurice.onResult((data) => {
 });
 </script>
 ```
+
+Only the scripts written in `view.html` run (a nonce is put on each, and a
+library is known by its hash): an `onclick="…"` attribute does nothing, nor does
+a script that comes in a text the view shows. Use `addEventListener`, and
+`textContent` rather than `innerHTML`.
 
 `<mc-figure>`, `<mc-table>`, `<mc-document>`, `<mc-row>`, `<mc-field>`,
 `<mc-button>`, `<mc-form>`, `<mc-chart>` (bars, a line or a ring, drawn with

@@ -117,12 +117,49 @@ test("what changes something waits for a press, and is kept in the list", async 
   expect(called.length).toBe(2);
 });
 
+test("a message waits for a yes in the app's own window, and goes once, as it was shown", async () => {
+  await on("email__send", "email__search"); called = [];
+  act("Write", "email__send", `return await callTool("email__send", { to: "nora@example.org", subject: "Hello", text: "Body" });`);
+  const a = () => A.actionsOf(ADA, project()).find((x) => x.title === "Write")!;
+  const r = await A.runAction(ADA, project(), a(), {}, null, { pressed: true });
+  expect(JSON.parse(r.content[0]!.text)).toMatchObject({ held: true });
+  expect(called).toEqual([]);
+  expect(r.confirm).toMatchObject([{ to: ["nora@example.org"], cc: [], subject: "Hello", text: "Body", reply: false }]);
+  const at = `/${id}/sends/${r.confirm![0]!.token}`;
+  expect(await (await ask("POST", at, undefined, ben)).json()).not.toMatchObject({ sent: true });
+  expect(await (await ask("POST", at)).json()).toMatchObject({ sent: true });
+  expect(called).toMatchObject([["email__send", { to: ["nora@example.org"], text: "Body" }]]);
+  expect(await (await ask("POST", at)).json()).toMatchObject({ sent: false });
+  expect(called.length).toBe(1);
+  // What the window would not show is refused; and a program cannot put one forward by itself.
+  act("Hide", "email__send", `try { return await callTool("email__send", { to: "a@example.org", text: "x", bcc: "b@example.org" }); } catch (e) { return e.message; }`);
+  expect(await run("Hide", { pressed: true })).toContain("bcc");
+});
+
 test("ten messages sent in one run, and nobody else's name given", async () => {
   await on("email__send", "email__search");
-  act("Many", "email__send", `let n = 0; try { for (;;) { await callTool("email__send", {}); n++; } } catch (e) { return [n, e.message]; }`);
+  act("Many", "email__send", `let n = 0; try { for (;;) { await callTool("email__send", { to: "a@example.org", text: "x" }); n++; } } catch (e) { return [n, e.message]; }`);
   expect((await run("Many", { pressed: true }))[0]).toBe(10);
   act("Other", "email__search", `return await callTool("email__search", { member_id: "pt-ben" }).catch((e) => e.message);`);
   expect(await run("Other")).toContain("whoever runs it");
+});
+
+test("the word of a server they added is not taken, until they take it", async () => {
+  const mcp = await import("../src/services/memberTools");
+  db.run(`INSERT INTO member_tool_servers (id, member_id, slug, name, url, state, checked_at, tools) VALUES ('pt-srv', ?, 'desk', 'Desk', 'https://desk.example.org/mcp', 'ok', datetime('now'), ?)`, [ADA, JSON.stringify([{ name: "x_desk__list_things", remote: "list_things", description: "", inputSchema: {}, reads: true }])]);
+  const name = mcp.memberToolsFor(ADA)[0]!.name, fn = async () => (await T.toolsOf(ADA)).flatMap((x) => x.functions).find((f) => f.name === name)!;
+  expect(await fn()).toMatchObject({ changes: true, says: true });
+  act("Desk", name, `return await callTool("${name}", {}).catch((e) => e.message);`);
+  await on(name);
+  expect(await run("Desk")).toContain("just pressed");
+  await T.switchOn(project(), [name], [name]);
+  expect(T.believed(id)).toEqual([name]);
+  expect(await run("Desk")).not.toContain("just pressed");
+  await on(name);   // a later change of the list keeps it
+  expect(T.believed(id)).toEqual([name]);
+  db.run(`DELETE FROM member_tool_servers WHERE id = 'pt-srv'`);
+  const left = db.query(`SELECT id FROM folders WHERE parent_id = ? AND name = 'Desk'`).get(actions) as { id: string };
+  db.run(`DELETE FROM files WHERE folder_id = ?`, [left.id]); db.run(`DELETE FROM folders WHERE id = ?`, [left.id]);
 });
 
 test("a question to the model: what is given is third parties' words, it is counted, and JSON is read", async () => {
@@ -199,4 +236,12 @@ test("the page: what there is, what is on, who uses it, what is missing", async 
   P.deleteProject(id, ADA);
   expect(fs.existsSync(D.databasePath(ADA, D.ownPart(id)))).toBe(false);
   expect(T.switchedOn(id)).toEqual([]);
+});
+
+test("only the scripts a view was written with run in it", () => {
+  const page = A.viewPage(`<script>const s = "<script>";</script><script src="maurice:d3"></script><p id=a></p>`)!;
+  const nonce = /script-src 'nonce-([0-9a-f]{32})' 'sha256-[^']+'; style/.exec(page)![1];
+  expect(page).not.toContain("script-src 'unsafe-inline'");
+  expect(page).toContain(`<script nonce=${nonce}>const s = "<script nonce=${nonce}>";`);
+  expect(page).toMatch(/<script src="maurice:d3@[0-9.]+"><\/script>/);
 });

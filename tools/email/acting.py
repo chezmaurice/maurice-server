@@ -230,7 +230,7 @@ def _people(value: Any, what: str) -> list[str]:
         raise MailboxError(f"{what} is a list of addresses")
     out = [str(a).strip() for a in given]
     for a in out:
-        if not _ADDRESS.match(a):
+        if not _ADDRESS.match(a) or not a.isprintable():
             raise MailboxError(f"{what}: {a[:80]!r} is not an address alone, as name@example.org")
     return out
 
@@ -274,7 +274,8 @@ def send(
             raise MailboxError("the message to answer is no longer there; nothing was sent")
         msg["In-Reply-To"] = was["message_id"]
         msg["References"] = " ".join(f"{first.get('References') or ''} {was['message_id']}".split())
-        subject = subject or (was["subject"] if re.match(r"(?i)re\s*:", was["subject"]) else f"Re: {was['subject']}")
+        title = " ".join(was["subject"].split())
+        subject = subject or (title if re.match(r"(?i)re\s*:", title) else f"Re: {title}")
     msg["Subject"] = subject
     msg["Date"] = format_datetime(datetime.now(timezone.utc))
     msg["Message-ID"] = make_msgid(domain=account.address.rpartition("@")[2])

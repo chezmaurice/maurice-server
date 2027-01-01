@@ -95,7 +95,7 @@ test("its answer goes to the view as it is, and keeps the view it was made with"
   const r = await run(name) as any, v = r.data.view as string;
   expect(r.text).not.toContain("212345");
   expect(r.data).toMatchObject({ card: "app", title: "Show", resourceUri: `ui://${project}/show`, result: { structuredContent: { total: 212345 } } });
-  expect(v.indexOf("Content-Security-Policy")).toBeLessThan(v.indexOf("<script>"));
+  expect(v.indexOf("Content-Security-Policy")).toBeLessThan(v.indexOf("<script "));
   expect(v).toContain("default-src 'none'");
   expect(v.match(/<!doctype/gi)).toHaveLength(1);
   expect(v).toEndWith("<title>Show</title><mc-figure id=f></mc-figure>");
