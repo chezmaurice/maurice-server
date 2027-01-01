@@ -14,7 +14,7 @@ const L = await import("../src/services/terminalModel");
 const { OPENAI_STYLE_BASE_URL } = await import("../src/services/claude");
 const { addModel, getModel } = await import("../src/services/models");
 const { setConsent } = await import("../src/services/aiConsent");
-const { createSession } = await import("../src/services/auth");
+const { closeSessionsAfterPinReset, createSession } = await import("../src/services/auth");
 const { createApiToken, proxyAuth, validateApiTokenRaw } = await import("../src/middleware/auth");
 
 const app = new Hono();
@@ -38,7 +38,8 @@ const stream = (wait = 0) => new Response(new ReadableStream({ async start(c) {
 const provider = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(r) { const body = await r.json(); seen.push({ key: r.headers.get("authorization"), body }); return answer(body); } });
 const house = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => app.fetch(r) });
 
-const before = { url: OPENAI_STYLE_BASE_URL.lyceum!, household: db.query(`SELECT default_model, lyceum_api_key, terminal_budget_eur, budget_monthly_eur FROM households WHERE id = 'default'`).get() as any, had: !!getModel(MODEL) };
+const before = { url: OPENAI_STYLE_BASE_URL.lyceum!, household: db.query(`SELECT default_model, lyceum_api_key, terminal_budget_eur, budget_monthly_eur FROM households WHERE id = 'default'`).get() as any, had: !!getModel(MODEL),
+  spent: (db.query(`SELECT coalesce(sum(cost_usd), 0) AS n FROM spend_ledger`).get() as { n: number }).n };
 const ENV = ["MAURICE_TOWER", "MAURICE_PAID", "MAURICE_STORE_ACCOUNT", "MAURICE_STORE_URL", "MAURICE_PRICE_FACTOR", "MAURICE_SPEND_CAP_USD"], env = ENV.map((k) => process.env[k]);
 const wipe = () => {
   T._forget(); db.run(`DELETE FROM login_brake`); db.run(`DELETE FROM spend_ledger WHERE purpose = 'terminal'`);
@@ -108,7 +109,7 @@ test("a turn goes to the provider with the household's key, and its cost in the 
 
 test("only text goes through, and only what is known", async () => {
   await (await turn(ben, { max_tokens: 9e9, n: 8, web_search_options: {}, store: true, messages: [{ role: "user", content: [{ type: "text", text: "a", extra: 1 }], odd: 1 }] })).text();
-  expect(seen[0]!.body).toEqual({ model: MODEL, stream: true, stream_options: { include_usage: true }, max_tokens: 65_536, messages: [{ role: "user", content: [{ type: "text", text: "a" }] }] });
+  expect(seen[0]!.body).toEqual({ model: MODEL, stream: true, stream_options: { include_usage: true }, max_tokens: 32_000, messages: [{ role: "user", content: [{ type: "text", text: "a" }] }] });
   for (const bad of [{ messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "http://x" } }] }] }, { messages: [] }, { tools: [{ type: "web_search" }] }]) expect((await turn(ben, bad)).status).toBe(400);
   expect((await turn(ben, { model: "another" })).status).toBe(404);
   expect(seen).toHaveLength(1);
@@ -130,9 +131,8 @@ test("closed to a guest, without the member's consent, and until the admin opens
 
 test("closed on a free trial, whatever was set, until the host says somebody paid", async () => {
   const me = createSession(ANNA).token, set = (monthly_eur: unknown) => call("PUT", "/api/admin/terminal-budget", me, { monthly_eur });
-  Object.assign(process.env, { MAURICE_STORE_ACCOUNT: "a", MAURICE_STORE_URL: "https://h.test" });
-  expect(L.inForce()).toBe(false);
-  delete process.env.MAURICE_STORE_URL;
+  // Whichever of the host's lines reached the container, and the older ones alone.
+  for (const [k, v] of [["MAURICE_STORE_ACCOUNT", "a"], ["MAURICE_SPEND_CAP_USD", "50"], ["MAURICE_PRICE_FACTOR", "1.4"]] as const) { process.env[k] = v; expect(L.inForce()).toBe(false); delete process.env[k]; }
   process.env.MAURICE_TOWER = "1";
   expect(await code(await turn(anna))).toEqual([403, "trial"]);
   expect((await set(10)).status).toBe(409);
@@ -149,7 +149,7 @@ test("closed on a free trial, whatever was set, until the host says somebody pai
 });
 
 test("stops at its ceiling, and at the household's own budget", async () => {
-  L.setTerminalBudget(COST + 0.005);
+  L.setTerminalBudget(COST + 0.005);   // less than one more call may cost
   await (await turn(ben)).text();
   expect(await code(await turn(ben))).toEqual([402, "spent"]);
   L.setTerminalBudget(100);
@@ -158,37 +158,91 @@ test("stops at its ceiling, and at the household's own budget", async () => {
   expect(seen).toHaveLength(1);
 });
 
-test("several calls at once do not pass the ceiling together", async () => {
-  answer = () => stream(200);
-  L.setTerminalBudget(0.03);   // room for three at about a cent each
-  const all = await Promise.all(Array.from({ length: 8 }, () => turn(ben)));
-  const done = all.filter((r) => r.status === 200).length;
-  expect(done).toBeGreaterThan(0);
-  expect(done).toBeLessThan(5);
-  await Promise.all(all.map((r) => r.text()));
+/** An answer of `out` tokens, all at once. */
+const big = (out: number, wait = 0) => async () => { await Bun.sleep(wait); return new Response(`data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: out } })}\n\ndata: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream" } }); };
+const MOST = 32_000 * 1.2 / 1e6;
+
+test("calls made together do not pass a ceiling, however much each asks", async () => {
+  const ceilings = [() => L.setTerminalBudget(0.1), () => db.run(`UPDATE households SET budget_monthly_eur = 0.1 WHERE id = 'default'`), () => { process.env.MAURICE_SPEND_CAP_USD = String(0.1 + before.spent); process.env.MAURICE_PAID = "1"; }];
+  for (const set of ceilings) {
+    L.setTerminalBudget(100); set();
+    answer = big(32_000, 200);
+    const all = await Promise.all([ben, anna].flatMap((t) => Array.from({ length: 20 }, () => turn(t, { max_tokens: 65_536 }))));
+    await Promise.all(all.map((r) => r.text()));
+    expect(all.filter((r) => r.status === 200)).toHaveLength(2);   // the third might have gone past 0.10
+    expect(L.spentByTerminals()).toBeLessThanOrEqual(0.1);
+    db.run(`DELETE FROM spend_ledger WHERE purpose = 'terminal'`); db.run(`UPDATE households SET budget_monthly_eur = NULL WHERE id = 'default'`);
+  }
 });
 
-test("a call the terminal gives up is counted at its real cost, and holds nothing after", async () => {
+test("a member has six calls at once, and the place is given back", async () => {
+  L.setTerminalBudget(100); answer = big(10, 200);
+  for (let round = 0; round < 2; round++) {
+    const all = await Promise.all(Array.from({ length: 10 }, () => turn(ben)));
+    await Promise.all(all.map((r) => r.text()));
+    expect(all.map((r) => r.status).sort()).toEqual([...Array(6).fill(200), ...Array(4).fill(429)]);
+  }
+  // Refused ones too: nothing is kept by what never reached the provider.
+  for (let n = 0; n < 8; n++) expect((await turn(ben, { messages: [] })).status).toBe(400);
+});
+
+test("a call under way is in the ledger at the most it may cost, then at what it did", async () => {
+  answer = () => stream(200);
+  const r = await turn(ben, { max_tokens: 32_000 });
+  expect(L.spentByTerminals()).toBeGreaterThanOrEqual(MOST);
+  await r.text();
+  expect(L.spentByTerminals()).toBeCloseTo(COST, 6);
+});
+
+test("a call the terminal gives up is counted at its real cost", async () => {
   answer = () => stream(300);
+  const rows = () => (db.query(`SELECT count(*) AS n FROM spend_ledger WHERE purpose = 'terminal' AND abs(cost_usd - ${COST}) < 1e-6`).get() as { n: number }).n;
   const c = new AbortController(), r = await call("POST", "/api/workshop/model/chat/completions", ben, ask(), c.signal);
   await r.body!.getReader().read(); c.abort();
-  await until(() => L.spentByTerminals() > 0);
-  expect(L.spentByTerminals()).toBeCloseTo(COST, 6);
+  await until(() => rows() === 1);
   // Given up before the provider has said a word.
   answer = async () => { await Bun.sleep(300); return stream(); };
   const d = new AbortController(), p = call("POST", "/api/workshop/model/chat/completions", ben, ask(), d.signal).catch(() => null);
   await Bun.sleep(100); d.abort(); await p;
-  await until(() => L.spentByTerminals() > 1.5 * COST);
+  await until(() => rows() === 2);
   expect(L.spentByTerminals()).toBeCloseTo(2 * COST, 6);
-  L.setTerminalBudget(2 * COST + 0.011);   // only if nothing is held any more
-  answer = () => stream();
-  expect((await turn(ben)).status).toBe(200);
+});
+
+test("a provider that goes quiet is given up, and the call stays written at its most", async () => {
+  const was = L.QUIET.ms; L.QUIET.ms = 150;
+  try {
+    answer = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("data: {}\n\n")); } }), { headers: { "Content-Type": "text/event-stream" } });
+    await (await turn(ben, { max_tokens: 32_000 })).text().catch(() => "");
+    await until(() => L.spentByTerminals() > 0);
+    expect(L.spentByTerminals()).toBeGreaterThanOrEqual(MOST);
+    answer = async () => { await Bun.sleep(600); return stream(); };
+    expect((await turn(ben, { max_tokens: 32_000 })).status).toBe(502);
+    expect(L.spentByTerminals()).toBeGreaterThanOrEqual(2 * MOST);
+  } finally { L.QUIET.ms = was; }
+});
+
+test("a closed door does not read the body", async () => {
+  let read = 0; const body = async () => { read++; return ask(); };
+  expect((await L.callModel(GUS, body)).status).toBe(403);
+  L.setTerminalBudget(null);
+  expect((await L.callModel(BEN, body)).status).toBe(403);
+  expect(read).toBe(0);
+});
+
+test("a terminal goes with the member's other sessions", async () => {
+  const me = createSession(BEN).token;
+  expect((await call("POST", "/api/me/sessions/close-others", me)).status).toBe(200);
+  expect((await turn(ben)).status).toBe(401);
+  closeSessionsAfterPinReset(ANNA);
+  expect((await turn(anna)).status).toBe(401);
 });
 
 test("what the provider refuses costs nothing, and its key's troubles are not the terminal's", async () => {
-  answer = () => Response.json({ error: "too long" }, { status: 400 });
+  answer = () => Response.json({ error: { message: "too long" }, account: "acc-1" }, { status: 400 });
   const r = await turn(ben);
-  expect([r.status, await r.text()]).toEqual([400, expect.stringContaining("too long")]);
+  const said = await r.text();
+  expect([r.status, said]).toEqual([400, expect.stringContaining("too long")]);
+  expect(said).not.toContain("acc-1");
   for (const [s, want] of [[401, 502], [402, 502], [429, 429], [500, 502]] as const) {
     answer = () => new Response("household-key", { status: s });
     const e = await turn(ben);
@@ -196,8 +250,10 @@ test("what the provider refuses costs nothing, and its key's troubles are not th
     expect(await e.text()).not.toContain("household-key");
   }
   expect(L.spentByTerminals()).toBe(0);
-  // No count at all: written down rather than free.
-  answer = () => new Response("data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
-  await (await turn(ben)).text();
-  expect(L.spentByTerminals()).toBeGreaterThan(0);
+  // No count, or a count of nothing: written at its most rather than free.
+  for (const [i, last] of ["", 'data: {"usage":{}}\n\n', 'data: {"usage":{"prompt_tokens":0}}\n\n'].entries()) {
+    answer = () => new Response(`${last}data: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+    await (await turn(ben, { max_tokens: 32_000 })).text();
+    expect(L.spentByTerminals()).toBeGreaterThanOrEqual((i + 1) * MOST);
+  }
 });

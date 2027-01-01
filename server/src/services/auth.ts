@@ -396,8 +396,13 @@ export function closeOwnSession(userId: string, id: string): boolean {
   return res.changes > 0;
 }
 
-/** Close every session of the member but the one asking. Returns how many. */
+/** The terminals a member let in (services/terminals.ts) go with their other
+ *  sessions: whoever is put out does not keep a way in. */
+const endTerminals = (userId: string) => db.run(`DELETE FROM api_tokens WHERE user_id = ? AND scope = 'projects'`, [userId]);
+
+/** Close every session of the member but the one asking, and their terminals. Returns how many sessions. */
 export function closeOtherSessions(userId: string, currentToken: string): number {
+  endTerminals(userId);
   const n = db.run(`DELETE FROM sessions WHERE user_id = ? AND id != ?`, [userId, sessionKey(currentToken)]).changes;
   if (n) sessionsEnded();
   return n;
@@ -413,12 +418,14 @@ export function closeOtherSessions(userId: string, currentToken: string): number
 export function closeSessionsAfterPinReset(userId: string, keepToken?: string | null): number {
   const own = keepToken ? db.query(`SELECT 1 FROM sessions WHERE id = ? AND user_id = ?`).get(sessionKey(keepToken), userId) : null;
   if (own) return closeOtherSessions(userId, keepToken!);
+  endTerminals(userId);
   const n = db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]).changes;
   if (n) sessionsEnded();
   return n;
 }
 
 export function revokeAllUserSessions(userId: string): void {
+  endTerminals(userId);
   db.run(`DELETE FROM sessions WHERE user_id = ?`, [userId]);
   sessionsEnded();
 }

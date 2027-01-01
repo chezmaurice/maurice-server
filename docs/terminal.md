@@ -21,7 +21,8 @@ a terminal finds here is the household's model, lent within a ceiling.
 `GET /api/me/terminals` and `DELETE /api/me/terminals/:id` show and end them. A
 token has the scope `projects`: it opens `/api/workshop` and is refused
 everywhere else, and no other credential opens `/api/workshop`. Ninety days
-without use end it.
+without use end it, and so do closing one's other sessions, a PIN reset and a
+change of password.
 
 ## The household's model
 
@@ -43,16 +44,19 @@ What bounds it:
   is closed. It is a part of the household's budget, never more: every cap of
   `services/budget.ts` applies too.
 - **No free trial** (409 `trial`). The tower writes `MAURICE_PAID=1` in a
-  household's env file once somebody subscribed; a hosted household without it
-  is on trial.
+  household's env file once somebody subscribed; a household with any line of a
+  host's and not that one is on trial, those made by hand included.
 - **No guest** (403 `guest`): they have their own household's budget.
 - The member's consent to the provider, as for a conversation.
 
-Each call is a line of `spend_ledger`, purpose `terminal`, at what the provider
-counted. Calls under way are held against the ceiling. When the terminal hangs
-up, the answer is heard out for a minute so that its cost is the real one; a
-call the provider never counted is written at an estimate. Nothing of what was
-said is kept or logged.
+Each call is a line of `spend_ledger`, purpose `terminal`. It is written before
+the call at the most it may cost, with the output it asks for (32 000 tokens at
+most), and put right at what the provider counted: every ceiling sees the calls
+under way, and one that is never counted, or that a restart cuts, stays at its
+most. A member has six calls at once (429 `busy`). When the terminal hangs up,
+the answer is heard out for a minute so that its cost is the real one; a
+provider silent for three minutes is given up. Nothing of what was said is kept
+or logged.
 
 ## Gaps
 

@@ -15,6 +15,6 @@ model.get("/", (c) => {
     models: no ? [] : terminalModels(me).map((m) => ({ id: m.id, name: m.name, provider: providerInfo(m.provider).name, context: m.ctx * 1000 })),
   });
 });
-model.post("/chat/completions", async (c) => callModel(c.get("userId"), await c.req.json().catch(() => null), c.req.raw.signal));
+model.post("/chat/completions", async (c) => callModel(c.get("userId"), () => c.req.json().catch(() => null), c.req.raw.signal));
 
 export default model;

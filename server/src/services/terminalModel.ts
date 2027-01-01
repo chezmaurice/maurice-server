@@ -21,15 +21,17 @@ import { allowedModelIds, everyonesModel } from "./modelAccess";
 import { configuredProviders, getModel, type Model } from "./models";
 import { PROMPT_CACHE_KEY_PROVIDERS } from "./openaiChat";
 import { newUsage, priceFor, priceUsage } from "./pricing";
-import { storeConfig } from "./store";
 import { getUser } from "./users";
 
 // ── What it may spend ───────────────────────────────────────────────────────
 
-/** A household its host made (MAURICE_TOWER, or the store line the host writes)
- *  is on a free trial until the host says somebody subscribed. Unsaid, it is a
- *  trial: the host's key is not lent by mistake. */
-export const inForce = (): boolean => (process.env.MAURICE_TOWER?.trim() !== "1" && !storeConfig()) || process.env.MAURICE_PAID?.trim() === "1";
+/** Anything a host writes for a household it pays the thinking of. Several,
+ *  since a container may have been made before one of them was passed to it. */
+const HOSTED = ["MAURICE_TOWER", "MAURICE_STORE_ACCOUNT", "MAURICE_SPEND_CAP_USD", "MAURICE_PRICE_FACTOR"];
+/** A hosted household is on a free trial until its host says somebody
+ *  subscribed (MAURICE_PAID). Unsaid, it is a trial: the host's key is not lent
+ *  by mistake. */
+export const inForce = (): boolean => process.env.MAURICE_PAID?.trim() === "1" || !HOSTED.some((k) => process.env[k]?.trim());
 
 /** Euros a month at the provider's price, or null: not opened. */
 export function terminalBudget(): number | null {
@@ -40,9 +42,9 @@ export const setTerminalBudget = (eur: number | null): void => void db.run(`UPDA
 export const spentByTerminals = (): number =>
   (db.query(`SELECT sum(cost_usd) AS n FROM spend_ledger WHERE purpose = 'terminal' AND at >= datetime('now', 'start of month')`).get() as { n: number | null }).n ?? 0;
 
-/** What the calls under way may still cost: counted before they are made, so
- *  that several at once do not walk past the ceiling together. */
-let held = 0;
+/** Calls under way, by member. Each may ask much, and is held in memory. */
+const AT_ONCE = 6;
+const under = new Map<string, number>();
 
 export type Refusal = { code: "guest" | "trial" | "off" | "spent" | "budget" | "consent" | "no_model"; message: string };
 
@@ -64,8 +66,8 @@ export function refusal(member: string, model?: Model, pending = 0): Refusal | n
   const m = model ?? terminalModels(member)[0];
   if (!m) return { code: "no_model", message: "This household has no model a terminal can use." };
   if (!aiAllowed(member, m.provider)) return { code: "consent", message: t(userLocale(member), "chat.ai_consent_required", providerInfo(m.provider).name) };
-  if (!(spentByTerminals() + held + pending < ceiling)) return no("spent");
-  const v = verdict(m.provider, m.id, held + pending, member);
+  if (!(spentByTerminals() + pending < ceiling)) return no("spent");
+  const v = verdict(m.provider, m.id, pending, member);
   return v.ok ? null : { code: "budget", message: v.reason ?? "" };
 }
 
@@ -78,7 +80,9 @@ const PASSED = ["tools", "tool_choice", "parallel_tool_calls", "temperature", "t
 const SAID = ["role", "content", "name", "tool_calls", "tool_call_id", "reasoning_content", "reasoning"];
 /** What Mistral answers 422 to. */
 const NOT_MISTRAL = ["seed", "reasoning", "reasoning_content"];
-const MOST_OUT = 65_536, DRAIN_MS = 60_000;
+const MOST_OUT = 32_000, DRAIN_MS = 60_000;
+/** Nothing heard from the provider for that long: it is given up. */
+export const QUIET = { ms: 180_000 };
 
 const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k]]));
 const isText = (c: unknown) => c == null || typeof c === "string" || (Array.isArray(c) && c.every((x) => x?.type === "text" && typeof x.text === "string"));
@@ -106,42 +110,68 @@ function costOf(m: Model, u: any): ReturnType<typeof priceUsage> {
 
 const say = (status: number, code: string, message: string) => Response.json({ error: { message, code, type: "maurice" } }, { status });
 
-/** `gone`: the terminal hung up, which a stream not yet begun is never told otherwise. */
-export async function callModel(member: string, asked: any, gone?: AbortSignal): Promise<Response> {
+/** One call. `read` gives its body, asked for only once the door is open;
+ *  `gone`: the terminal hung up, which a stream not yet begun is never told otherwise. */
+export async function callModel(member: string, read: () => Promise<any>, gone?: AbortSignal): Promise<Response> {
+  const shut = refusal(member);
+  if (shut) return refused(shut);
+  const now = under.get(member) ?? 0;
+  if (now >= AT_ONCE) return say(429, "busy", "Too many calls at once");
+  under.set(member, now + 1);
+  let over = false;
+  const end = () => { if (over) return; over = true; const n = under.get(member)! - 1; if (n) under.set(member, n); else under.delete(member); };
+  let r: Response | undefined;
+  // `end` is called by the answer itself when it is a stream.
+  try { r = await oneCall(member, await read(), end, gone); return r; }
+  finally { if (!r || r.headers.get("Content-Type") !== "text/event-stream") end(); }
+}
+
+const refused = (x: Refusal) => say(x.code === "spent" || x.code === "budget" ? 402 : 403, x.code, x.message);
+
+async function oneCall(member: string, asked: any, end: () => void, gone?: AbortSignal): Promise<Response> {
   const m = terminalModels(member).find((x) => x.id === asked?.model);
-  const shut = refusal(member, m);
-  if (shut) return say(shut.code === "spent" || shut.code === "budget" ? 402 : 403, shut.code, shut.message);
   if (!m) return say(404, "no_model", "This household does not offer that model");
   const c = cleaned(asked, m);
   if ("error" in c) return say(400, "refused", c.error);
   const sent = JSON.stringify(c.body);
-  // Rather too much than too little: a call whose count never comes is written down at this.
-  const guess = costOf(m, { prompt_tokens: Math.ceil(Buffer.byteLength(sent) / 3), completion_tokens: 8_000 });
-  const stop = refusal(member, m, guess.cost!);
-  if (stop) return say(402, stop.code, stop.message);
 
-  held += guess.cost!;
+  // The most it may cost is written in the ledger before the call, and put
+  // right after it. So every ceiling sees the calls under way, and one cut
+  // short, by a restart or a provider that never counts, is not free.
+  const most = costOf(m, { prompt_tokens: Math.ceil(Buffer.byteLength(sent) / 2), completion_tokens: c.body.max_tokens ?? c.body.max_completion_tokens });
+  const stop = refusal(member, m, most.cost!);
+  if (stop) return refused(stop);
+  const line = hold(most, member);
   let settled = false;
   /** Once per call. `u`: what the provider counted; null: it said nothing; false: it did no work. */
   const settle = (u: any) => {
     if (settled) return;
-    settled = true; held = Math.max(0, held - guess.cost!);
-    if (u !== false) recordSpend(u ? costOf(m, u) : guess, member, null, "terminal");
+    settled = true; clearTimeout(quiet); end();
+    if (u && !(u.prompt_tokens > 0)) u = null;   // a count of nothing is no count
+    if (u !== null) putRight(line, u === false ? 0 : costOf(m, u).cost!);
   };
-  const config = getHouseholdConfig(), ctrl = new AbortController();
+
+  const config = getHouseholdConfig(), ctrl = new AbortController(), name = providerInfo(m.provider).name;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => { clearTimeout(quiet); if (!settled) quiet = setTimeout(() => ctrl.abort(), QUIET.ms); };
+  heard();
   let r: Response;
   try {
     r = await fetch(`${openaiStyleBaseUrl(m.provider, config)}/chat/completions`, { method: "POST", body: sent, signal: ctrl.signal, redirect: "error",
       headers: { Authorization: `Bearer ${openaiStyleKey(m.provider, config)}`, "Content-Type": "application/json" } });
-  } catch { settle(false); return say(502, "provider", `${providerInfo(m.provider).name} did not answer`); }
+  } catch {
+    // Silent for too long, it may have worked all the same; not reached, it has not.
+    settle(ctrl.signal.aborted ? null : false);
+    return say(502, "provider", `${name} did not answer`);
+  }
   if (!r.ok) {
+    const said = await r.text().catch(() => "");
     settle(false);
-    const said = (await r.text().catch(() => "")).slice(0, 2_000);
     // What is wrong with the request is the terminal's to know (a conversation
     // too long); what is wrong with the key is not, and a 401 would read as its own.
-    if (r.status === 400 || r.status === 413 || r.status === 422) return say(400, "provider", said);
+    if (r.status === 400 || r.status === 413 || r.status === 422) return say(400, "provider", reasonIn(said) ?? `${name} refused the request`);
     console.error(`[terminal-model] ${m.provider} answered ${r.status}`);
-    return say(r.status === 429 ? 429 : 502, "provider", `${providerInfo(m.provider).name} answered ${r.status}`);
+    return say(r.status === 429 ? 429 : 502, "provider", `${name} answered ${r.status}`);
   }
   if (!c.body.stream) {
     try { const d = (await r.json()) as any; settle(d?.usage ?? null); return Response.json(d); }
@@ -150,8 +180,8 @@ export async function callModel(member: string, asked: any, gone?: AbortSignal):
 
   const up = r.body!.getReader(), dec = new TextDecoder();
   let rest = "", usage: any = null;
-  const read = (line: string) => { if (line.startsWith("data:") && line.includes('"usage"')) try { usage = JSON.parse(line.slice(5)).usage ?? usage; } catch {} };
-  const take = (v: Uint8Array) => { rest += dec.decode(v, { stream: true }); const lines = rest.split("\n"); rest = lines.pop()!; lines.forEach(read); };
+  const readLine = (line: string) => { if (line.startsWith("data:") && line.includes('"usage"')) try { usage = JSON.parse(line.slice(5)).usage ?? usage; } catch {} };
+  const take = (v: Uint8Array) => { heard(); rest += dec.decode(v, { stream: true }); const lines = rest.split("\n"); rest = lines.pop()!; lines.forEach(readLine); };
   // The terminal let go: the count comes at the very end, so the answer is
   // heard out for a minute, and its cost is the real one.
   let left = false;
@@ -159,7 +189,7 @@ export async function callModel(member: string, asked: any, gone?: AbortSignal):
     if (left || settled) return;
     left = true;
     const late = setTimeout(() => ctrl.abort(), DRAIN_MS);
-    try { for (;;) { const { done, value } = await up.read(); if (done) { read(rest); break; } take(value); } } catch {}
+    try { for (;;) { const { done, value } = await up.read(); if (done) { readLine(rest); break; } take(value); } } catch {}
     clearTimeout(late); settle(usage);
   };
   gone?.addEventListener("abort", () => void hearOut());
@@ -170,10 +200,22 @@ export async function callModel(member: string, asked: any, gone?: AbortSignal):
         const { done, value } = await up.read();
         if (!done) take(value);
         if (left) return;
-        if (done) { read(rest); settle(usage); return out.close(); }
+        if (done) { readLine(rest); settle(usage); return out.close(); }
         out.enqueue(value);
       } catch (e) { settle(usage); out.error(e); }
     },
     cancel: hearOut,
   }), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 }
+
+/** The provider's own sentence, and nothing else of what it answered. */
+function reasonIn(said: string): string | null {
+  try { const d = JSON.parse(said), e = d?.error?.message ?? d?.message ?? d?.error; return typeof e === "string" && e ? e.slice(0, 500) : null; } catch { return null; }
+}
+
+/** The line of a call under way, at the most it may cost; then at what it did. */
+function hold(most: ReturnType<typeof priceUsage>, member: string): number {
+  recordSpend(most, member, null, "terminal");
+  return (db.query(`SELECT last_insert_rowid() AS id`).get() as { id: number }).id;
+}
+const putRight = (line: number, eur: number): void => void (eur > 0 ? db.run(`UPDATE spend_ledger SET cost_usd = ? WHERE id = ?`, [eur, line]) : db.run(`DELETE FROM spend_ledger WHERE id = ?`, [line]));
