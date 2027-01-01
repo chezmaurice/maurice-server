@@ -40,7 +40,7 @@ const house = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => app.fetc
 
 const before = { url: OPENAI_STYLE_BASE_URL.lyceum!, household: db.query(`SELECT default_model, lyceum_api_key, terminal_budget_eur, budget_monthly_eur FROM households WHERE id = 'default'`).get() as any, had: !!getModel(MODEL),
   spent: (db.query(`SELECT coalesce(sum(cost_usd), 0) AS n FROM spend_ledger`).get() as { n: number }).n };
-const ENV = ["MAURICE_TOWER", "MAURICE_PAID", "MAURICE_STORE_ACCOUNT", "MAURICE_STORE_URL", "MAURICE_PRICE_FACTOR", "MAURICE_SPEND_CAP_USD", "MAURICE_METADATA_RELAY_TOKEN"], env = ENV.map((k) => process.env[k]);
+const ENV = ["MAURICE_HOSTED", "MAURICE_TOWER", "MAURICE_PAID", "MAURICE_STORE_ACCOUNT", "MAURICE_STORE_URL", "MAURICE_PRICE_FACTOR", "MAURICE_SPEND_CAP_USD", "MAURICE_METADATA_RELAY_TOKEN"], env = ENV.map((k) => process.env[k]);
 const wipe = () => {
   T._forget(); db.run(`DELETE FROM login_brake`); db.run(`DELETE FROM spend_ledger WHERE purpose = 'terminal'`);
   for (const u of ALL) db.run(`DELETE FROM users WHERE id = ?`, [u]);
@@ -132,7 +132,7 @@ test("closed to a guest, without the member's consent, and until the admin opens
 test("closed on a free trial, whatever was set, until the host says somebody paid", async () => {
   const me = createSession(ANNA).token, set = (monthly_eur: unknown) => call("PUT", "/api/admin/terminal-budget", me, { monthly_eur });
   // Whichever of the host's lines reached the container, and the older ones alone.
-  for (const [k, v] of [["MAURICE_STORE_ACCOUNT", "a"], ["MAURICE_SPEND_CAP_USD", "50"], ["MAURICE_PRICE_FACTOR", "1.4"]] as const) { process.env[k] = v; expect(L.inForce()).toBe(false); delete process.env[k]; }
+  for (const [k, v] of [["MAURICE_HOSTED", "1"], ["MAURICE_STORE_ACCOUNT", "a"], ["MAURICE_SPEND_CAP_USD", "50"], ["MAURICE_PRICE_FACTOR", "1.4"]] as const) { process.env[k] = v; expect(L.inForce()).toBe(false); delete process.env[k]; }
   process.env.MAURICE_TOWER = "1";
   expect(await code(await turn(anna))).toEqual([403, "trial"]);
   expect((await set(10)).status).toBe(409);

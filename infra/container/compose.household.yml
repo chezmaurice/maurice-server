@@ -126,6 +126,9 @@ services:
       # Made by the tower, and whether somebody has subscribed: its budget is
       # not lent to a terminal before that (services/terminalModel.ts).
       MAURICE_TOWER: ${MAURICE_TOWER:-}
+      # Said here and not in the household's env file, so that none is without
+      # it, those made by hand included: its host pays, until MAURICE_PAID=1.
+      MAURICE_HOSTED: "1"
       MAURICE_PAID: ${MAURICE_PAID:-}
       # Web search (services/webSearch.ts): without a key the web_search tool
       # is not offered and Maurice says he has no internet. Staan (EU) is the

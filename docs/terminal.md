@@ -45,7 +45,8 @@ What bounds it:
   `services/budget.ts` applies too.
 - **No free trial** (409 `trial`). The tower writes `MAURICE_PAID=1` in a
   household's env file once somebody subscribed; a household with any line of a
-  host's and not that one is on trial, those made by hand included.
+  host's and not that one is on trial. `compose.household.yml` says
+  `MAURICE_HOSTED=1` for all of them, those made by hand included.
 - **No guest** (403 `guest`): they have their own household's budget.
 - The member's consent to the provider, as for a conversation.
 

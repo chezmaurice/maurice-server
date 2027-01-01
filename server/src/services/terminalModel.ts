@@ -28,7 +28,7 @@ import { getUser } from "./users";
 
 /** Anything a host writes for a household it pays the thinking of. Several,
  *  since a container may have been made before one of them was passed to it. */
-const HOSTED = ["MAURICE_TOWER", "MAURICE_STORE_ACCOUNT", "MAURICE_SPEND_CAP_USD", "MAURICE_PRICE_FACTOR"];
+const HOSTED = ["MAURICE_HOSTED", "MAURICE_TOWER", "MAURICE_STORE_ACCOUNT", "MAURICE_SPEND_CAP_USD", "MAURICE_PRICE_FACTOR"];
 /** A hosted household is on a free trial until its host says somebody
  *  subscribed (MAURICE_PAID). Unsaid, it is a trial: the host's key is not lent
  *  by mistake. */
