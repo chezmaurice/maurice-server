@@ -370,6 +370,12 @@ export function invalidateNotes(memberId?: string): void {
 
 /** Read a note's title + body (frontmatter stripped) for context resolution. */
 export function readNoteBody(memberId: string, slug: string): { title: string; body: string } | null {
+  const n = readNote(memberId, slug);
+  return n && { title: n.title, body: n.body };
+}
+
+/** The same with its front matter, as it is written; "" when it has none. */
+export function readNote(memberId: string, slug: string): { title: string; front: string; body: string } | null {
   const note = scanNotes(memberId).get(slug);
   const garden = gardenOf(memberId);
   if (!note || !garden) return null;
@@ -379,7 +385,7 @@ export function readNoteBody(memberId: string, slug: string): { title: string; b
     if (fs.existsSync(p)) {
       const raw = fs.readFileSync(p, "utf8");
       const m = raw.match(FRONT_MATTER);
-      return { title: note.title, body: (m ? m[2] ?? "" : raw).trim() };
+      return { title: note.title, front: m?.[1] ?? "", body: (m ? m[2] ?? "" : raw).trim() };
     }
   }
   return null;

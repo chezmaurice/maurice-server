@@ -32,7 +32,9 @@ export interface BookFocus { chapter?: string; highlight?: number }
 export interface FicheFocus { article_highlight?: number }
 
 export type ComposerItem =
-  | { type: "note"; id: string; recurse?: boolean; include_archived?: boolean; exclude?: string[] }
+  // `actions_only`: a source of a project its actions may read, and that no
+  // conversation of it carries (services/projects.ts).
+  | { type: "note"; id: string; recurse?: boolean; include_archived?: boolean; exclude?: string[]; actions_only?: boolean }
   | { type: "book"; id: number; representation?: "summary" | "full"; scope?: BookScope; focus?: BookFocus }
   | { type: "fiche"; id: string; include_fragments?: boolean; focus?: FicheFocus }
   // A conversation past SUMMARY_THRESHOLD is loaded as a summary unless
@@ -41,7 +43,7 @@ export type ComposerItem =
   | { type: "file"; id: string }
   | { type: "folder"; id: string; recurse?: boolean; exclude?: string[] }
   /** every text of the member's of one type, `id` being that type */
-  | { type: "notetype"; id: string; exclude?: string[] };
+  | { type: "notetype"; id: string; exclude?: string[]; actions_only?: boolean };
 
 export interface ItemValidationError {
   index: number;
@@ -54,6 +56,8 @@ export function validateItems(items: any[]): ItemValidationError[] {
   const errs: ItemValidationError[] = [];
   items.forEach((it, index) => {
     if (!it || typeof it !== "object") return errs.push({ index, message: "not an object" });
+    if ("actions_only" in it && (typeof it.actions_only !== "boolean" || (it.type !== "note" && it.type !== "notetype")))
+      errs.push({ index, message: "actions_only is true or false, on notes and types of note" });
     if (it.type === "conversation") {
       if ("recurse" in it || "scope" in it || "exclude" in it)
         errs.push({ index, message: "conversation items take no recurse/scope/exclude" });
@@ -328,6 +332,7 @@ export function weighItems(memberId: string, items: any[]): {
     }
     return { type: it.type, id: it.id, title: String(it.id), weight: 0, missing: true };
   });
-  const total = out.reduce((s, i) => s + (i.weight || 0), 0);
+  // What a project keeps to its actions is loaded in no conversation.
+  const total = out.reduce((s, i, n) => s + (items[n].actions_only === true ? 0 : i.weight || 0), 0);
   return { items: out, total, budget: CTX_BUDGET, over: total > CTX_BUDGET, tier: tierFor(total) };
 }

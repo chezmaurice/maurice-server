@@ -116,6 +116,8 @@ const seenRows = (memberId: string) => db.query(`${seenBy()} AND ?1 IS NULL`).al
 const oneLine = (s: string) => defangMarkers(s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ")).trim().slice(0, 120);
 
 const bringsNotes = (it: SpecItem) => it.type === "note" || it.type === "notetype";
+/** Kept from Maurice in its conversations, and read by its actions alone. */
+const forActions = (it: SpecItem) => it.actions_only === true;
 const notesIn = (items: SpecItem[]) => [...new Set(items.filter(bringsNotes)
   .flatMap((it) => [...(it.snapshot?.slugs ?? []), ...(it.snapshot?.held ?? []).map((n) => n.id)]))];
 
@@ -138,7 +140,7 @@ function toProject(row: ProjectRow, memberId: string): Project {
   ).get(row.id, memberId) as { n: number; last: string | null };
   return {
     id: row.id, owner, mine, people, name: oneLine(mine ? row.name : nameFor(row.id, memberId) ?? row.name) || "?", goal, instructions, state: row.state,
-    context: items, notes: mine ? notesIn(items) : null, weight: budgetOf(items).total,
+    context: items, notes: mine ? notesIn(items) : null, weight: budgetOf(items.filter((it) => !forActions(it))).total,
     // Where it is among its owner's folders, and on their disk, is theirs to know.
     folder: mine || !folder ? folder : { ...folder, path: [], place: null, shared_with: [owner.name, ...people.filter((x) => x.id !== memberId).map((x) => x.name)] },
     actions_everywhere: row.actions_everywhere === 1,
@@ -192,7 +194,9 @@ export function updateProject(id: string, memberId: string, input: ProjectInput)
   if (!row) return null;
   let contextJson = row.context_json;
   if (input.context !== undefined) {
-    const frozen = freezeItems(memberId, input.context);
+    // An app that does not know of it sends a source back without a word of it: it stays kept to the actions.
+    const kept = new Set(parseSpec(row.context_json).items.filter(forActions).map((it) => `${it.type} ${it.id}`));
+    const frozen = freezeItems(memberId, input.context.map((it) => it && typeof it === "object" && !("actions_only" in it) && kept.has(`${it.type} ${it.id}`) ? { ...it, actions_only: true } : it));
     if ("errors" in frozen) return frozen;
     contextJson = JSON.stringify(frozen.spec);
   }
@@ -304,7 +308,8 @@ export function proposeProject(memberId: string, input: { name: string; goal?: s
 
 // ── For generation ──────────────────────────────────────────────
 
-/** The project this member's turn is in, or null — always null in a room. */
+/** The project this member's turn is in, or null — always null in a room.
+ *  Without the sources kept to its actions, which are read apart (notesForActions). */
 export function projectForTurn(memberId: string, conversationId: string): Project | null {
   if (countParticipants(conversationId) !== 1) return null;
   const row = db.query(
@@ -313,7 +318,17 @@ export function projectForTurn(memberId: string, conversationId: string): Projec
   if (!row) return null;
   // A note linked a moment ago is in the very next answer.
   if (row.member_id === memberId && parseSpec(row.context_json).items.some((it) => it.type === "note")) invalidateNotes(memberId);
-  return toProject(row, memberId);
+  const p = toProject(row, memberId);
+  return { ...p, context: p.context.filter((it) => !forActions(it)) };
+}
+
+/** The notes its owner chose among its sources, as its actions may read them:
+ *  those too long to load in a conversation too. By slug. */
+export function notesForActions(id: string, ownerId: string): string[] {
+  const row = getRow(id, ownerId);
+  if (!row) return [];
+  invalidateNotes(ownerId); // one changed a moment ago is read as it is
+  return notesIn(followLinks(ownerId, parseSpec(row.context_json).items));
 }
 
 /** The member's other projects whose actions are not kept to their own conversations, the oldest first. */

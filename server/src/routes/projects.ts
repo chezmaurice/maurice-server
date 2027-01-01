@@ -48,7 +48,7 @@ function problem(body: ProjectInput): string | null {
 projects.get("/", (c) => c.json(listProjects(c.get("userId"))));
 
 // What others ask them into, and what they answer (services/projectMembers.ts).
-const shown = (a: Action) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, files: [...a.sources].map(([name, text]) => ({ name, text })) });
+const shown = (a: Action) => ({ id: a.id, name: a.title, description: a.description, hash: a.hash, approved: a.approved, notes: a.notes, files: [...a.sources].map(([name, text]) => ({ name, text })) });
 /** What a version brings, for whoever is to say yes to it. */
 const news = (projectId: string, memberId: string) => { const n = newsFor(projectId, memberId, build); return n && { ...n, actions: n.actions.map(shown) }; };
 projects.get("/invitations", (c) => c.json({ invitations: invitations(c.get("userId")).map((i) => ({ ...i, version: news(i.id, c.get("userId")) })) }));

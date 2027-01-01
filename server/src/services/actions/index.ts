@@ -32,7 +32,8 @@ import { visibleTo } from "../fileTools";
 import { readingOf } from "../documents/reading";
 import type { McpTool } from "../mcpClient";
 import { countParticipants } from "../conversations";
-import { getProject, projectForTurn, projectsEverywhere, type Project } from "../projects";
+import { getNote, readNote } from "../composer/notes";
+import { getProject, notesForActions, projectForTurn, projectsEverywhere, type Project } from "../projects";
 import { aiAllowed } from "../aiConsent";
 import { isShared, noteChange, notAgreed } from "../projectMembers";
 import { developingUntil, latest, pending, publish, waits } from "../projectVersions";
@@ -62,6 +63,9 @@ export interface Action { slug: string; title: string; description: string;
   viewOnly: boolean;
   /** Its title among the project's screens, when it is one. */
   screen: string | null;
+  /** What it reads of the notes among the project's sources: fields of their
+   *  front matter, and `body` for the text. None when it does not say. */
+  notes: string[];
   /** The hour its author suggests for it to run by itself (schedules.ts). */
   schedule: string | null;
 }
@@ -105,7 +109,7 @@ export function build(id: string, folder: string, sources: Map<string, string>):
   const h = head(words), title = (h.name || folder).slice(0, 80), slug = slugOf(title);
   if (!slug || !h.description) return null;
   const hash = createHash("sha256").update(JSON.stringify([...sources])).digest("hex");
-  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null, schedule: h.schedule || null };
+  return { id, folder, slug, title, description: h.description.slice(0, 1_000), sources, hash, approved: "new", viewOnly: h.visibility === "app", screen: h.screen && viewPage(sources.get("view.html") ?? "") ? h.screen.slice(0, 40) : null, notes: [...new Set((h.notes ?? "").split(",").map((x) => x.trim()).filter((x) => /^[\w-]{1,60}$/.test(x)))].slice(0, 40), schedule: h.schedule || null };
 }
 
 /** The actions its folder holds now, to its owner alone, published so or not;
@@ -260,8 +264,23 @@ const weighs = (folderId: string) => (db.query(
   `SELECT COALESCE((SELECT SUM(size_bytes) FROM files WHERE folder_id = ?1 AND missing_at IS NULL), 0)
         + COALESCE((SELECT SUM(v.size_bytes) FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.folder_id = ?1), 0) AS n`).get(folderId) as { n: number }).n;
 
-/** The project tools, for one call of an action. */
-export function projectTools(memberId: string, project: Project, provider: string | null, trial = false): (name: string, args: any) => unknown {
+/** What a note's front matter says, its fields as plain values. Null when it
+ *  cannot be read, or when its aliases unfold into more than a note may hold. */
+function fieldsOf(front: string): Record<string, unknown> | null {
+  let n = 0;
+  const plain = (v: unknown, deep = 0): unknown => {
+    if (++n > 2_000 || deep > 8) throw new Error("too much");
+    return Array.isArray(v) ? v.map((x) => plain(x, deep + 1))
+      : v instanceof Date ? v.toISOString()
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x, deep + 1)])) : v;
+  };
+  if (front.length > 100_000) return null;
+  try { const v = front.trim() ? plain(Bun.YAML.parse(front)) : {}; return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null; } catch { return null; }
+}
+
+/** The project tools, for one call of an action; `reads` is what it said it
+ *  reads of the notes. */
+export function projectTools(memberId: string, project: Project, provider: string | null, trial = false, reads: string[] = []): (name: string, args: any) => unknown {
   const { items } = visibleTo(memberId, provider), all = under(items, project.folder!.id);
   const actions = actionsFolder(items, project.folder!.id), closed = closedFolders(memberId);
   const apart = actions ? under(items, actions.id) : new Map();
@@ -306,7 +325,22 @@ export function projectTools(memberId: string, project: Project, provider: strin
       if (!replaceContent(memberId, id, bytes).ok) throw new Error("the file could not be written");
       return { id, name: clean };
     }
-    throw new Error(`no tool named ${name}; there are project_files, project_read and project_write`);
+    if (name === "project_notes") {
+      if (!reads.length) throw new Error("ACTION.md must say what it reads of the notes, at its head: `notes: title, status, body`");
+      // They are of the owner's garden, and never shared with the project.
+      if (!project.mine) return { notes: [], withheld: true };
+      return { notes: notesForActions(project.id, memberId).slice(0, IDS).flatMap((id): unknown[] => {
+        const meta = getNote(memberId, id), note = meta && readNote(memberId, id);
+        if (!meta || !note) return [];
+        const is = { id, title: note.title, type: meta.type ?? "", modified: meta.updatedAt }, all = fieldsOf(note.front);
+        const fields = Object.fromEntries(Object.entries(all ?? {}).filter(([k]) => k !== "body" && reads.includes(k)));
+        const body = reads.includes("body") ? { body: note.body } : {};
+        left -= JSON.stringify(fields).length + (body.body?.length ?? 0);
+        if (left < 0) return [{ ...is, fields: {}, error: "too much was read in one call" }];
+        return [{ ...is, fields, ...body, ...(all ? {} : { error: "its front matter cannot be read" }) }];
+      }) };
+    }
+    throw new Error(`no tool named ${name}; there are project_files, project_read, project_notes and project_write`);
   };
 }
 
@@ -362,7 +396,7 @@ export function runAction(memberId: string, project: Project, action: Action, in
     const modules = Object.fromEntries([...action.sources].filter(([file]) => file.endsWith(".js")));
     // One database for all of its people, kept where its owner's are.
     const owner = project.owner.id, trial = !!action.trial, at = trial ? trialDatabase(owner, project.id) : databasePath(owner, project.id);
-    const to = incomingDatabase(owner, project.id), tools = projectTools(memberId, project, provider, trial);
+    const to = incomingDatabase(owner, project.id), tools = projectTools(memberId, project, provider, trial, action.notes);
     // A try that is over leaves nothing, the notes of others in it least of all.
     if (!trial) dropTrial(owner, project.id);
     let wrote = false;

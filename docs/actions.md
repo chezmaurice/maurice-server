@@ -29,7 +29,7 @@ tool of Maurice's publishes, accepts or puts anything in `Actions`.
 - `POST /api/projects/:id/version { hash, note }` publishes what was shown
   (409 when it changed since). `note` is the owner's word to the others.
 - `GET /api/projects/:id/actions` → `{ actions: [{ id, name, description, hash,
-  approved: "yes" | "changed" | "new", files: [{ name, text }] }] }`.
+  approved: "yes" | "changed" | "new", notes: [field], files: [{ name, text }] }] }`.
 
 ## While you make them
 
@@ -94,7 +94,8 @@ to the model's provider, which reads what the actions answer.
 ## ACTION.md
 
 Between two `---` lines at the head, `name:` and `description:`, `screen:` for a screen and
-`schedule:` for an hour (both below). The
+`schedule:` for an hour (both below), `notes:` for what it reads of the
+owner's notes (`project_notes`). The
 description is what Maurice reads to know when to use it: say what it answers
 and how people ask for it. The rest is for people. A folder without these, or
 without `action.js`, is not an action yet. `visibility: app` keeps it for the
@@ -127,6 +128,17 @@ export default async function ({ input, db, callTool, today, locale, member, sch
   it is on (docs/files.md).
 - `project_read { ids }` → `{ files: [{ id, text } | { id, error }] }`. The
   content of a CSV, XML or other text file; the text read from a PDF or a scan.
+- `project_notes` → `{ notes: [{ id, title, type, modified, fields, body? }] }`.
+  The notes its owner put among the project's sources, one by one or by their
+  type, as they are in the garden at that moment, a thousand at most; never the
+  rest of the garden. It gives only what `ACTION.md` names at its head:
+  `notes: status, next_action, body`, where `body` is the text and every other
+  word a field of the front matter, left out of `fields` when the note has none.
+  Without that line the tool refuses. `error` says a note's front matter could
+  not be read. They stay the owner's: run by someone the project is shared with,
+  it answers `{ notes: [], withheld: true }`. What the action keeps in the
+  database or writes from them is seen by everyone in the project, and what it
+  puts in `content` goes to the model. Nothing writes in a note.
 - `project_write { name, text }` or `{ name, base64 }` → `{ id, name }`. A file
   in a folder the project keeps for them (*Produits*, *Produced*…), and
   nowhere else. The same name replaces, the former content staying as a
@@ -163,7 +175,7 @@ It is interpreted by QuickJS in a process of its own: no disk, network,
 other process, timers or `Intl`. On macOS the system closes that
 process too (`confined.ts`): no network, no other program, no file but the
 project's database; on Linux the interpreter and the container are the walls. 30 seconds (`MAURICE_ACTION_SECONDS`), 40
-million characters read, 400 000 answered. The program has 512 MB, SQLite 256,
+million characters read, notes included, 400 000 answered. The program has 512 MB, SQLite 256,
 one query's answer 64 million characters, and the process as a whole 1 GB: it
 is ended when it goes over. It asks the server at most 500 things in a run, one
 at a time; a `project_read` of more than 1 000 files counts as one for each
