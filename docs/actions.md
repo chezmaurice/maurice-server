@@ -141,7 +141,7 @@ export default async function ({ input, db, callTool, today, locale, member, sch
   not be read. They stay the owner's: run by someone the project is shared with,
   it answers `{ notes: [], withheld: true }`. What the action keeps in the
   database or writes from them is seen by everyone in the project, and what it
-  puts in `content` goes to the model. Nothing writes in a note.
+  puts in `content` goes to the model.
 - `project_write { name, text }` or `{ name, base64 }` → `{ id, name }`. A file
   in a folder the project keeps for them (*Produits*, *Produced*…), and
   nowhere else. The same name replaces, the former content staying as a
@@ -149,6 +149,49 @@ export default async function ({ input, db, callTool, today, locale, member, sch
   files and 20 MB a call, 200 MB in all for the project, former contents
   included, and never at the cost of the member's own trash or former
   versions. These files are not read as documents.
+
+### The owner's tools
+
+An action may also call functions of its owner's tools — their mail, their
+notes, the MCP servers they added — and put a question to the household's
+model. None is there at first: the owner ticks them one by one on the project's
+page, under Tools (`GET` and `PUT /api/projects/:id/tools`), and the action
+names those it uses at the head of ACTION.md:
+
+```markdown
+tools: email__search, email__move, ask_model
+```
+
+A function that is not both ticked and named refuses, and says which of the two
+is missing. Ticking all of a tool takes its functions of that day; one that
+appears later stays off. `callTool(name, args)` gives back the object the
+function answers, and throws when it fails.
+
+- **What changes something** (`changes: true`) runs only when the action was
+  started from a view just after a press of the member's, which the app
+  vouches for (`{ input, pressed: true }`, heeded from an app's session and
+  never from an API token): not when a screen opens, not at an hour, not in a
+  turn of Maurice's. What a tool does not say of itself is taken to change
+  something. Each change is in a list on the same page. It stays done if the
+  action fails afterwards.
+- **In a shared project** they answer the owner alone; the others get
+  `{ withheld: true }`. A try gets `{ trial: true }` from what would change
+  something.
+- **Mail**: `email__move`, `email__archive`, `email__mark_read`,
+  `email__delete` (to the trash, never beyond) and `email__send` exist for
+  actions only: neither Maurice in a conversation nor a connected client has
+  them. A message is named by its `uid` and its `message_id` together; one that
+  no longer matches is left alone and listed in `not_found`. 200 messages a
+  call, ten sends a run.
+- **`ask_model { prompt, material?, json?, max_tokens? }`** → `{ text, data }`.
+  `material` is handed over as third parties' words. It is the household's
+  model, counted in its budget; everyone whose words are in the project must
+  have agreed to its provider. 200 000 characters a question, 60 questions a run.
+
+The time spent waiting for them does not count in the program's 30 seconds; the
+run as a whole has 90, or five minutes at an hour
+(`MAURICE_ACTION_SECONDS_IN_ALL`). Searching the web and reading a page are not
+offered to actions.
 
 ### db
 
@@ -167,6 +210,13 @@ they like of. Maurice knows nothing of what is in it.
   the last ten, and the first of each day for thirty days: `GET /api/projects/:id/database` lists them, `POST …/database/restore
   { copy }` goes back to one, which is undone the same way. The database is
   erased with the project.
+
+### own
+
+A second database, used like `db`, that Maurice keeps for whoever runs the
+action: no other member reads it, and it is never in the copy a terminal works
+on. What comes from someone's mail or other tools belongs there, not in `db`.
+It goes with the project, or when the person leaves it.
 
 ### What it answers
 
@@ -225,7 +275,7 @@ text there (`GET /api/projects/libraries/:name`, Chart.js 4.6.4 and D3 7.9.2).
 Without it `<mc-chart>` shows its figures as a table.
 
 `maurice.run(name, input)` runs an action of the project from the view
-(`POST /api/projects/:id/actions/:slug { input }`) and gives back its
+(`POST /api/projects/:id/actions/:slug { input, pressed }`) and gives back its
 `structuredContent`; a failure is thrown, in its words. The answer kept in the
 conversation does not change: a view that shows a living state runs its reading
 action again when it opens.
