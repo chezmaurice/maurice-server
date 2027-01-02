@@ -1,6 +1,6 @@
 ---
 title: Domains and their briefs
-date: '2026-11-27'
+date: '2027-01-02'
 flags: []
 locale: en
 description: A domain is a part of a member's life Maurice follows, with a brief
@@ -16,6 +16,8 @@ parent: maurice-docs
 ---
 
 # Domains and their briefs
+
+**What the member reads is "themes" (French: "thèmes") since 25 December 2026.** "Domain" was taken for a project, as other assistants have them; a theme is closer to an automatic tag, which moves as interests move. The apps' texts in their seven languages, the console, the browser extension, the export's readme and the words Maurice himself is given say *theme*. Tables, routes, tool names, the `_maurice/domains/` folder and this note keep *domain*, so an older app works with a newer server and the reverse. In service at the developer's home first; hosted households get it with a later deployment, the apps with their next build. The word to use with a member is always *theme*.
 
 The design is the owner's French note *maurice-domaines* (19 September 2026): one Maurice, domains that emerge from the conversations, each with a visible brief, proposed to the member — in a conversation Maurice opened, until 10 October 2026; in the app's list of domains since — and notes written on consent. This note is the part of it that **exists in the code**, session by session of its roadmap. What is not here yet is listed under *Gaps*.
 
@@ -111,7 +113,7 @@ The tags the share sheets and the browser extension used to ask for are gone: a 
 
 Not the corpus's neighbours, as for conversations: no article is filed yet to vote, and an article's prose against the member's questions sorts by style before subject — the reason the mail's digests are grouped among themselves. On the owner's fifteen domains, six made-up titles: five filed as expected, one loose (copper prices under geopolitics), a note about something else left the article unfiled.
 
-## The themes over time (25 December 2026, home only)
+## The themes over time (25 December 2026; in `main` since 2 January 2027, not on hosted households yet)
 
 A second look at the same material, kept apart from the list: the list holds what the member adopted, this view shows how their attention moved, with nothing to approve. `services/themeEvolution.ts`, `routes/themes.ts`, and `tools/corpus/src/theme_map.py` behind the internal corpus tool `map_themes`.
 
@@ -122,9 +124,13 @@ A second look at the same material, kept apart from the list: the list holds wha
 - **The map** is the same for everyone: subjects laid out once from public labels (`scripts/build_theme_atlas.py`, one atlas per embedding model), on which the member's items are lit. It says nothing about them until their items are placed, and holds nobody's data. A corpus indexed with another model has no map and keeps the board.
 - **What Maurice says of it** (`services/themeTelling.ts`): after a look, by day, one conversation he opens, with at most two facts and one question, and a link to the view (`maurice://themes`). Around the model's words stands fixed text in the seven languages (`services/themeLetter.ts`): a title, a sentence saying what Maurice looks at — only the sources really read — and how often he may write (a switch under the view, `PUT /api/themes/evolution/letters`, stops it); the first letter also says what a theme is and where to find them. The server counts the facts; the model only words them, and a message holding a number it was not given, or no question, is not sent. The guard of opened conversations applies (fifteen days apart, never a child or a guest); the same fact is not told again in the next looks; nothing moved, nothing is said.
 
-## Projects (25 December 2026, home only)
+## Projects (25 December 2026; in `main` since 2 January 2027, not on hosted households yet)
 
-A project is not a theme. A theme is found, moves and has no end; a **project** is declared by the member, has a result they want, and ends. `services/projects.ts`, `routes/projects.ts`: a name, the result, instructions, documents (the composer's items), and the private conversations the member files in it, one project at most per conversation. Every turn of such a conversation carries the project's section and its documents, after the member's own context and never in a room. States: proposed, active, done, dismissed. Proposals exist as a state only: nothing in the server makes them yet.
+A project is not a theme. A theme is found, moves and has no end; a **project** is declared by the member and can be finished. `services/projects.ts`, `routes/projects.ts`: a name, what Maurice should know (`instructions`; the apps no longer ask for a `goal` apart, and join an older one to it when the project is saved), documents (the composer's items), and the private conversations the member files in it, one project at most per conversation. Every turn of such a conversation carries the project's section and its documents, after the member's own context and never in a room. States: proposed, active, done, dismissed. Proposals exist as a state only: nothing in the server makes them yet. In the app's sidebar a project is one line: a press opens it **in the column's own place** (`ProjectColumn`, 30 December 2026), with a way back, its notes, its screens and all its conversations, while the main pane stays as it is; a + begins a conversation in it from either place, and a dot on the line says that one of its screens carries a badge. The ••• opens its page, which opens on its sources, then holds what Maurice should know, its folder, its actions and its settings.
+
+**A project may be sources and nothing else** (28 December 2026): notes, books, files, conversations every one of its conversations has at hand. Its notes stay in the garden, edited and versioned there, and **follow their links**: `followLinks` (`composer/specs.ts`) resolves each note item again whenever the project is read, so a note linked since the member chose the sources comes in by itself, one no longer linked goes, and what sits under a note they left out stays out. What comes in alone is bounded per item, `ARRIVAL_BUDGET`, 30,000 tokens: a heavier note is named, not loaded, until the member takes it. The page says which came in through a link and which were too long, and saving the sources makes them all chosen ones. The turn lists each note with its id and locale (`projectNotesSection`), so that Maurice changes that note instead of writing a second one; a new note he writes for the project is to be linked from one of them. A folder among the sources is still frozen when chosen.
+
+**Notes filed in a project** (30 December 2026; in `main` since 2 January 2027, not on hosted households yet). `PUT` and `DELETE /api/projects/:id/notes/:slug` file one of the member's own notes in a project of theirs, or take it out; `POST /api/v1/gardens/notes` takes a `project`, for a note written from there. A filed note is a source marked `filed`: the note alone, without those it links to. All filed notes share one allowance of `ARRIVAL_BUDGET`, in the order they were filed; past it they are named to Maurice, who reads one when the question calls for it. Filing adds to the list and touches nothing else, since saving the whole list would take in the notes held back for their length. A note taken out is also left out of the sources that would bring it by a link. `GET /api/projects` says `notes`, the slugs of all the project holds, or null to someone it is shared with: the owner's notes are not shown to them. In the app an open project starts with a *Notes* line, which lists them one level further down, the way back leading to the project ([[maurice-shared-gardens]]). *Gaps:* a note someone else owns cannot be filed; a note Maurice writes in a project's conversation is not filed by itself.
 
 ## Ships vs. exists
 
@@ -134,7 +140,7 @@ The briefs — the data, the night, the prompt section, the routes, the page —
 
 ## Gaps
 
-**Themes over time and projects** (home only): the map's labels exist in French and English only; bridges between subjects are not shown; reading weighs little beside conversations; the Android and desktop apps have neither; nothing proposes projects by itself, and a project cannot be shared.
+**Themes over time and projects** (in `main` since 2 January 2027, not on hosted households yet): the map's labels exist in French and English only; bridges between subjects are not shown; reading weighs little beside conversations; the Android and desktop apps have neither; nothing proposes projects by itself; a reading companion is still a thing apart from projects.
 
 - **The clone's brief is the previous day's.** The export runs at 03:30, the briefs are rewritten at 04:00 and the night files conversations at 05:00: what the notes hold is the state at the close of the day before, by design. Proposals, and the domains another member made that this member uses, are not exported.
 - **The pastilles are the Maurice app's.** Carnet lists the domains but draws neither the icon nor the marks, and the site knows nothing of either. They also say *read*, not *used*: a brief Maurice loaded and then ignored leaves its mark like any other, and a domain he spoke from on the index line alone, without loading the brief, leaves none.

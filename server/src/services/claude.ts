@@ -1973,7 +1973,7 @@ function trackedBooks(
       // themselves. Alone with Maurice the table is empty and the section
       // reads as it always has.
       if (maurice) pushItems(resolveMauriceContext(memberId, maurice, mayShare).items);
-      if (project) pushItems(resolveProjectContext(memberId, project).items);
+      if (project) pushItems(resolveProjectContext(memberId, project, mayShare).items);
       const table = resolveTableToText(conversationId, mayShare).filter((i) => !seen.has(`${i.type}:${i.id}`));
       for (const i of table) seen.add(`${i.type}:${i.id}`);
       const shared = blocks.splice(0);
@@ -2077,8 +2077,8 @@ function trackedBooks(
           attachments.push(a);
         }
       };
-      if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice));
-      if (project) pushAtt(resolveProjectAttachments(memberId, project));
+      if (maurice) pushAtt(resolveMauriceAttachments(memberId, maurice, mayShare));
+      if (project) pushAtt(resolveProjectAttachments(memberId, project, mayShare));
       pushAtt(resolveTableAttachments(conversationId, mayShare));
       pushAtt(resolveAttachments(memberId, conversationId, mayShare));
       attachBinaries(messages, attachments);

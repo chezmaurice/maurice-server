@@ -23,6 +23,7 @@ def at(url: str):
 
 assert at("https://api.scaleway.ai/x/v1") == "scaleway"
 assert at("https://api.lyceum.technology/openai/v1") == "lyceum"
+assert at("https://gateway.inference.coop/v1") == "inference-coop"
 assert at("https://api.mistral.ai/v1") == "mistral"
 assert at("http://localhost:11434/v1") is None
 
@@ -30,6 +31,6 @@ assert at("http://localhost:11434/v1") is None
 server = (HERE.parents[2] / "server/src/services/aiConsent.ts").read_text()
 body = server[server.index("export function embeddingProvider"):]
 body = body[: body.index("\n}\n")]
-for host, name in re.findall(r'host\.endsWith\("([a-z.]+)"\)[^\n]*return "([a-z]+)"', body):
+for host, name in re.findall(r'host\.endsWith\("([a-z.]+)"\)[^\n]*return "([a-z-]+)"', body):
     assert at(f"https://api.{host}/v1") == name, (host, name)
 print("ok")

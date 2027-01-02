@@ -1531,6 +1531,13 @@ try {
   db.run(`ALTER TABLE mail_accounts ADD COLUMN search_default INTEGER NOT NULL DEFAULT 1`);
 } catch {}
 
+// Which of the mailboxes behind an account are read (30 December 2026;
+// tools/email/boxes.py): JSON `{ read, skip, delimiter }`. NULL for an account
+// from before: read whole, as it always was.
+try {
+  db.run(`ALTER TABLE mail_accounts ADD COLUMN boxes TEXT`);
+} catch {}
+
 // A member's address books (27 September 2026, lot 2 of specs/contacts.md;
 // services/contactAccounts.ts): a CardDAV login, entered from the app, only
 // ever seen or changed by the member. `secret` is the password sealed with

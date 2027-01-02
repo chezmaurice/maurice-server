@@ -1,6 +1,6 @@
 ---
 title: The context composer
-date: '2026-12-17'
+date: '2026-12-28'
 flags: []
 locale: en
 description: Loading notes, books, files, and past conversations into a chat under
@@ -114,7 +114,7 @@ A third layer rides beside them since 19 September 2026, invisible in the tray: 
 
 ## Frozen snapshots
 
-When the context is saved (`composer/specs.ts`), each item's **resolved set is frozen** — the exact note slugs, chapter refs, file ids at that moment — as a `SpecItemSnapshot`. The *content* stays live (text is re-read from those ids when Maurice loads), but the *scope* is fixed: adding a child note later won't silently grow an existing context until you explicitly **refresh**. The one deliberate exception is a book on the `progress` scope, whose chapter set is recomputed at every turn — following the reader is the entire point of it, and a companion you had to refresh by hand would be worse than none. Binary attachments are de-duplicated by id across the whole spec. This is the same snapshot shape personas use (see [[maurice-data-model]]).
+When the context is saved (`composer/specs.ts`), each item's **resolved set is frozen** — the exact note slugs, chapter refs, file ids at that moment — as a `SpecItemSnapshot`. The *content* stays live (text is re-read from those ids when Maurice loads), but the *scope* is fixed: adding a child note later won't silently grow an existing context until you explicitly **refresh**. The one deliberate exception is a book on the `progress` scope, whose chapter set is recomputed at every turn — following the reader is the entire point of it, and a companion you had to refresh by hand would be worse than none. Binary attachments are de-duplicated by id across the whole spec. This is the same snapshot shape personas use (see [[maurice-data-model]]). A [[maurice-domains|project]]'s notes are the exception, since 28 December 2026: they follow their links.
 
 ### A chapter ref is a name, not a path
 

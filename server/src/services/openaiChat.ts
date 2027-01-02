@@ -57,7 +57,7 @@ export function billingErrorKind(detail: string): BillingErrorKind | undefined {
   if (/no resource package|insufficient balance or/i.test(detail)) return "plan_or_credits";
   // Lyceum's 402 `payment_required_error` (met 26 December 2026): "This
   // organization is suspended due to a negative balance."
-  if (/insufficient[ _]balance|negative balance|payment_required|insufficient_quota|exceeded your current quota/i.test(detail)) return "out_of_credits";
+  if (/insufficient[ _]balance|negative balance|payment_required|insufficient_quota|exceeded your current quota|budget_exceeded|budget has been exceeded/i.test(detail)) return "out_of_credits";
   return undefined;
 }
 

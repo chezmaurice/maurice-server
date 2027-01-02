@@ -514,7 +514,7 @@ class Session:
                 return [f.name]
         # The ones with a role first: a search that runs out of time in a
         # mailbox of several hundred folders has then seen where mail lives.
-        kept = [f for f in folders if f.role not in SKIPPED_BY_DEFAULT]
+        kept = [f for f in folders if f.role not in SKIPPED_BY_DEFAULT and not self.left_out(f.name)]
         return [f.name for f in sorted(kept, key=lambda f: (f.name.upper() != "INBOX", f.role is None))]
 
     def counts(self, folder: str) -> dict[str, int]:

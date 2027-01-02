@@ -57,7 +57,7 @@ import { getAppDir } from "../../lib/appDir";
 import { getDataDir } from "../../data-api/lib/config";
 import db from "../db";
 import { gardensRoot } from "./gardensRoot";
-import { forgetRoot, libraryOf, PRIVATE } from "./libraryDisk";
+import { forgetRoot, libraryOf, PRIVATE, versionPath } from "./libraryDisk";
 import { sweepLiveSockets } from "./roomBus";
 import { corpusCall } from "./mcpClient";
 
@@ -104,6 +104,7 @@ const OWNED: [table: string, column: string][] = [
   // what they added to another member's folder is that member's, and stays.
   ["library_places", "member_id"],
   ["library_batches", "member_id"],
+  ["library_reading", "member_id"],
   ["library_shares", "owner_id"],
   ["library_shares", "member_id"],
   ["note_shares", "owner_id"],
@@ -746,6 +747,7 @@ export async function eraseMember(memberId: string, scope: EraseScope): Promise<
     const p = join(filesDir, storage);
     if (within(p, filesDir) && existsSync(p)) rm(p);
   }
+  for (const h of purge.held) try { rm(versionPath(h.holder, h.storage)); } catch {} // its disk may be unplugged
   // Their folder, whole. On a place of their own disk it is their documents,
   // which were there without Maurice: he takes back only what is his.
   if (library) rm(library.placed ? join(library.root, PRIVATE) : library.root);

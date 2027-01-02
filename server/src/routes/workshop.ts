@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { join } from "node:path";
-import { createMiddleware } from "hono/factory";
+import { requireTerminal } from "../middleware/terminal";
 import { memberLocale } from "../services/domainBriefs";
 import { inTurn } from "../services/actions/database";
 import { toldOf } from "../services/actions/tools";
@@ -13,6 +13,7 @@ import { proposalsOf, propose, withdraw } from "../services/projectProposals";
 import { pushToUser } from "../services/push";
 import { endTerminal, memberOfTerminal } from "../services/terminals";
 import { getUser, householdInfo } from "../services/users";
+import workshopModel from "./workshopModel";
 import { databaseFor, documentPath, documentsOf, heldActions, sha } from "../services/workshop";
 
 // What a terminal signed in from elsewhere reaches (docs/terminal.md), and all
@@ -22,14 +23,8 @@ import { databaseFor, documentPath, documentsOf, heldActions, sha } from "../ser
 // scope `projects` opens it, and that token opens nothing else.
 
 const workshop = new Hono();
-workshop.use("/*", createMiddleware(async (c, next) => {
-  const auth = c.req.header("Authorization") ?? "", who = auth.startsWith("Bearer ") ? await memberOfTerminal(auth.slice(7)) : null;
-  const user = who && getUser(who.member);
-  if (!who || !user) return c.json({ error: "sign in again" }, 401);
-  c.set("userId", who.member); c.set("userRole", user.role as "admin" | "standard" | "guest"); c.set("deviceId", null); c.set("apiTokenScope", "projects");
-  c.header("Cache-Control", "no-store");
-  await next();
-}));
+workshop.use("/*", requireTerminal);
+workshop.route("/model", workshopModel);
 
 const open = (p: Project | null): p is Project => !!p?.folder && p.state === "active";
 const mayRead = (c: any): Project | null => { const p = getProject(c.req.param("id"), c.get("userId")); return open(p) ? p : null; };

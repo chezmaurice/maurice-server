@@ -12,6 +12,7 @@ import {
   replacePassword,
   restoreSecret,
   setSearchDefault,
+  saveBoxChoice,
   type MailAccount,
 } from "../services/mailAccounts";
 import { analyseMailboxInBackground, applyBoxesInBackground, listBoxes, mailScanStatus, stopMailScan, retriage, startMailScan, type ScanView } from "../services/mailScan";

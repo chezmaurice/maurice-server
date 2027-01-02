@@ -1,6 +1,6 @@
 ---
 title: Knowledge capabilities
-date: '2026-12-31'
+date: '2027-01-02'
 flags: []
 locale: en
 description: 'What Maurice can do with knowledge: a member''s notes (Markdown notes, media, journal),
@@ -47,7 +47,7 @@ Since August 2026 an entry for a book, a film, an article, a person is one *subj
 
 Two rules keep this honest. **A fiche is *opened* by a deliberate gesture** — `open_fiche` for a book or a film, writing on it for an article. **An article share is a weak signal**, so the fiche it writes automatically carries `meta.opened: false` until the reader writes on it: a comment at share time or later, a résonance filed on it or sent from it, a highlight with a note. Unopened fiches stay out of the Notes section and out of the résonance target search; the articles shelf still lists them. The absence of the marker means opened, so every fiche written before the rule existed is one.
 
-**What a note is: its `type`** (31 December 2026; the home household, not yet in `main`). A note's frontmatter may say what it is in the member's own words — `type: recipe`, `tutorial`, `idea` — one per note, one line of sixty characters at most, compared without regard to case. Without one, the folder says it: a file of `blog/` is a `blog`, one of `essays/` an `essay`; a file of `notes/` is a plain note. Nothing moves when a type is given or changed, so addresses, links and history hold, and no file had to be converted.
+**What a note is: its `type`** (31 December 2026; in `main` since 2 January 2027, not on hosted households yet). A note's frontmatter may say what it is in the member's own words — `type: recipe`, `tutorial`, `idea` — one per note, one line of sixty characters at most, compared without regard to case. Without one, the folder says it: a file of `blog/` is a `blog`, one of `essays/` an `essay`; a file of `notes/` is a plain note. Nothing moves when a type is given or changed, so addresses, links and history hold, and no file had to be converted.
 
 - `scanNotes` (`server/src/services/composer/notes.ts`) now reads `blog/` and `essays/` beside `notes/`. A post's id says where it is, `blog.fr.my-post`: a post, its translation and a note may share a name, and a private draft cannot take over the name, and with it the readers, of a shared note that is gone. The garden tool resolves the same ids.
 - `mail/` is not one of these folders whatever a file there says: what keeps it to its owner is where it stands. A type grants nothing and hides nothing; `public` and `encrypted` stay flags.

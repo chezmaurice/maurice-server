@@ -1,24 +1,24 @@
 {
   "format": "maurice-docs",
   "version": 1,
-  "generated_at": "2027-01-01T23:36:33Z",
+  "generated_at": "2027-01-02T11:22:37Z",
   "notes": [
     { "file": "maurice-applications.md", "slug": "maurice-applications", "date": "2026-11-27", "bytes": 13968, "sha256": "0ab65d77300a00c15eb09099a806cc89750aeebdd80f420ddb8ea9e990c27feb" },
     { "file": "maurice-architecture.md", "slug": "maurice-architecture", "date": "2026-12-18", "bytes": 50277, "sha256": "befdc054b332d93638737ac9153254aeffe6e185fe90f39e48709fb2c84b4024" },
     { "file": "maurice-carnet.md", "slug": "maurice-carnet", "date": "2026-12-29", "bytes": 82591, "sha256": "6739b713d77b49c676ee9bd04240f8dbf8edee47841edc5cb1e93ed15e6dd176" },
-    { "file": "maurice-chat.md", "slug": "maurice-chat", "date": "2026-12-29", "bytes": 103948, "sha256": "20fbb8d6e5b0f802d7025c584c2e4c7cfb67b406d7526ef991ac6d7a7bae8594" },
+    { "file": "maurice-chat.md", "slug": "maurice-chat", "date": "2027-01-02", "bytes": 104496, "sha256": "42c9a5b6d9a3ef445a6fee73b5514a15cdfcda71ab0e9ec47b6f37dc5e5d4d55" },
     { "file": "maurice-composer.md", "slug": "maurice-composer", "date": "2026-12-28", "bytes": 13977, "sha256": "9ea632346fe958653354149f9b31f1caea4b6945b5499cace90f3d3b3810aa25" },
-    { "file": "maurice-data-model.md", "slug": "maurice-data-model", "date": "2027-01-02", "bytes": 49373, "sha256": "814786bd7f554072044a72801fee9210a516713dd7df303b3465b2e728c62918" },
-    { "file": "maurice-digest.md", "slug": "maurice-digest", "date": "2027-01-02", "bytes": 126024, "sha256": "f5c8bd39e4e8585e8e7209aaf982f3a5631f2b5bfa927ff8502455db3a404063" },
+    { "file": "maurice-data-model.md", "slug": "maurice-data-model", "date": "2027-01-02", "bytes": 49561, "sha256": "76080d4f8c4f0e8c8c2378b7273fa2a36866e1666360f1b5d69b8871486557bb" },
+    { "file": "maurice-digest.md", "slug": "maurice-digest", "date": "2027-01-02", "bytes": 126803, "sha256": "c947a59de25d8a008075105e47a8932dc82bc697b1648f5719fa4bb5b6ee4ad7" },
     { "file": "maurice-docs.md", "slug": "maurice-docs", "date": "2026-11-27", "bytes": 7820, "sha256": "8898625950aecf6a0e9a679e67ffb00034c983e59576483f8e11603b23020d2d" },
-    { "file": "maurice-domains.md", "slug": "maurice-domains", "date": "2026-12-30", "bytes": 54795, "sha256": "f19a1eaaab185ce88daddf3f099e425fa8052e46216de2c1aaf1a82c12df9ba9" },
-    { "file": "maurice-files.md", "slug": "maurice-files", "date": "2027-01-02", "bytes": 31908, "sha256": "9e840e3a60ba178bdf904d5c0439ab22c1f0b8163b117931b630fc76b2979521" },
-    { "file": "maurice-households-rooms.md", "slug": "maurice-households-rooms", "date": "2026-12-30", "bytes": 60422, "sha256": "1653bea0ef64d26cde3b922a49cc40c44f8dd4d2672f5e4b47f47bcdf4465360" },
-    { "file": "maurice-knowledge.md", "slug": "maurice-knowledge", "date": "2026-12-31", "bytes": 52372, "sha256": "a23589b1afa7e8eaac57b8acad25531a049a83f401f2c80d43f1928c2b86b37c" },
+    { "file": "maurice-domains.md", "slug": "maurice-domains", "date": "2027-01-02", "bytes": 54999, "sha256": "146d8bb2308891e67e2628c00f2fdbe57071b9bb24fc2ca3928bd32c44424752" },
+    { "file": "maurice-files.md", "slug": "maurice-files", "date": "2027-01-02", "bytes": 32314, "sha256": "437a54503d14cf9f447f4afcb52c8e9fc9eb746cb14beee8207ba88c0c1dec28" },
+    { "file": "maurice-households-rooms.md", "slug": "maurice-households-rooms", "date": "2027-01-02", "bytes": 60440, "sha256": "ce506bcef0b95cad3ae21d16b3d5802dc6c1fa96021d5cf57548717653713e5d" },
+    { "file": "maurice-knowledge.md", "slug": "maurice-knowledge", "date": "2027-01-02", "bytes": 52395, "sha256": "f19b3f98a72d06b4734c9ceecbf80699e3032300d344d8416fbf04ecae291c72" },
     { "file": "maurice-personas-hats.md", "slug": "maurice-personas-hats", "date": "2026-09-19", "bytes": 10362, "sha256": "2c402130afc326752bb37cd1b812c4d4223fd9681859b3d4684c4944d17f3070" },
-    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2027-01-01", "bytes": 184610, "sha256": "4f17acbb60364ee85ac6787e7ad207549de0ad71a90a0c317b4a3a71f574b5c4" },
-    { "file": "maurice-shared-gardens.md", "slug": "maurice-shared-gardens", "date": "2026-12-30", "bytes": 12698, "sha256": "6ef25ba775791b78da8edaca8c8f29efd05cd42a689afdd0bca38c1c8c6e6a08" },
-    { "file": "maurice-tools.md", "slug": "maurice-tools", "date": "2026-12-30", "bytes": 127863, "sha256": "e505a8953f82361dba75c7e91df87631710f5a54d687c0f2ebd44575902d0021" },
-    { "file": "maurice-web-garden.md", "slug": "maurice-web-garden", "date": "2026-12-31", "bytes": 54369, "sha256": "bdea4d07cdd8c0be5fbed78bde4fc237cb20c19028eb72c03645c3a5f0c8a5b9" }
+    { "file": "maurice-server.md", "slug": "maurice-server", "date": "2027-01-02", "bytes": 185963, "sha256": "0f31a8dfc07f4817c896effe6ee916bb056c06bd0467f4406a025eb157e42c08" },
+    { "file": "maurice-shared-gardens.md", "slug": "maurice-shared-gardens", "date": "2027-01-02", "bytes": 12723, "sha256": "8c2b0f75b1745d5487ed0e9dc0f2e184ada6cd79375ab36a32d5690060a8b6ce" },
+    { "file": "maurice-tools.md", "slug": "maurice-tools", "date": "2027-01-02", "bytes": 128314, "sha256": "307ebc171c3e2cd230cdc4463efdf9a3327687d29cc9cc9f300c606d3f4d0797" },
+    { "file": "maurice-web-garden.md", "slug": "maurice-web-garden", "date": "2027-01-01", "bytes": 54774, "sha256": "a161580b40c95e931b0ab11faf904cf03419014a5aaf7987c5920f28e3fa6f46" }
   ]
 }

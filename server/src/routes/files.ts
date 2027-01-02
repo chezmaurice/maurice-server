@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import {
   libraryView, createFolder, updateFolder, deleteFolder, saveFile, updateFile, deleteFile, openFile,
   replaceContent, listVersions, restoreVersion, listTrash, restoreItem, emptyTrash, shareItem, unshareItem,
-  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced,
+  QuotaExceeded, DiskRefused, LibraryUnavailable, type Replaced, setPrivate,
 } from "../services/files";
 import { listBatches, undoBatch } from "../services/fileBatches";
 import { attachmentFolder, attachmentsView, isAttachment, noteAttachment } from "../services/attachments";

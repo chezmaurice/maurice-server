@@ -292,9 +292,9 @@ function fieldsOf(front: string): Record<string, unknown> | null {
  *  reads of the notes. */
 export function projectTools(memberId: string, project: Project, provider: string | null, trial = false, reads: string[] = []): (name: string, args: any) => unknown {
   const { items } = visibleTo(memberId, provider), all = under(items, project.folder!.id);
-  const actions = actionsFolder(items, project.folder!.id), closed = closedFolders(memberId);
+  const actions = actionsFolder(items, project.folder!.id), closed = closedFolders();
   const apart = actions ? under(items, actions.id) : new Map();
-  const files = [...all.values()].filter((x) => x.kind === "file" && !apart.has(x.id) && !(x.up && closed.has(x.up)));
+  const files = [...all.values()].filter((x) => x.kind === "file" && !apart.has(x.id) && !isClosed(x.id, closed));
   const known = new Set(files.map((x) => x.id));
   const place = (up: string | null): string => (!up || up === project.folder!.id ? "" : [place(items.get(up)?.up ?? null), items.get(up)?.name ?? ""].filter(Boolean).join("/"));
   let left = READ, room = WRITTEN, writes = WRITES;

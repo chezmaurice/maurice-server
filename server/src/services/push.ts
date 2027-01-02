@@ -32,6 +32,11 @@ export interface PushKeys { p256dh: string; auth: string }
  * Apple apps register again without keys whenever the first request fails,
  * and that must not turn the device's pushes back to clear text. New keys
  * replace old ones.
+ *
+ * `entries`: the app on this device shows the member's entries, whatever its
+ * platform says — the Maurice app, since Carnet is a section of it. It is
+ * what the registration says each time: an older build registering again on
+ * the same token takes it away.
  */
 export function registerDeviceToken(userId: string, token: string, platform: string, householdTag?: string, keys?: PushKeys, session?: string | null, entries = false): void {
   db.run(
@@ -39,8 +44,8 @@ export function registerDeviceToken(userId: string, token: string, platform: str
      ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, platform = excluded.platform,
        household_tag = excluded.household_tag,
        p256dh = COALESCE(excluded.p256dh, device_tokens.p256dh), auth = COALESCE(excluded.auth, device_tokens.auth),
-       session = excluded.session, updated_at = datetime('now')`,
-    [token, userId, platform, householdTag ?? null, keys?.p256dh ?? null, keys?.auth ?? null, session ?? null],
+       session = excluded.session, entries = excluded.entries, updated_at = datetime('now')`,
+    [token, userId, platform, householdTag ?? null, keys?.p256dh ?? null, keys?.auth ?? null, session ?? null, entries ? 1 : 0],
   );
 }
 

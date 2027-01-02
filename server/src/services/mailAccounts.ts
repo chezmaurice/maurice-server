@@ -57,6 +57,32 @@ export interface MailAccount {
   reading_approved_at: string | null;
   /** 1: a search that names no mailbox looks here; 0: only when named. */
   search_default: number;
+  /** The member's choice of mailboxes, as JSON (`BoxChoice`); null: all. */
+  boxes: string | null;
+}
+
+/** Which of the mailboxes behind an account are read (tools/email/boxes.py):
+ *  the shared ones the member said yes to, and what is left out — a mailbox
+ *  ("" is the member's own) or one of their folders. */
+export interface BoxChoice {
+  read: string[];
+  skip: string[];
+  delimiter?: string;
+}
+
+/** One mailbox behind an account, or one folder, as the tool lists them. */
+export interface MailBox {
+  key: string;
+  name: string;
+  shared: boolean;
+  read: boolean;
+  messages: number;
+}
+
+export interface BoxList {
+  delimiter: string;
+  boxes: MailBox[];
+  folders: MailBox[];
 }
 
 export class MailAccountError extends Error {
@@ -126,7 +152,7 @@ export function decryptSecret(sealed: string): string {
 // ── accounts ────────────────────────────────────────────────────────────
 
 const COLUMNS = `id, member_id, address, name, provider, host, port, security, username,
-  state, last_error, checked_at, created_at, updated_at, reading_approved_at, search_default`;
+  state, last_error, checked_at, created_at, updated_at, reading_approved_at, search_default, boxes`;
 
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -294,7 +320,7 @@ export function recordCheck(memberId: string, id: string, state: "ok" | "error",
  *  longer opens (the key changed) comes back without one and says so. */
 export function accountsForTool(memberId: string): Array<Record<string, unknown>> {
   const rows = db
-    .query(`SELECT id, address, name, provider, host, port, security, username, search_default, secret FROM mail_accounts
+    .query(`SELECT id, address, name, provider, host, port, security, username, search_default, secret, boxes FROM mail_accounts
             WHERE member_id = ? ORDER BY created_at, address`)
     .all(memberId) as Array<MailAccount & { secret: string }>;
   return rows.map(({ secret, ...row }) => {

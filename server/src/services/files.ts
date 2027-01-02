@@ -48,6 +48,8 @@ export interface FolderRow {
   /** 1 for a folder that is one thing — a program's own, a code repository:
    *  what it holds is not listed, and nothing goes into it. */
   whole: number;
+  /** 1 for a folder Maurice does not read: nor what lies below it. */
+  private: number;
 }
 export interface FileRow {
   id: string; folder_id: string | null; name: string; kind: string;
@@ -66,7 +68,7 @@ type Full<T> = T & {
 };
 type FullFile = Full<FileRow> & { storage: string; mtime: number | null; hash: string | null };
 
-const FOLDER_COLS = `id, parent_id, name, whole, created_at, COALESCE(updated_at, created_at) AS updated_at`;
+const FOLDER_COLS = `id, parent_id, name, whole, private, created_at, COALESCE(updated_at, created_at) AS updated_at`;
 const FILE_COLS = `id, folder_id, name, kind, size_bytes, token_estimate, created_at, version,
   COALESCE(content_at, created_at) AS content_at, COALESCE(updated_at, created_at) AS updated_at`;
 const FOLDER_FULL = `${FOLDER_COLS}, parent_id AS up, user_id, added_by, trashed_at, ino, missing_at`;
@@ -375,7 +377,8 @@ export function change(userId: string, kind: Kind, id: string, patch: { name?: s
   const handedOver = owner !== a.row.user_id;
   const binned = handedOver ? binnedIn(kind, id) : [];
   if (handedOver) {
-    const size = subtree(kind, id).files.reduce((s, f) => s + f.size_bytes, 0);
+    const weigh = (k: Kind, i: string) => subtree(k, i).files.reduce((s, f) => s + f.size_bytes, 0);
+    const size = weigh(kind, id) - binned.reduce((s, x) => s + weigh(x.kind, x.id), 0);
     checkRoom(owner, usedBytes(owner), size);
   }
   settle(a.row.user_id);
@@ -385,8 +388,6 @@ export function change(userId: string, kind: Kind, id: string, patch: { name?: s
   const dir = dirOf(owner, moves ? patch.to! : a.row.up);
   const free = freeName(dir, name ?? a.row.name, from);
   if (free !== a.row.name) name = free;
-  // What lies in the trash, and the former contents, are kept with their owner.
-  const past = handedOver ? pastOf(kind, id) : [];
   changes++;
   db.transaction(() => {
     if (name !== undefined) {
@@ -417,21 +418,25 @@ export function change(userId: string, kind: Kind, id: string, patch: { name?: s
     // Last: when the disk will not, the rows stay as they were.
     moveOnDisk(from, join(dir, free));
   })();
-  for (const p of past) try { if (existsSync(p.from)) moveOnDisk(p.from, p.to(owner)); } catch (e) { console.warn(`[files] left behind: ${(e as Error).message}`); }
   if (handedOver) makeRoom(owner);
   return true;
 }
 
-/** The trash and the former contents that go with an item to a new owner. */
-function pastOf(kind: Kind, id: string): { from: string; to: (owner: string) => string }[] {
-  const all = subtree(kind, id);
-  return [
-    ...[...all.folders.map((f) => folderRow(f)!), ...all.files].filter((x) => x.trashed_at)
-      .map((x) => ({ from: trashDir(x.user_id, x.id), to: (o: string) => trashDir(o, x.id) })),
-    ...all.files.flatMap((f) => storagesOf(f.id).map((v) => ({ from: versionPath(f.user_id, v), to: (o: string) => versionPath(o, v) }))),
-  ];
+/** What a folder holds that was thrown away, the topmost of each. */
+function binnedIn(kind: Kind, id: string): { kind: Kind; id: string }[] {
+  if (kind === "file") return [];
+  const out: { kind: Kind; id: string }[] = [], live = [id];
+  for (let i = 0; i < live.length; i++) {
+    for (const k of db.query(`SELECT 'folder' AS kind, id, trashed_at FROM folders WHERE parent_id = ?1 UNION ALL SELECT 'file', id, trashed_at FROM files WHERE folder_id = ?1`)
+      .all(live[i]!) as { kind: Kind; id: string; trashed_at: string | null }[]) {
+      if (k.trashed_at) out.push({ kind: k.kind, id: k.id });
+      else if (k.kind === "folder" && !live.includes(k.id)) live.push(k.id);
+    }
+  }
+  return out;
 }
-const storagesOf = (fileId: string) => (db.query(`SELECT storage FROM file_versions WHERE file_id = ?`).all(fileId) as { storage: string }[]).map((v) => v.storage);
+/** Each former content's bytes, and whose disk they are on. */
+const storagesOf = (f: FullFile) => db.query(`SELECT storage, COALESCE(held_by, ?2) AS holder FROM file_versions WHERE file_id = ?1`).all(f.id, f.user_id) as { storage: string; holder: string }[];
 
 /** An item and all it holds, trash included. */
 function subtree(kind: Kind, id: string): { folders: string[]; files: FullFile[] } {
@@ -461,7 +466,7 @@ function usedBytes(ownerId: string): number {
 function heldBytes(ownerId: string): number {
   return (db.query(
     `SELECT (SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE user_id = ?1 AND missing_at IS NULL)
-          + (SELECT COALESCE(SUM(v.size_bytes), 0) FROM file_versions v JOIN files f ON f.id = v.file_id WHERE f.user_id = ?1) AS n`).get(ownerId) as { n: number }).n;
+          + (SELECT COALESCE(SUM(v.size_bytes), 0) FROM file_versions v JOIN files f ON f.id = v.file_id WHERE COALESCE(v.held_by, f.user_id) = ?1) AS n`).get(ownerId) as { n: number }).n;
 }
 function checkRoom(ownerId: string, used: number, more: number): void {
   const quota = quotaOf(ownerId, heldBytes(ownerId));
@@ -537,13 +542,13 @@ export function replaceContent(userId: string, id: string, buffer: Buffer, base?
   });
   changes++;
   const at = factsOf(path, "file");
-  const author = (db.query(`SELECT content_by FROM files WHERE id = ?`).get(id) as { content_by: string | null }).content_by ?? f.added_by;
+  const formerAuthor = (db.query(`SELECT content_by FROM files WHERE id = ?`).get(id) as { content_by: string | null }).content_by ?? f.added_by;
   db.transaction(() => {
     db.run(`INSERT INTO file_versions (file_id, version, storage, size_bytes, author_id, written_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      [id, f.version, storage, f.size_bytes, author, f.content_at]);
+      [id, f.version, storage, f.size_bytes, formerAuthor, f.content_at]);
     db.run(`UPDATE files SET version = version + 1, ino = ?, mtime = ?, size_bytes = ?, token_estimate = ?, content_by = ?,
               content_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,
-      [at?.ino ?? null, at?.mtime ?? null, buffer.length, f.kind === "text" ? estimateTokens(buffer) : null, userId, id]);
+      [at?.ino ?? null, at?.mtime ?? null, buffer.length, f.kind === "text" ? estimateTokens(buffer) : null, author, id]);
   })();
   makeRoom(f.user_id);
   return { ok: true, file: publicFile(id) };
@@ -586,10 +591,10 @@ const formerContent = (userId: string, f: { id: string; user_id: string }, versi
 /** Bring back a former content, as a new version: the present one is kept too. */
 export function restoreVersion(userId: string, id: string, version: number): Replaced {
   const a = live(userId, "file", id);
-  const kept = a && versionStorage(id, version);
-  const path = kept && versionAt(a.row.user_id, kept);
-  if (!path || !existsSync(path)) return { ok: false, error: "not_found" };
-  return replaceContent(userId, id, readFileSync(path));
+  const former = a && formerContent(userId, a.row, version);
+  if (!former || !existsSync(former.path)) return { ok: false, error: "not_found" };
+  // The words are still whose they were, whoever brings them back.
+  return replaceContent(userId, id, readFileSync(former.path), undefined, former.author ?? userId);
 }
 
 /** Where a file's bytes are, for whoever may see it: the owner — in the trash
@@ -598,9 +603,9 @@ export function openFile(userId: string, id: string, version?: number): { name: 
   const a = access(userId, "file", id);
   if (!a) return null;
   const f = a.row as FullFile;
-  const former = version === undefined || version === f.version ? null : versionStorage(id, version);
+  const former = version === undefined || version === f.version ? null : formerContent(userId, f, version);
   if (version !== undefined && version !== f.version && !former) return null;
-  const path = former ? versionAt(f.user_id, former) : filePath(f);
+  const path = former ? former.path : filePath(f);
   if (!factsOf(path, "file")) { if (!former) noticed(f.user_id); return null; }
   return path ? { name: f.name, kind: f.kind, path, version: version ?? f.version, owner_id: f.user_id, added_by: f.added_by } : null;
 }
@@ -718,7 +723,7 @@ export function restoreItem(userId: string, id: string): boolean {
 function purge(kind: Kind, id: string): void {
   const all = subtree(kind, id);
   const owner = rowOf(kind, id)!.user_id;
-  const versions = all.files.flatMap((f) => storagesOf(f.id));
+  const versions = all.files.flatMap(storagesOf);
   const legacy = all.files.filter((f) => f.storage).map((f) => join(legacyDir, basename(f.storage)));
   const binned = [...all.folders.map((f) => folderRow(f)!), ...all.files].filter((x) => x.trashed_at).map((x) => trashDir(owner, x.id));
   changes++;
@@ -726,7 +731,7 @@ function purge(kind: Kind, id: string): void {
     for (const x of [...all.folders, ...all.files.map((f) => f.id)]) db.run(`DELETE FROM library_shares WHERE item_id = ?`, [x]);
     db.run(`DELETE FROM ${kind}s WHERE id = ?`, [id]); // the cascades take what it holds
   })();
-  versions.forEach((v) => drop(owner, v));
+  versions.forEach((v) => drop(v.holder, v.storage));
   for (const p of [...binned, ...legacy]) try { rmSync(p, { recursive: true, force: true }); } catch {}
 }
 
@@ -772,7 +777,7 @@ export function sweepLibrary(now = Date.now()): number {
       try { if (rowOf(kind, r.id)) { purge(kind, r.id); n++; } } catch (e) { if (!(e instanceof LibraryUnavailable)) throw e; }
     }
   }
-  const old = db.query(`SELECT v.file_id, v.version, v.storage, f.user_id FROM file_versions v JOIN files f ON f.id = v.file_id WHERE v.replaced_at < ?`).all(before) as { file_id: string; version: number; storage: string; user_id: string }[];
+  const old = db.query(`SELECT v.file_id, v.version, v.storage, COALESCE(v.held_by, f.user_id) AS user_id FROM file_versions v JOIN files f ON f.id = v.file_id WHERE v.replaced_at < ?`).all(before) as { file_id: string; version: number; storage: string; user_id: string }[];
   for (const v of old) try { rootOf(v.user_id); dropVersion(v.user_id, v); n++; } catch (e) { if (!(e instanceof LibraryUnavailable)) throw e; }
   db.run(`DELETE FROM library_batches WHERE created_at < ?`, [before]);
   return n;
@@ -800,6 +805,34 @@ export function unshareItem(actorId: string, id: string, memberId: string): bool
   return db.query(`SELECT 1 FROM library_shares WHERE item_id = ? AND member_id = ? AND (owner_id = ? OR member_id = ?)`).get(id, memberId, actorId, actorId)
     ? (db.run(`DELETE FROM library_shares WHERE item_id = ? AND member_id = ?`, [id, memberId]), true)
     : false;
+}
+
+// ── What Maurice does not read ──────────────────────────────────
+
+/** Its owner marks a folder private, or no longer. */
+export function setPrivate(ownerId: string, id: string, is: boolean): FolderRow | null {
+  if (!live(ownerId, "folder", id)?.owner) return null;
+  db.run(`UPDATE folders SET private = ?, updated_at = datetime('now') WHERE id = ?`, [is ? 1 : 0, id]);
+  return publicFolder(id);
+}
+
+/** The folders marked private and all those below them: an owner's, or everyone's. */
+export function closedFolders(ownerId?: string): Set<string> {
+  return new Set((db.query(
+    `WITH RECURSIVE p(id) AS (SELECT id FROM folders WHERE private = 1 AND (?1 IS NULL OR user_id = ?1) UNION SELECT f.id FROM folders f JOIN p ON f.parent_id = p.id) SELECT id FROM p`,
+  ).all(ownerId ?? null) as { id: string }[]).map((r) => r.id));
+}
+
+/** Whether a file is in one of them. Asked of the file, not of a listing: the
+ *  folder a shared file sits in is not shown to whom it is shared with. */
+export function isClosed(fileId: string, closed = closedFolders()): boolean {
+  const up = fileRow(fileId)?.up;
+  return !!up && closed.has(up);
+}
+
+/** Who wrote what a file holds now, where it is known. */
+export function writerOf(fileId: string): string | null {
+  return (db.query(`SELECT COALESCE(content_by, added_by) AS who FROM files WHERE id = ?`).get(fileId) as { who: string | null } | null)?.who ?? null;
 }
 
 // ── What was done by hand ───────────────────────────────────────

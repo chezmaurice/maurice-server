@@ -1,6 +1,6 @@
 ---
 title: The MCP tool ecosystem
-date: '2026-12-25'
+date: '2027-01-02'
 flags: []
 locale: en
 description: 'The gateway that gives Maurice his capabilities: discovery, per-member
@@ -124,7 +124,7 @@ Three more native tools since the night of 19 September 2026 (P2-B of the domain
 
 The night's own corpus tool sits behind them: **`corpus__map_conversations`** (`tools/corpus/src/mcp_server.py`, the arithmetic in `src/domain_map.py`) groups the caller's conversations by their vectors — one centroid per conversation on the roles asked for, spherical k-means, a merge of close centroids, a second level on any group above `split_above` — and returns groups of conversation ids ordered by closeness with their cohesion, no names, no dates. It reads the member's file only, through the store's `conversation_centroids`, so the gateway stays the only process that opens the stores; the step-0 script `map_domains.py` calls the same code. What the server does with the groups is in [[maurice-server]] and [[maurice-domains]].
 
-**`corpus__map_themes`** (25 December 2026, home only; arithmetic in `src/theme_map.py`) is its neighbour for the themes-over-time view: the caller's conversations, mail threads and reading grouped at two depths, starting from the previous groups when they are given, with each item's place on the common map. Internal like the other: called by the night, not offered to the model.
+**`corpus__map_themes`** (25 December 2026; in `main` since 2 January 2027, not on hosted households yet; arithmetic in `src/theme_map.py`) is its neighbour for the themes-over-time view: the caller's conversations, mail threads and reading grouped at two depths, starting from the previous groups when they are given, with each item's place on the common map. Internal like the other: called by the night, not offered to the model.
 
 ## Ships vs. exists — and it's enforced in code
 
@@ -138,6 +138,12 @@ The public/private boundary is not aspirational; it is in `.gitignore` and `tool
 The gateway auto-discovers whatever directories are present, so a public checkout runs **with the notes tools alone**, while the home install overlays the private tools. This is exactly the *chat + notes ship first, the rest roll out gradually* line, made concrete at the filesystem level.
 
 ## `email` — anyone's mail, read-only
+
+*In the home household, since 2 January 2027, the tool also moves, archives,
+marks as read, deletes (to the trash) and sends (`acting.py`), for the actions
+of a project alone and after a press of the member's ([[maurice-files]]). These
+five are kept from Maurice's conversations and from connected clients, for whom
+what follows holds as it is; no hosted household has them.*
 
 Public since 25 September 2026, and the answer to *most of people's data is in
 their mail*. `mail` (next section) is one person's triage method; `email` is the
@@ -785,6 +791,7 @@ Settled with the owner, built the same night (`server/src/services/mailDocuments
 - **Discovery is positional.** A tool is "installed" by being a directory under `tools/`; there's no manifest or version pinning across the public core and the private overlay.
 - **The roster drifts from this doc.** Treat [[maurice-knowledge]] as the live capability list; this note is the wiring.
 - **Not everything is a tool.** The articles pipeline, résonances and flashcards are TypeScript services in the server's data-api, called by [[maurice-carnet|Carnet]] and the clipper over HTTP; the `garden` MCP tool reaches the articles endpoint, but résonances and flashcards have no MCP face yet.
+- **The `garden` tool reaches the notes others let the member edit** (29 December 2026; in `main` since 2 January 2027, not on hosted households yet): `shared_with_you` in `list_notes`, `owner` and `version` on `get_note` and `update_note`. See [[maurice-shared-gardens]].
 - **The `garden` tool knows the unreviewed mark** (19 September 2026): `list_notes` answers `unreviewed: true` for a note carrying `meta.opened: false` (one Maurice wrote at a domain's adoption, [[maurice-knowledge]]), `get_note` shows the `meta` block as it is, and `update_note` with a `body` clears the mark — rewriting the note through Maurice is the member's review of it (`reviewed` in its `updated` list). `create_note` does not set it: only the server, writing a domain's first notes, writes a note nobody dictated.
 - **The repo venv's Python is patched by hand.** Homebrew's `python@3.14`
   bottle (3.14.5 and 3.14.7 both) builds `pyexpat` against a recent expat but
