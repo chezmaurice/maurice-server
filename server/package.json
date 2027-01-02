@@ -14,13 +14,13 @@
     "@pdf-lib/fontkit": "^1.1.1",
     "chart.js": "4.6.4",
     "d3": "7.9.2",
-    "docx": "^9.16.2",
+    "docx": "^9.22.0",
     "hono": "^4.13.23",
     "linkedom": "^0.18.15",
-    "marked": "^18.4.1",
+    "marked": "^18.4.5",
     "pdf-lib": "^1.17.1",
     "quickjs-emscripten": "0.32.0",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "sql.js": "1.17.0",
     "unpdf": "^2.2.3"
   }
