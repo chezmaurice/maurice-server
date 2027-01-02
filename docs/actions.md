@@ -212,6 +212,8 @@ they like of. Maurice knows nothing of what is in it.
 - What an action did is kept only if it ends well: an error, a time out or an
   answer with `isError: true` leaves the database as it was. The actions of a
   project run one at a time.
+- Its process has one gigabyte of memory, or four tenths of a container's ceiling
+  when there is one (409 MB in a hosted household); past that it is stopped.
 - SQLite runs in the action's process over a copy in memory, with no file
   within its reach. 50 MB at most; no FTS5.
 - A copy is kept before the tables change and before the first change of a day:

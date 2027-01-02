@@ -475,3 +475,8 @@ test("the database goes with the project", () => {
   P.deleteProject(project, ADA);
   expect(D.databaseState(ADA, project)).toBeNull();
 });
+
+test("an action takes its share of a household's memory, never all of it", async () => {
+  const { share } = await import("../src/services/actions/runner"), G = 1 << 30;
+  expect([share(null), share(8 * G), share(G), share(G / 2)]).toEqual([G, G, Math.floor(G * 0.4), 384 << 20]);
+});

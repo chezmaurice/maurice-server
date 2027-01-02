@@ -21,9 +21,19 @@ const ERASED = JSON.stringify({ content: [{ type: "text", text: "done" }] });
 export type FromRunner = { ready: true } | { call: number; name: string; args: string } | { done: string; database?: Left; own?: true } | { failed: string };
 export type ToRunner = { job: Job } | { answer: number; value?: string; error?: string };
 
+/** What the whole household may take, or null: a container's ceiling. */
+function ceiling(): number | null {
+  if (process.platform !== "linux") return null;
+  try { const n = Number(readFileSync("/sys/fs/cgroup/memory.max", "utf8")); return n > 0 ? n : null; } catch { return null; }
+}
+/** What an action's process may take of it. A hosted household has one gigabyte
+ *  for everything: an action allowed as much would have the system stop
+ *  something to make room, and that could be Maurice. */
+export const share = (all: number | null): number => (all === null ? 1 << 30 : Math.min(1 << 30, Math.max(384 << 20, Math.floor(all * 0.4))));
+
 const MEMORY = 512 << 20, STACK = 1 << 20, DATABASE = 50 << 20, ROWS = 100_000;
 /** What SQLite may take, what one query may answer, and the process in all. */
-const SQLITE = 256 << 20, ANSWERED = 64_000_000, PROCESS = 1 << 30;
+const SQLITE = 256 << 20, ANSWERED = 64_000_000, PROCESS = share(ceiling());
 /** What a program may ask of the server in one run: of the project a call at a
  *  time, of the tools beyond it a few at once. */
 const CALLS = 500, AT_ONCE = 4, ASKED = 32_000_000, RESULT = 400_000;
@@ -189,6 +199,8 @@ if (typeof process.send === "function") {
   });
   // Bun, always, in Maurice; the workshop tries actions with Node, in a container with limits of its own.
   if (!process.versions.bun) { send({ ready: true }); } else {
+  // Should memory still run out, this is what the system stops first.
+  if (process.platform === "linux") try { writeFileSync("/proc/self/oom_score_adj", "1000"); } catch {}
   const guard = new Worker(new URL("./guard.ts", import.meta.url).href);
   guard.onmessage = () => send({ ready: true });
   guard.onerror = () => process.exit(1); // unwatched, it does not run
