@@ -2,6 +2,7 @@
 // other route carries. (Their profile is /api/users/me.)
 import { askedBy, endTerminal, letIn, terminalsOf } from "../services/terminals";
 import { makeLimiter } from "../services/loginBrake";
+import { clientAddress, origin } from "../middleware/clientAddress";
 import { userLocale } from "../services/i18n";
 import { HOSTED_PROVIDERS, providerToChoose } from "../services/providerChange";
 import { OWN_KEY_PROVIDERS } from "../services/host";
@@ -129,7 +130,7 @@ me.post("/terminals/:what{look|let-in}", async (c) => {
   if (retry !== null) { c.header("Retry-After", String(retry)); return c.json({ error: "Too many attempts. Try again later." }, 429); }
   const asked = askedBy(code);
   if (!asked) { terminalCodes.recordFailure(who); return c.json({ error: "Not found" }, 404); }
-  return c.req.param("what") === "look" ? c.json(asked) : c.json({ ok: letIn(who, code) });
+  return c.req.param("what") === "look" ? c.json({ name: asked.name, asked_seconds: asked.seconds, ...origin(asked.from, clientAddress(c)) }) : c.json({ ok: letIn(who, code) });
 });
 me.delete("/terminals/:id", (c) => (endTerminal(c.get("userId"), c.req.param("id")) ? c.json({ ok: true }) : c.json({ error: "Not found" }, 404)));
 

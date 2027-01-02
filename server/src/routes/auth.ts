@@ -481,7 +481,7 @@ auth.post("/terminal", async (c) => {
   const ip = clientIp(c), body = await c.req.json().catch(() => ({})), retry = terminalLimiter.retryAfter(ip);
   if (retry !== null) { c.header("Retry-After", String(retry)); return c.json({ error: "Too many attempts. Try again later." }, 429); }
   terminalLimiter.recordFailure(ip);
-  const asked = askTerminal(body?.name);
+  const asked = askTerminal(body?.name, ip);
   return asked ? c.json({ ...asked, household: householdInfo().name }, 201) : c.json({ error: "busy" }, 503);
 });
 auth.post("/terminal/token", async (c) => {

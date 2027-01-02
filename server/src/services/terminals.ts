@@ -17,7 +17,7 @@ const DAYS = 90, MOST = 500;
 // No vowel, so that no code is a word; nothing one reads for something else.
 const LETTERS = "BCDFGHJKLMNPQRSTVWXZ";
 
-interface Asked { name: string; secret: string; until: number; member?: string }
+interface Asked { name: string; secret: string; until: number; from: string; member?: string }
 /** By code. In memory: a restart costs a second try, and there is nothing to steal from a disk. */
 const waiting = new Map<string, Asked>();
 const sweep = (now: number) => { for (const [k, v] of waiting) if (v.until <= now) waiting.delete(k); };
@@ -28,21 +28,23 @@ export const terminalName = (v: unknown) => String(v ?? "").replace(/[\p{C}\p{Zl
 /** As it was typed: lower case, with or without the dash. */
 const typed = (v: unknown) => { const s = String(v ?? "").toUpperCase().replace(/[^A-Z]/g, ""); return s.length === 8 ? s : ""; };
 
-export function ask(name: unknown, now = Date.now()): { code: string; poll: string; expires_in: number } | null {
+export function ask(name: unknown, from = "", now = Date.now()): { code: string; poll: string; expires_in: number } | null {
   sweep(now);
   if (waiting.size >= MOST) return null;
   let code: string;
   do code = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join(""); while (waiting.has(code));
   const secret = randomBytes(32).toString("base64url");
-  waiting.set(code, { name: terminalName(name), secret, until: now + CODE_MS });
+  waiting.set(code, { name: terminalName(name), secret, from, until: now + CODE_MS });
   return { code: `${code.slice(0, 4)}-${code.slice(4)}`, poll: secret, expires_in: CODE_MS / 1000 };
 }
 
-/** What the member is about to let in, or null. */
-export function askedBy(code: unknown, now = Date.now()): { name: string } | null {
+/** What the member is about to let in, or null: what it calls itself, the
+ *  address it asked from, and how long ago. The name is the asker's to choose;
+ *  the other two are not. */
+export function askedBy(code: unknown, now = Date.now()): { name: string; from: string; seconds: number } | null {
   sweep(now);
   const a = waiting.get(typed(code));
-  return a && !a.member ? { name: a.name } : null;
+  return a && !a.member ? { name: a.name, from: a.from, seconds: Math.max(0, Math.round((now - a.until + CODE_MS) / 1000)) } : null;
 }
 export function letIn(memberId: string, code: unknown, now = Date.now()): boolean {
   if (!askedBy(code, now)) return false;

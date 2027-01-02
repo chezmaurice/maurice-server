@@ -79,7 +79,7 @@ test("a terminal is let in by a member who types its code, once", async () => {
   expect(asked.code).toMatch(/^[B-Z]{4}-[B-Z]{4}$/);
   expect((await call("POST", "/api/auth/terminal/token", "", { poll: asked.poll })).status).toBe(202);
   const me = createSession(BEN).token, code = asked.code.toLowerCase().replace("-", " ");
-  expect((await call("POST", "/api/me/terminals/look", me, { code })).body).toEqual({ name: "Ben 's Mac" });
+  expect((await call("POST", "/api/me/terminals/look", me, { code })).body).toEqual({ name: "Ben 's Mac", asked_seconds: 0, address: null, same_network: null });
   expect((await call("POST", "/api/me/terminals/let-in", me, { code })).status).toBe(200);
   expect((await call("POST", "/api/me/terminals/let-in", me, { code })).status).toBe(404);
   const got = await call("POST", "/api/auth/terminal/token", "", { poll: asked.poll });
@@ -94,8 +94,26 @@ test("a terminal is let in by a member who types its code, once", async () => {
   expect((await call("GET", "/api/workshop", token)).status).toBe(401);
 });
 
+test("whoever types a code is told when and from where it was asked", async () => {
+  const from = (ip: string) => ({ "Content-Type": "application/json", "X-Forwarded-For": ip });
+  const look = async (asker: string, mine: string) => {
+    const asked = (await (await app.request("/api/auth/terminal", { method: "POST", headers: from(asker), body: "{}" })).json()) as any;
+    const r = await app.request("/api/me/terminals/look", { method: "POST", headers: { ...from(mine), Authorization: `Bearer ${createSession(BEN).token}` }, body: JSON.stringify({ code: asked.code }) });
+    const { address, same_network } = (await r.json()) as any;
+    return [address, same_network];
+  };
+  expect(await look("203.0.113.7", "203.0.113.7")).toEqual(["203.0.113.7", true]);
+  expect(await look("198.51.100.4", "203.0.113.7")).toEqual(["198.51.100.4", false]);
+  expect(await look("2001:db8:1:2::9", "2001:0db8:1:2:aaaa:bbbb:cccc:1")).toEqual(["2001:db8:1:2::9", true]);
+  expect(await look("2001:db8::9", "2001:db8:0:1::9")).toEqual(["2001:db8::9", false]);
+  expect(await look("198.51.100.4", "2001:db8::1")).toEqual(["198.51.100.4", null]);
+  expect(await look("127.0.0.1", "127.0.0.1")).toEqual([null, null]);
+  const asked = T.ask("x", "", 1_000)!;
+  expect(T.askedBy(asked.code, 181_000)!.seconds).toBe(180);
+});
+
 test("a code is over after ten minutes, and its token after ninety days unused", async () => {
-  const asked = T.ask("x", 1_000)!;
+  const asked = T.ask("x", "", 1_000)!;
   expect(T.askedBy(asked.code, 1_000 + T.CODE_MS)).toBeNull();
   db.run(`UPDATE api_tokens SET created_at = datetime('now', '-91 days'), last_used_at = NULL WHERE user_id = ?`, [BEN]);
   expect((await call("GET", "/api/workshop", ben)).status).toBe(401);

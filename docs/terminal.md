@@ -14,7 +14,10 @@ back a **proposal** that the project's owner looks at and publishes.
    The code is eight letters, good for ten minutes and one use. Rate limited per
    address; kept in memory.
 2. The member types the code in the app (*Settings → My devices → Terminals*).
-   `POST /api/me/terminals/look { code }` → `{ name }`, who is asking;
+   `POST /api/me/terminals/look { code }` → `{ name, asked_seconds, address,
+   same_network }`: who is asking, how long ago, from where, and whether that is
+   the internet connection the app is on (`null`: cannot tell). The app says so
+   before anything is let in, since a code may come from somebody else;
    `POST /api/me/terminals/let-in { code }`. From a session only, never with an
    API token.
 3. `POST /api/auth/terminal/token { poll }` → 202 until then, `{ token, member,

@@ -12,6 +12,8 @@
  * the header is all there is, and it is taken as given.
  */
 
+import { isIP } from "node:net";
+
 type PeerLookup = { requestIP?: (req: Request) => { address: string } | null };
 
 function v4(address: string): string {
@@ -38,6 +40,27 @@ export function resolveClientAddress(peer: string | null | undefined, forwardedF
   if (!peer) return "unknown";
   if (isLocalProxy(peer)) return lastForwarded(forwardedFor) ?? v4(peer);
   return v4(peer);
+}
+
+/** An address one can name to a member, or null: not a proxy's, nor none. */
+const nameable = (a: string): string | null => (isIP(a) && !isLocalProxy(a) ? a : null);
+
+/** The network an address is in, as far as one address tells: an IPv4 is a
+ *  whole home's, an IPv6 is one device's, its first half the home's. */
+function network(a: string): string {
+  if (isIP(a) === 4) return a;
+  const [head, tail] = a.toLowerCase().split("%")[0]!.split("::") as [string, string | undefined];
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const all = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return all.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":");
+}
+
+/** Where `asked` came from, said to whoever calls from `here`: its address,
+ *  and whether both are on one internet connection (null: cannot tell, one
+ *  being IPv4 and the other IPv6, or an address unknown). */
+export function origin(asked: string, here: string): { address: string | null; same_network: boolean | null } {
+  const a = nameable(asked), b = nameable(here);
+  return { address: a, same_network: a && b && isIP(a) === isIP(b) ? network(a) === network(b) : null };
 }
 
 export function clientAddress(c: { env?: unknown; req: { raw: Request; header(name: string): string | undefined } }): string {
