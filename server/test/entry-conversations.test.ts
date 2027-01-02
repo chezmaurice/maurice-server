@@ -5,7 +5,7 @@
  * rewritten when the conversation went on. Run with `bun test`.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,7 +21,7 @@ const {
   readFullText, storedSummaryOf, summaryWordBudget, summarizeAndStore, setArticleSummaryGenerator, SUMMARY_VERSION,
 } = await import("../data-api/services/articleSummary");
 const { scanArticleFiches } = await import("../data-api/services/gardenArticles");
-const { conversationsAbout, conversationWordBudget, linkConversation, linkOnFiche, summaryFor, setEntryConversationSummarizer, summariseSettledConversations, SETTLED_MS } = await import("../data-api/services/entryConversations");
+const { conversationsAbout, conversationWordBudget, ficheFile, linkConversation, linkOnFiche, summaryFor, setEntryConversationSummarizer, summariseSettledConversations, SETTLED_MS } = await import("../data-api/services/entryConversations");
 const { getShelfEntry } = await import("../data-api/services/gardenShelf");
 
 const garden = { root: path.join(process.env.MAURICE_GARDENS_DIR!, MEMBER.username), username: MEMBER.username };
@@ -245,5 +245,32 @@ describe("the conversations about it", () => {
     const other = createConversation(MEMBER.id, null).id;
     addMessage(other, "user", "Rien à voir", { authorId: MEMBER.id });
     await expect(summaryFor(MEMBER.id, REF, other)).rejects.toThrow(/No such conversation/);
+  });
+});
+
+describe("the entry's fiche", () => {
+  test("is found by its reference, and only inside its collection", () => {
+    expect(ficheFile(garden, REF)).toBe(FICHE);
+    expect(ficheFile(garden, { ...REF, slug: "absent" })).toBeNull();
+    expect(ficheFile(garden, { ...REF, collection: "elsewhere" })).toBeNull();
+    write("fr/sols-vivants-fiche.md", fs.readFileSync(FICHE, "utf-8"));
+    expect(ficheFile(garden, { ...REF, collection: "articles", locale: "../fr" })).toBeNull();
+    write("articles/climbed-fiche.md", fs.readFileSync(FICHE, "utf-8"));
+    expect(ficheFile(garden, { ...REF, locale: "..", slug: "climbed" })).toBeNull();
+    expect(ficheFile(garden, { ...REF, slug: "../climbed" })).toBeNull();
+  });
+
+  test("a sweep does not read the other notes of the garden", async () => {
+    const other = path.join(garden.root, "notes/fr/other-fiche.md");
+    write("notes/fr/other-fiche.md", "---\ntitle: Other\n---\n\nText.\n");
+    const read = spyOn(fs, "readFileSync");
+    try {
+      await summariseSettledConversations(Date.now() + SETTLED_MS + 60_000);
+      const files = read.mock.calls.map((c) => String(c[0]));
+      expect(files).toContain(FICHE);
+      expect(files).not.toContain(other);
+    } finally {
+      read.mockRestore();
+    }
   });
 });

@@ -46,7 +46,7 @@ import { getUser } from "../../src/services/users";
 import {
   autoCommit, fragmentsDir, gardenFor, markOpened, parseFiche, writeFiche, type GardenRef,
 } from "./gardenFiche";
-import { listGardenEntries } from "./gardenEntries";
+import { GARDEN_COLLECTIONS } from "./gardenEntries";
 import { indexGardenPaths } from "./gardenIndex";
 
 export class EntryConversationError extends Error {
@@ -81,12 +81,18 @@ export interface EntryConversation {
 
 const refString = (r: EntryRef) => `${r.collection}/${r.locale}/${r.slug}`;
 
-/** The entry's fiche, as an absolute path, or null when it has none. */
-function ficheFile(garden: GardenRef, ref: EntryRef): string | null {
-  const e = listGardenEntries(garden).find(
-    (x) => x.collection === ref.collection && x.locale === ref.locale && x.slug === ref.slug,
-  );
-  return e?.fiche ? path.join(garden.root, e.fiche.file) : null;
+/** The entry's fiche, as an absolute path, or null when it has none. Its path
+ *  follows from the reference: listing the garden for it read every note, once
+ *  per conversation at each sweep, and held the server meanwhile. */
+export function ficheFile(garden: GardenRef, ref: EntryRef): string | null {
+  if (!(GARDEN_COLLECTIONS as readonly string[]).includes(ref.collection)) return null;
+  if ([ref.locale, ref.slug].some((s) => !s || s === "." || s === ".." || /[/\\\0]/.test(s))) return null;
+  const file = path.join(garden.root, ref.collection, ref.locale, `${ref.slug}-fiche.md`);
+  try {
+    return parseFiche(fs.readFileSync(file, "utf-8")) ? file : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── Which conversations ──
