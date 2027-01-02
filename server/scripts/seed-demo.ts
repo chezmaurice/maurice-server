@@ -22,6 +22,7 @@
 // since the night's model is DeepSeek V4 Flash. scripts/seed-demo-household.sh
 // --morning does the whole thing on a Mac.
 // ============================================================================
+import { randomBytes, randomInt } from "node:crypto";
 import { resolve, join } from "path";
 import { readFileSync, mkdirSync, writeFileSync } from "fs";
 
@@ -47,6 +48,7 @@ if (!process.env.MAURICE_GARDENS_DIR) {
 // Importing db runs the schema migrations against MAURICE_DATA_DIR.
 import db from "../src/db";
 import { createUser } from "../src/services/users";
+import { pinProblem } from "../src/services/credentials";
 import { setConsent } from "../src/services/aiConsent";
 import { saveAvatar } from "../src/services/avatars";
 import { updateHousehold } from "../src/services/users";
@@ -79,15 +81,27 @@ function wireAvatar(userId: string, file: string) {
   db.run(`UPDATE users SET avatar_url = ? WHERE id = ?`, [url, userId]);
 }
 
+// Drawn at each seeding, never written here: this file is public, and a demo
+// household ends up on the internet. `MAURICE_DEMO_ADMIN_PASSWORD` and
+// `MAURICE_DEMO_PIN` set them (seed-demo-household.sh logs in with the first).
+const ADMIN_PASSWORD = process.env.MAURICE_DEMO_ADMIN_PASSWORD || randomBytes(18).toString("base64url");
+const PIN = process.env.MAURICE_DEMO_PIN || drawPin();
+function drawPin(): string {
+  for (;;) {
+    const pin = String(randomInt(1_000_000)).padStart(6, "0");
+    if (!pinProblem(pin)) return pin;
+  }
+}
+
 const hana = await createUser({ username: "hana", display_name: "Hana", role: "admin",
-  password: "demo-admin", pin: "1234", avatar_color: "#7c2d23",
+  password: ADMIN_PASSWORD, pin: PIN, avatar_color: "#7c2d23",
   profile_text: "Mum. Plans the trips, keeps the calendar." });
 const theo = await createUser({ username: "theo", display_name: "Théo", role: "standard",
-  pin: "1234", avatar_color: "#2f6f9e", profile_text: "Dad. Cooks, tinkers, drives." });
+  pin: PIN, avatar_color: "#2f6f9e", profile_text: "Dad. Cooks, tinkers, drives." });
 const mei = await createUser({ username: "mei", display_name: "Mei", role: "standard",
-  pin: "1234", avatar_color: "#2f7d54", profile_text: "10. Loves animals and drawing." });
+  pin: PIN, avatar_color: "#2f7d54", profile_text: "10. Loves animals and drawing." });
 const kenji = await createUser({ username: "kenji", display_name: "Kenji", role: "standard",
-  pin: "1234", avatar_color: "#c98a1e", profile_text: "7. Dinosaurs, LEGO, snacks." });
+  pin: PIN, avatar_color: "#c98a1e", profile_text: "7. Dinosaurs, LEGO, snacks." });
 
 wireAvatar(hana.id, "hana.png");
 wireAvatar(theo.id, "theo.png");
@@ -310,7 +324,7 @@ console.log(`✓ ${history.ids.length} conversations of Théo's history (${histo
 // ── Summary ─────────────────────────────────────────────────────────────────
 console.log("\n────────────────────────────────────────────");
 console.log("Demo household seeded:", DATA);
-console.log("Members (PIN 1234):", everyone.length, "· admin pw: demo-admin");
+console.log(`Members: ${everyone.length} · PIN ${PIN} · admin password (hana): ${ADMIN_PASSWORD}`);
 console.log("Hero chat:", hero.id, "(log in as Théo)");
 console.log("Personas:", db.query(`SELECT COUNT(*) c FROM maurices`).get());
 console.log("Théo's history:", history.ids.length, "conversations — the night after (or Reconcile now → Map now)");

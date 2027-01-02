@@ -8,6 +8,7 @@
  * seeding twice adds nothing. The real embedding's separation of the topics
  * is what the trial on a seeded household checks, not this file.
  */
+import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, expect, test } from "bun:test";
 
 const { default: db } = await import("../src/db");
@@ -116,4 +117,13 @@ test("seeding again adds nothing", () => {
   expect(again.ids).toEqual(seeded.ids);
   const n = db.query(`SELECT COUNT(*) c FROM conversations WHERE user_id = ?`).get(THEO) as { c: number };
   expect(n.c).toBe(seeded.ids.length);
+});
+
+// A demo household ends up on the internet, and this repository is public: a
+// password or a PIN written in the seed is one anybody can sign in with.
+test("the seed writes no password and no PIN in the repository", () => {
+  const seed = readFileSync(new URL("../scripts/seed-demo.ts", import.meta.url), "utf8");
+  const script = readFileSync(new URL("../../scripts/seed-demo-household.sh", import.meta.url), "utf8");
+  expect(seed).not.toMatch(/\b(password|pin):\s*["'`]/);
+  expect(script).not.toMatch(/"password\\?":\s*\\?"(?!\$)[^"$]/);
 });

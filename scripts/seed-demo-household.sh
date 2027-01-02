@@ -66,6 +66,11 @@ demo_env() {
       MAURICE_MCP_TOKEN="${MAURICE_DEMO_MCP_TOKEN:-demo-token}" "$@"
 }
 
+# The administrator's password: drawn here, because --morning logs in with it.
+# The seed draws the PIN and prints both; neither is ever written in this
+# public repository.
+export MAURICE_DEMO_ADMIN_PASSWORD="${MAURICE_DEMO_ADMIN_PASSWORD:-$(openssl rand -hex 16)}"
+
 cd "$REPO/server"
 echo "→ Seeding…"
 demo_env "$BUN" run scripts/seed-demo.ts
@@ -137,7 +142,7 @@ EOF
   curl -sf "http://localhost:$PORT/healthz" >/dev/null || { echo "✗ server did not come up (see $DATA/server.log)"; exit 1; }
 
   TOKEN="$(curl -s -X POST "http://localhost:$PORT/api/auth/login" -H 'Content-Type: application/json' \
-      -d '{"username":"hana","password":"demo-admin"}' | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
+      -d "{\"username\":\"hana\",\"password\":\"$MAURICE_DEMO_ADMIN_PASSWORD\"}" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
   [[ -n "$TOKEN" ]] || { echo "✗ could not log in as hana"; exit 1; }
   echo "→ Reconciling the corpus (Théo's history into the index)…"
   curl -s -X POST "http://localhost:$PORT/api/admin/corpus/reconcile" -H "Authorization: Bearer $TOKEN" | head -c 300; echo
@@ -145,7 +150,7 @@ EOF
   curl -s -X POST "http://localhost:$PORT/api/admin/domains/map" -H "Authorization: Bearer $TOKEN" \
       -H 'Content-Type: application/json' -d '{"username":"theo"}' | head -c 600; echo
   echo
-  echo "→ The morning of the proposal: log in as Théo (PIN 1234) at http://localhost:$PORT"
+  echo "→ The morning of the proposal: log in as Théo (the PIN printed above) at http://localhost:$PORT"
   echo "   — the proposals wait in his list of domains (the button beside New conversation). Ctrl-C stops the demo."
   while sleep 3600; do :; done
   exit 0
