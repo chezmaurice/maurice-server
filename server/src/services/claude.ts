@@ -374,7 +374,9 @@ const DOCUMENT_TOOLS_NOTICE =
   `\n\n## Documents\nBesides the tools above, you can write a document beside this conversation with write_document — for a text meant to be kept and worked on (a letter, an application, a report, a plan), when you are asked to draft one — and change it afterwards. Everyone in the conversation reads it next to the thread. When the conversation holds one, its current text is given to you at the end of the messages.`;
 
 /** While a note is open beside the thread (services/conversationNotes.ts). */
-const NOTE_TOOL_NOTICE =
+// Written when asked for, not when this file loads: conversationNotes.ts and
+// this file reach each other, and whichever is loaded first is not ready yet.
+const noteToolNotice = () =>
   `\n\n## The note beside this conversation\nThe member reads one of their notes next to the thread, and you can change it with ${EDIT_NOTE_TOOL}. Its current text is given to you at the end of the messages.`;
 
 /** The roster notice of a turn that holds nothing at all — a plugin provider
@@ -2270,7 +2272,7 @@ function trackedBooks(
   const holdsDocumentTools = mcpTools.some((t) => isDocumentTool(t.name));
   systemPrompt += textOnly ? NO_TOOLS_NOTICE : toolRosterNotice(mcpTools.map((t) => t.name).filter((n) => !isDocumentTool(n) && n !== EDIT_NOTE_TOOL && !isFileTool(n) && !isActionTool(n)), wantsWeb && hasWebSearch(), wantsPages, mcpTools.some((t) => isFileTool(t.name)));
   if (holdsDocumentTools) systemPrompt += DOCUMENT_TOOLS_NOTICE;
-  if (holdsNoteTool) systemPrompt += NOTE_TOOL_NOTICE;
+  if (holdsNoteTool) systemPrompt += noteToolNotice();
   if (mcpTools.some((t) => isFileTool(t.name))) systemPrompt += FILE_TOOLS_NOTICE;
   if (mcpTools.some((t) => isActionTool(t.name))) systemPrompt += ACTIONS_NOTICE;
   if (memberId && !textOnly) systemPrompt += waitingNotice(memberId, conversationId, provider);
