@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import db from "../db";
+import { toolServerAdded } from "./toolServerNotice";
 import { assertPublicHttpUrl, safeFetch } from "../../data-api/services/articleExtract";
 import { decryptSecret, encryptSecret } from "./mailAccounts";
 import { McpSession, type McpEndpoint, type McpTool } from "./mcpClient";
@@ -340,6 +341,8 @@ interface PendingSignIn {
   resource: string;
   redirectUri: string;
   at: number;
+  /** The session it was asked from, for toolServerAdded. */
+  session?: string | null;
 }
 // In memory: a sign-in lasts minutes, and one cut by a restart is started again.
 const signIns = new Map<string, PendingSignIn>();
@@ -411,7 +414,7 @@ export function signInRedirect(origin: string): string {
  * `{ id }` for one of theirs whose sign-in lapsed. `origin` is this household
  * as their device reaches it. Nothing is kept until they come back.
  */
-export async function startToolSignIn(memberId: string, input: any, origin: string): Promise<{ authorize_url: string }> {
+export async function startToolSignIn(memberId: string, input: any, origin: string, session?: string | null): Promise<{ authorize_url: string }> {
   if (!mayAddTools(memberId)) throw new MemberToolError("adding tools is not available to this member", 403);
   const existing = typeof input?.id === "string" ? rowOf(memberId, input.id) : null;
   if (input?.id !== undefined && !existing) throw new MemberToolError("not found", 404);
@@ -448,7 +451,7 @@ export async function startToolSignIn(memberId: string, input: any, origin: stri
     for (const [k, v] of signIns) if (Date.now() - v.at > SIGN_IN_TTL_MS) signIns.delete(k);
     signIns.set(fresh.state, {
       memberId, serverId: existing?.id ?? null, name, url, verifier: fresh.verifier, client,
-      tokenEndpoint: plan.tokenEndpoint, resource: plan.resource, redirectUri, at: Date.now(),
+      tokenEndpoint: plan.tokenEndpoint, resource: plan.resource, redirectUri, at: Date.now(), session,
     });
     return { authorize_url: authorizeUrl(plan, client, redirectUri, fresh.state, fresh.challenge) };
   } catch (err: any) {
@@ -492,6 +495,7 @@ export async function finishToolSignIn(state: string, code: string): Promise<Mem
     db.run(`DELETE FROM member_tool_servers WHERE id = ?`, [id]);
     throw new MemberToolError(checked?.last_error ?? "the server could not be reached", 422);
   }
+  toolServerAdded(p.memberId, checked, p.session);
   return checked;
 }
 
@@ -537,7 +541,7 @@ function cleanToken(v: unknown): string {
  * tools before anything is answered; one that does not answer is not kept,
  * and the reason is the error's message (422).
  */
-export async function addToolServer(memberId: string, input: any): Promise<MemberToolServer> {
+export async function addToolServer(memberId: string, input: any, session?: string | null): Promise<MemberToolServer> {
   if (!mayAddTools(memberId)) throw new MemberToolError("adding tools is not available to this member", 403);
   const name = cleanName(input?.name);
   const url = typeof input?.url === "string" ? input.url.trim() : "";
@@ -559,6 +563,7 @@ export async function addToolServer(memberId: string, input: any): Promise<Membe
     if (!token && /answered 401\b/.test(checked?.last_error ?? "")) throw new MemberToolError("this server asks you to sign in", 428);
     throw new MemberToolError(checked?.last_error ?? "the server could not be reached", 422);
   }
+  toolServerAdded(memberId, checked, session);
   return checked;
 }
 

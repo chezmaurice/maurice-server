@@ -45,6 +45,14 @@
  * The row is written before the session is handed out, the archive made or
  * the logs opened.
  *
+ * One line is not an intervention of somebody else's but is kept here all the
+ * same (2 January 2027): `tool_server_added`, a server of tools added to the
+ * account (services/memberTools.ts), named with its host. It stays in place
+ * when the password changes, and is handed what Maurice asks of it: whoever
+ * has come in with a stolen password could leave one behind. That one is also
+ * told at once to the member's devices — a line alone could be opened, and so
+ * marked read, by the one who added it.
+ *
  * Every function takes the database handle: the scripts run as a second
  * process and must not import src/db.ts (it would run the migrations beside
  * the live server; see services/archive.ts).
@@ -59,10 +67,17 @@ export type AccountEventKind =
   | "pin_by_mail"
   | "household_export"
   | "operator_logs"
-  | "operator_data";
+  | "operator_data"
+  | "tool_server_added";
 
 /** The kinds an app from before the register knows how to word. */
 export const LEGACY_KINDS: AccountEventKind[] = ["device_by_code", "household_export"];
+
+/** What an app says it can word (`?v=` of GET /api/me/events): 1 from before
+ *  the register, 2 the register, 3 the tool servers too. A kind an app does not
+ *  know it words as a device that came in, so it is not given it. */
+const SINCE: Partial<Record<AccountEventKind, number>> = { tool_server_added: 3 };
+const known = (kind: AccountEventKind, v: number) => (v < 2 ? LEGACY_KINDS.includes(kind) : (SINCE[kind] ?? 2) <= v);
 
 export type AccountEvent = {
   id: number;
@@ -70,6 +85,8 @@ export type AccountEvent = {
   created_at: string;
   seen_at: string | null;
   reason: string | null;
+  /** What it is about, when the kind does not say it all. */
+  subject: string | null;
 };
 
 /** Why the admin makes a code for someone else's account. */
@@ -88,11 +105,11 @@ export function recordAccountEvent(
   db: Database,
   userId: string,
   kind: AccountEventKind,
-  opts: { reason?: string | null; quiet?: boolean } = {},
+  opts: { reason?: string | null; subject?: string | null; quiet?: boolean } = {},
 ): void {
   db.run(
-    `INSERT INTO account_events (user_id, kind, reason, seen_at) VALUES (?, ?, ?, ${opts.quiet ? "datetime('now')" : "NULL"})`,
-    [userId, kind, cleanReason(opts.reason)],
+    `INSERT INTO account_events (user_id, kind, reason, subject, seen_at) VALUES (?, ?, ?, ?, ${opts.quiet ? "datetime('now')" : "NULL"})`,
+    [userId, kind, cleanReason(opts.reason), cleanReason(opts.subject)],
   );
 }
 
@@ -161,21 +178,20 @@ export function recordDeviceByCode(
 }
 
 /** The member's events, newest first: the last 90 days, and any older one not
- *  yet read. `all` false leaves out the kinds an older app cannot word. */
-export function listAccountEvents(db: Database, userId: string, all = true): AccountEvent[] {
+ *  yet read. Without the kinds an app of version `v` cannot word. */
+export function listAccountEvents(db: Database, userId: string, v = Infinity): AccountEvent[] {
   const rows = db
     .query(
-      `SELECT id, kind, created_at, seen_at, reason FROM account_events
+      `SELECT id, kind, created_at, seen_at, reason, subject FROM account_events
         WHERE user_id = ? AND (seen_at IS NULL OR created_at >= datetime('now', '-90 days'))
         ORDER BY created_at DESC, id DESC LIMIT 50`,
     )
     .all(userId) as AccountEvent[];
-  return all ? rows : rows.filter((r) => LEGACY_KINDS.includes(r.kind));
+  return rows.filter((r) => known(r.kind, v));
 }
 
-/** Mark the member's unread lines read — only those an older app could show,
- *  when `all` is false. */
-export function markAccountEventsSeen(db: Database, userId: string, all = true): void {
-  const only = all ? "" : ` AND kind IN (${LEGACY_KINDS.map((k) => `'${k}'`).join(", ")})`;
-  db.run(`UPDATE account_events SET seen_at = datetime('now') WHERE user_id = ? AND seen_at IS NULL${only}`, [userId]);
+/** Mark the member's unread lines read — only those an app of version `v` could show. */
+export function markAccountEventsSeen(db: Database, userId: string, v = Infinity): void {
+  const unread = db.query(`SELECT id, kind FROM account_events WHERE user_id = ? AND seen_at IS NULL`).all(userId) as Pick<AccountEvent, "id" | "kind">[];
+  for (const e of unread) if (known(e.kind, v)) db.run(`UPDATE account_events SET seen_at = datetime('now') WHERE id = ?`, [e.id]);
 }

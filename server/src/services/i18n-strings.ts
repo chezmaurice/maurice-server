@@ -4,6 +4,8 @@
 
 export const STRINGS: Record<string, Record<string, string>> = {
   "en": {
+    "push.tool_server": "New tools on your account",
+    "push.tool_server_body": "%@. Not you? Remove it and change your password or PIN.",
     "push.entry_shared": "%@ shared it with you",
     "push.project_version": "%@ published a new version: accept it to go on using it",
     "push.project_proposal": "%@ proposes a change: look at it, and publish it if it suits you",
@@ -420,6 +422,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
     "flash.corpus_reconcile_running": "A reconciliation is already running"
   },
   "fr": {
+    "push.tool_server": "Nouveaux outils sur votre compte",
+    "push.tool_server_body": "%@. Ce n’est pas vous ? Retirez-le et changez votre mot de passe ou votre PIN.",
     "push.entry_shared": "%@ l’a partagé avec vous",
     "push.project_version": "%@ a publié une nouvelle version : acceptez-la pour continuer à vous en servir",
     "push.project_proposal": "%@ propose une modification : regardez-la, et publiez-la si elle vous convient",
@@ -811,6 +815,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
     "flash.corpus_reconcile_running": "Un rattrapage est déjà en cours"
   },
   "it": {
+    "push.tool_server": "Nuovi strumenti sul tuo account",
+    "push.tool_server_body": "%@. Non sei stato tu? Rimuovilo e cambia la password o il PIN.",
     "push.entry_shared": "%@ l’ha condiviso con te",
     "push.project_version": "%@ ha pubblicato una nuova versione: accettala per continuare a usarla",
     "push.project_proposal": "%@ propone una modifica: guardala e pubblicala se ti va bene",
@@ -1130,6 +1136,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
     "flash.docs_refresh_off": "L'aggiornamento automatico della documentazione è disattivato"
   },
   "de": {
+    "push.tool_server": "Neue Werkzeuge in deinem Konto",
+    "push.tool_server_body": "%@. Warst du das nicht? Entferne den Server und ändere Passwort oder PIN.",
     "push.entry_shared": "%@ hat es mit dir geteilt",
     "push.project_version": "%@ hat eine neue Version veröffentlicht: nimm sie an, um sie weiter zu nutzen",
     "push.project_proposal": "%@ schlägt eine Änderung vor: sieh sie dir an und veröffentliche sie, wenn sie dir passt",
@@ -1449,6 +1457,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
     "flash.docs_refresh_off": "Automatische Aktualisierung der Dokumentation ist aus"
   },
   "es": {
+    "push.tool_server": "Herramientas nuevas en tu cuenta",
+    "push.tool_server_body": "%@. ¿No has sido tú? Quítalo y cambia tu contraseña o tu PIN.",
     "push.entry_shared": "%@ lo ha compartido contigo",
     "push.project_version": "%@ ha publicado una nueva versión: acéptala para seguir usándola",
     "push.project_proposal": "%@ propone un cambio: míralo y publícalo si te conviene",
@@ -1768,6 +1778,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
     "flash.docs_refresh_off": "La actualización automática de la documentación está desactivada"
   },
   "pt": {
+    "push.tool_server": "Novas ferramentas na sua conta",
+    "push.tool_server_body": "%@. Não foi você? Remova-o e altere a palavra-passe ou o PIN.",
     "push.entry_shared": "%@ partilhou-o contigo",
     "push.project_version": "%@ publicou uma nova versão: aceita-a para continuar a usá-la",
     "push.project_proposal": "%@ propõe uma alteração: vê-a e publica-a se te convier",
@@ -2087,6 +2099,8 @@ export const STRINGS: Record<string, Record<string, string>> = {
     "flash.docs_refresh_off": "A atualização automática da documentação está desligada"
   },
   "nl": {
+    "push.tool_server": "Nieuwe hulpmiddelen op je account",
+    "push.tool_server_body": "%@. Was jij het niet? Verwijder de server en wijzig je wachtwoord of pincode.",
     "push.entry_shared": "%@ heeft het met je gedeeld",
     "push.project_version": "%@ heeft een nieuwe versie uitgebracht: aanvaard ze om ze te blijven gebruiken",
     "push.project_proposal": "%@ stelt een wijziging voor: bekijk ze en breng ze uit als ze je bevalt",

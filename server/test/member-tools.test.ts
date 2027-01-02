@@ -410,6 +410,9 @@ test("a server that wants a sign-in says so, and the sign-in connects it", async
   expect(await back.text()).toContain("Linear est connecté");
   expect(tokenCalls[0]).toMatchObject({ grant_type: "authorization_code", code: "code-1", client_id: "client-1", resource: asUrl, redirect_uri: "https://home.example/api/tool-servers/oauth/callback" });
 
+  // The member is told of it, as of one added with a token.
+  expect(db.query(`SELECT kind, subject FROM account_events WHERE user_id = ? ORDER BY id DESC`).get(ADA)).toEqual({ kind: "tool_server_added", subject: `Linear (127.0.0.1:${as.port})` });
+
   const listed = (await (await call(ADA, "/")).json()) as any;
   expect(listed.servers).toHaveLength(1);
   expect(listed.servers[0]).toMatchObject({ name: "Linear", auth: "oauth", state: "ok", has_token: true, tools: [{ name: "whoami", description: "Who is signed in." }] });
@@ -503,4 +506,70 @@ test("a token pasted by hand replaces a sign-in", async () => {
   const res = await call(ADA, `/${id}`, { method: "PATCH", body: JSON.stringify({ token: "hand-made" }) });
   expect(((await res.json()) as any).auth).toBe("token");
   expect((db.query(`SELECT oauth FROM member_tool_servers`).get() as { oauth: string }).oauth).toBe("");
+});
+
+// ── Being told of it (services/toolServerNotice.ts) ─────────────────────
+
+const notice = await import("../src/services/toolServerNotice");
+const events = await import("../src/services/accountEvents");
+const { refusal } = await import("../src/routes/toolServers");
+const { registerDeviceToken } = await import("../src/services/push");
+const { sessionKey } = await import("../src/services/auth");
+
+test("a server added is told to the member's devices and kept in their register; a refused one is not", async () => {
+  db.run(`DELETE FROM account_events WHERE user_id = ?`, [ADA]);
+  const told: any[] = [];
+  const real = notice.noticePush.send;
+  notice.noticePush.send = async (to, push) => { told.push({ to, ...push }); };
+  try {
+    await add(ADA, { name: "Agenda", url, token: "wrong" });
+    expect(told).toEqual([]);
+    expect(events.listAccountEvents(db, ADA)).toEqual([]);
+
+    expect((await add(ADA, { name: "Agenda", url: `${url}?key=hidden`, token: "s3cret" })).status).toBe(201);
+    const host = new URL(url).host;
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ to: ADA, settings: "tools", app: "maurice", notSession: sessionKey(auth[ADA]!.slice(7)) });
+    expect(told[0].body).toContain(`Agenda (${host})`);
+    expect(JSON.stringify(told)).not.toMatch(/hidden|s3cret/);
+    const [line] = events.listAccountEvents(db, ADA);
+    expect(line).toMatchObject({ kind: "tool_server_added", subject: `Agenda (${host})`, seen_at: null });
+
+    // An app that cannot word it neither shows it nor marks it read.
+    expect(events.listAccountEvents(db, ADA, 2)).toEqual([]);
+    events.markAccountEventsSeen(db, ADA, 2);
+    expect(events.listAccountEvents(db, ADA, 3)[0]!.seen_at).toBeNull();
+    events.markAccountEventsSeen(db, ADA, 3);
+    expect(events.listAccountEvents(db, ADA)[0]!.seen_at).not.toBeNull();
+  } finally { notice.noticePush.send = real; }
+});
+
+test("the device that added it is not told, the others are", async () => {
+  const { pushToUser } = await import("../src/services/push");
+  const mine = sessionKey(auth[ADA]!.slice(7));
+  registerDeviceToken(ADA, "aa11", "ios", undefined, undefined, mine);
+  registerDeviceToken(ADA, "bb22", "ios", undefined, undefined, sessionKey(createSession(ADA).token));
+  const sent: string[] = [];
+  const send = (async (to: string) => { sent.push(to); return { ok: true, status: 200 }; }) as any;
+  await pushToUser(ADA, { title: "t", body: "b", notSession: mine }, send);
+  expect(sent).toEqual(["bb22"]);
+  await pushToUser(ADA, { title: "t", body: "b" }, send);
+  expect(sent.slice(1).sort()).toEqual(["aa11", "bb22"]);
+});
+
+test("a refusal is logged with its reason, never with the address", async () => {
+  expect(refusal("the address points inside a private network, which a member's server may not")).toBe("the address points inside a private network, which a member's server may not");
+  expect(refusal("the address cannot be reached: getaddrinfo ENOTFOUND tools.example.org")).toBe("the address cannot be reached");
+  expect(refusal("this address did not answer as a tool server (it answered 404)")).toBe("this address did not answer as a tool server (it answered 404)");
+  expect(refusal("connect to tools.example.org failed, see https://tools.example.org/mcp?key=1")).not.toMatch(/example|key/);
+  const said: string[] = [], log = console.log;
+  console.log = (...a: unknown[]) => { said.push(a.join(" ")); };
+  try {
+    await add(BEN, { name: "Inside", url: "https://10.0.0.7/mcp?key=hidden" });
+    await add(BEN, { name: "Plain", url: "http://tools.example.org/mcp" });
+  } finally { console.log = log; }
+  expect(said.filter((l) => l.startsWith("[tools]"))).toEqual([
+    "[tools] refused 422: the address points inside a private network, which a member's server may not",
+    "[tools] refused 400: the address must start with https",
+  ]);
 });

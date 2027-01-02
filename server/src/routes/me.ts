@@ -59,15 +59,16 @@ me.get("/usage", (c) => c.json(shownMemberUsage(usageFor(c.get("userId")))));
 
 // GET /api/me/events?v=2 — the register of interventions on this account (a
 // device in by the admin's code, the household exported, the operator reading
-// its logs or data): { events: [{ id, kind, created_at, seen_at, reason }] },
-// newest first. POST /api/me/events/seen?v=2 marks the unread ones read.
+// its logs or data, a tool server added — ?v=3): { events: [{ id, kind,
+// created_at, seen_at, reason, subject }] }, newest first. POST
+// /api/me/events/seen?v=3 marks the unread ones read.
 // Without v=2 — an app from before the register, which words every kind but
 // the export as a device and shows the unread ones in an alert — only the two
 // kinds it knows are listed and marked. services/accountEvents.ts.
-const registerAware = (c: Context) => Number(c.req.query("v") ?? 1) >= 2;
-me.get("/events", (c) => c.json({ events: listAccountEvents(db, c.get("userId"), registerAware(c)) }));
+const registerVersion = (c: Context) => Number(c.req.query("v")) || 1;
+me.get("/events", (c) => c.json({ events: listAccountEvents(db, c.get("userId"), registerVersion(c)) }));
 me.post("/events/seen", (c) => {
-  markAccountEventsSeen(db, c.get("userId"), registerAware(c));
+  markAccountEventsSeen(db, c.get("userId"), registerVersion(c));
   return c.json({ ok: true });
 });
 

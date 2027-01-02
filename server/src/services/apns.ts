@@ -139,6 +139,8 @@ export interface ApplePush {
   /** A project Maurice opens on the tap, and one of its screens. */
   project?: string;
   screen?: string;
+  /** A page of the settings Maurice opens on the tap. */
+  settings?: string;
   householdTag?: string;
   platform?: string;
   /** The fields above, encrypted to the device's keys (RFC 8291, base64url):

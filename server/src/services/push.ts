@@ -66,18 +66,23 @@ export async function pushToUser(
     entry?: string;
     /** A project to open on the tap, and the slug of one of its screens. */
     project?: string; screen?: string;
+    /** A page of the settings to open on the tap: "tools". */
+    settings?: string;
     /** Only the devices of this app. "carnet" is every device that shows
      *  entries: the Carnet app, and a Maurice app that holds Carnet as a
      *  section (it says so when it registers); an entry means nothing to an
      *  older Maurice app. */
     app?: "maurice" | "carnet";
+    /** Not the device signed in under this session: what it did itself. */
+    notSession?: string | null;
   },
   send: typeof sendApns = sendApns,
   sendWeb: typeof sendWebPush = sendWebPush,
 ): Promise<number> {
-  const { app, ...payload } = push;
-  const rows = (db.query(`SELECT token, household_tag, platform, p256dh, auth, entries FROM device_tokens WHERE user_id = ?`)
-    .all(userId) as { token: string; household_tag: string | null; platform: string | null; p256dh: string | null; auth: string | null; entries: number }[])
+  const { app, notSession, ...payload } = push;
+  const rows = (db.query(`SELECT token, household_tag, platform, p256dh, auth, entries, session FROM device_tokens WHERE user_id = ?`)
+    .all(userId) as { token: string; household_tag: string | null; platform: string | null; p256dh: string | null; auth: string | null; entries: number; session: string | null }[])
+    .filter((r) => !notSession || r.session !== notSession)
     .filter((r) => !app || appFor(r.platform) === app || (app === "carnet" && r.entries === 1));
   console.log(`[push] pushToUser ${userId}: ${rows.length} token(s)`);
   let taken = 0;

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireAuth } from "../middleware/auth";
+import { sessionKey } from "../services/auth";
 import {
   MAX_SERVERS,
   MAX_TOOLS_PER_SERVER,
@@ -65,7 +66,10 @@ servers.get("/oauth/callback", async (c) => {
     const server = await finishToolSignIn(c.req.query("state") ?? "", c.req.query("code") ?? "");
     return page(c, 200, t.ok, t.okBody.replace("{name}", server.name));
   } catch (err) {
-    if (err instanceof MemberToolError) return page(c, 400, t.ko, t.koBody, err.message);
+    if (err instanceof MemberToolError) {
+      console.log(`[tools] refused ${err.status}: ${refusal(err.message)}`);
+      return page(c, 400, t.ko, t.koBody, err.message);
+    }
     throw err;
   }
 });
@@ -98,8 +102,23 @@ const view = (s: MemberToolServer) => ({
 });
 
 function fail(c: any, err: unknown) {
-  if (err instanceof MemberToolError) return c.json({ error: err.message }, err.status);
+  if (err instanceof MemberToolError) {
+    console.log(`[tools] refused ${err.status}: ${refusal(err.message)}`);
+    return c.json({ error: err.message }, err.status);
+  }
   throw err;
+}
+
+/** A refusal as the household's log keeps it: why, and never the address that
+ *  was asked for. What follows a colon is the other side's words, and
+ *  anything with a dot or a slash in it may be a name on the network. */
+export const refusal = (why: string) =>
+  why.split(":")[0]!.replace(/\S*[^\s.]\.[^\s.]\S*|\S*\/\S*/g, "…").replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 120);
+
+/** The session that asks, or null for an API token (as in routes/users.ts). */
+function sessionOf(c: any): string | null {
+  const bearer = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  return bearer && !bearer.startsWith("maur_") ? sessionKey(bearer) : null;
 }
 
 /** The member's servers, whether they may add any, and the limits. */
@@ -117,7 +136,7 @@ servers.get("/", (c) => {
 servers.post("/", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try {
-    return c.json(view(await addToolServer(c.get("userId"), body)), 201);
+    return c.json(view(await addToolServer(c.get("userId"), body, sessionOf(c))), 201);
   } catch (err) {
     return fail(c, err);
   }
@@ -129,7 +148,7 @@ servers.post("/", async (c) => {
 servers.post("/oauth/start", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try {
-    return c.json(await startToolSignIn(c.get("userId"), body, originOf(c)));
+    return c.json(await startToolSignIn(c.get("userId"), body, originOf(c), sessionOf(c)));
   } catch (err) {
     return fail(c, err);
   }

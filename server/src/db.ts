@@ -1717,6 +1717,9 @@ db.run(`
     })();
   }
 }
+// What a line is about, when its kind does not say it all: the tool server
+// added, by name and host (2 January 2027).
+try { db.run(`ALTER TABLE account_events ADD COLUMN subject TEXT`); } catch {}
 // Why the admin made a member's code (services/accountEvents.ts): asked for
 // by the member, or the admin's own way in — with the reason in their words.
 try { db.run(`ALTER TABLE invite_codes ADD COLUMN purpose TEXT`); } catch {}
